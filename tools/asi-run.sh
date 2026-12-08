@@ -8,7 +8,8 @@
 # the game stops at start-up with "Cannot find 640x480 video mode".
 # ASI_SIZE=WxH (default 1280x720): the Wine desktop's size and the game's resolution (COOP_RES).
 # ASI_EXTRA="a.asi b.dll c.ini": other mods' files for this run (paths without spaces; asi-scn.sh and asi-pair.sh pass it on): .asi
-# files and their .ini go to scripts/ beside the plugin, .dll files beside the exe; the next run without them takes them out again.
+# files and their .ini go to scripts/ beside the plugin, .dll files beside the exe; the next run without them takes them out again, and
+# anything an extra wrote into scripts/ itself.
 # ASI_BASE=<name>: the game files are <SANDBOX>/<name>/ instead of <SANDBOX>/base/ (a modded copy: real directories where the mods put
 # files, never a link into the Steam install), its scripts/ files go in too, and its d3d8.dll/ddraw.dll are used if there.
 # ASI_SKIP="a.asi b.asi": those files of the base's scripts/ are left out (bisecting a mod pack).
@@ -31,6 +32,9 @@ if [ ! -f "$g/base/$xe" ]; then
 fi
 base="$g/${ASI_BASE:-base}"; [ -d "$base" ] || { echo "no $base" >&2; exit 2; }
 r="$g/run/$name"; mkdir -p "$r/scripts"
+# a test run's scripts/ holds only what this script puts there (the plugin, the base's scripts, the extras): it starts empty, so files an
+# extra wrote there itself (an autosave mod's own .ini and log) do not change a later run's mod list. The hand sessions keep theirs.
+case $name in hand-*) ;; *) find "${r:?}/scripts" -mindepth 1 -delete;; esac
 for f in "$r"/*; do [ ! -L "$f" ] || rm "$f"; done	# the last run's links: it may have had another base
 for f in "$base"/*; do b=$(basename "$f"); [ "$b" = scripts ] || ln -sfn "$f" "$r/$b"; done
 own=$DLL	# the plugin under its own name always: a frozen copy (ASI_PLUGIN) beside the last run's coopvc.asi loaded both, the stale one first

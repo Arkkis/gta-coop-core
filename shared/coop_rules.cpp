@@ -99,6 +99,12 @@ CoopListAdd(char *out, size_t size, const char *name)
 	snprintf(out + l, size - l, "%s%s", l ? ", " : "", name);
 }
 
+void
+CoopScreenSafe(char *text)
+{
+	for(; *text; text++) if(*text == '~') *text = '-';
+}
+
 bool
 CoopModDiff(const CoopNamedHash *mine, int m, const CoopNamedHash *theirs, int n, char *onlyHere, char *onlyThere, char *differ, size_t size)
 {

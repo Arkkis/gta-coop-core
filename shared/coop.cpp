@@ -197,6 +197,7 @@ Say(const char *text)
 	static wchar buf[512];	// sized for the content warning's list of files
 	char cut[512];
 	snprintf(cut, sizeof(cut), "%s", text);
+	CoopScreenSafe(cut);	// a mod or file name can carry a '~'
 	AsciiToUnicode(cut, buf);
 	CMessages::AddMessageJumpQ(buf, strlen(cut) > 120 ? 10000 : 5000, 0);
 }
@@ -1020,6 +1021,21 @@ GuestMenuGuard(void)
 	printf("[COOP] guest menu: %s refused while linked, back to the pause menu\n",
 		page == MENUPAGE_NEW_GAME_RELOAD ? "new game" : "load game");
 	Say("DISCONNECT FROM THE HOST BEFORE STARTING A NEW GAME OR LOADING A SAVE.");
+}
+
+// guest: the world it runs is the host's copy, so a game save of it is no save of the story, and a load would end the link from under
+// both players. The pause menu's load pages are GuestMenuGuard's; a save point's menu stays shut on the host (OP_ACTIVATE_SAVE_MENU);
+// the plugin asks here at the exe's save function and where the menu's load flags are acted on, which other mods reach too
+enum { COOP_SAVE_REFUSED_SAY_MS = 3000 };
+bool
+CCoop::GuestRefusesSave(const char *what, const char *who)
+{
+	if(isHost || !IsLinked()) return false;
+	if(CoopEvery(coopLink.saveRefusedAt, COOP_SAVE_REFUSED_SAY_MS)){
+		printf("[COOP] guest: %s refused while linked (asked by %s)\n", what, who && who[0] ? who : "unknown");
+		Say("CO-OP: THE JOINED PLAYER CANNOT SAVE OR LOAD A GAME. DISCONNECT FROM THE HOST FIRST.");
+	}
+	return true;
 }
 
 // both: the frame's bookkeeping before the link states: menu guard, the guest's draw distance put back, the frame-gap line, counters,

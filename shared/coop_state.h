@@ -443,6 +443,7 @@ struct CoopLink {	// both sides, reset at every link start (ResetLink)
 	PacketAge stateAge;	// the state packet
 	uint8 shotsSeen; bool shotsKnown;	// AvatarShots: a new peer's count above the old one fired phantom shots
 	uint32 linkedAt;	// when this link started (test runs: frame rates measured once linked)
+	uint32 saveRefusedAt;	// CCoop::GuestRefusesSave: its line and on-screen word, at most every COOP_SAVE_REFUSED_SAY_MS
 	bool contentSent;	// SendContent
 	bool avatarElsewhere;	// UpdateProxy: the avatar is not drawn, its player being in another area (interior) than this game shows
 	// the newest state packet's send time: an older one arriving after it (reordered) is dropped whole (its counters re-fired an eviction,

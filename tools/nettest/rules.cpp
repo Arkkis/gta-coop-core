@@ -117,6 +117,9 @@ TestModsContent(void)
 	CHECK(!strcmp(here, "Test.asi") && !strcmp(there, ""), "guest: only here [%s], only there [%s]", here, there);
 	CHECK(CoopModDiff(host, 2, host, 2, here, there, differ, sizeof(here)), "the same mods differ");
 	CHECK(CoopModDiff(host, 0, host, 0, here, there, differ, sizeof(here)), "no mods on either side differ");
+	char warn[] = "ONLY THIS GAME: ~mySettingsName.ini, ~a~.";	// a long mod name cut to its end, and a token
+	CoopScreenSafe(warn);
+	CHECK(!strcmp(warn, "ONLY THIS GAME: -mySettingsName.ini, -a-."), "screen text keeps a token mark: [%s]", warn);
 	const char *paths[6] = { "data/handling.cfg", "data/default.ide", "data/weapon.dat", "data/ped.dat", "data/object.dat", "models/gta3.dir" };
 	uint32 mine[6] = { 1, 2, 3, 4, 5, 6 }, theirs[6] = { 1 ^ 2, 2, 3, 4, 5, 6 };	// COOP_FAKECONTENT: handling.cfg reads as another
 	char d[200] = "";

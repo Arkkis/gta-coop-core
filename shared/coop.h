@@ -308,6 +308,9 @@ public:
 	// host: a kill by the guest's hit counts for the guest's stats (true = not the host's)
 	static bool CreditGuestKill(class CPed *victim, bool headshot);
 	static void OnGameSaved(void);	// host: the game was saved; the guest saves its own profile
+	// a linked guest writes no game save and loads no saved game, whoever asks (what: "a game save", who: the caller when known):
+	// true = refused (logged, rate-limited, and said on screen). The guest's co-op profile is no game save
+	static bool GuestRefusesSave(const char *what, const char *who);
 	static int BlipStandsFor(int slot);	// guest: the blip type (car, ped, object) a coordinate blip stands in for, 0 if none
 	// ---- coop_standin.cpp: the stand-in player, the AI swap, the population pass, scripts' player checks
 	static void Init(void);

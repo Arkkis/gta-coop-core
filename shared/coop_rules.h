@@ -53,6 +53,10 @@ struct CoopNamedHash { const char *name; uint32 hash; };
 bool CoopModDiff(const CoopNamedHash *mine, int m, const CoopNamedHash *theirs, int n, char *onlyHere, char *onlyThere, char *differ,
 	size_t size);
 void CoopListAdd(char *out, size_t size, const char *name);	// "a" -> "a, b"
+// a co-op text for the exe's font: every '~' becomes '-'. The font reads '~' as the start of a token and looks for the closing one without
+// stopping at the text's end, so an unpaired one (a mod name cut to its end, "~mySettingsName.ini") made it print whatever memory followed
+// and the overrun wrote over the game's render lists (crash under RenderScene). Co-op's own texts use no tokens.
+void CoopScreenSafe(char *text);
 // content: one part of hashes (count of them, starting at file `first`) against mine; each file that differs adds its base name
 int CoopContentDiff(const uint32 *theirs, const uint32 *mine, int count, const char *const *paths, char *differ, size_t size);
 
