@@ -12,7 +12,7 @@ typedef int32_t int32;
 typedef uint64_t uint64;
 typedef int64_t int64;
 
-// Test switches (cooptest.inc and the COOP_* lookups in the main files) compile only with COOP_TESTHOOKS (defined by every build but release): a shipped game
+// Test switches (cooptest*.cpp and the COOP_* lookups in the main files) compile only with COOP_TESTHOOKS (defined by every build but release): a shipped game
 // answers no cheat or test variable. A main file reads each switch once, at its top. Plain getenv only for COOP_AUDIT (coopAudit), the
 // player settings COOP_PORT and COOP_SESSIONKEY, and LogEnv below.
 #ifdef COOP_TESTHOOKS

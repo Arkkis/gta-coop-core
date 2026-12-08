@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare what host and guest show a player in a mission: the `test: hud N:` lines (cooptest.inc HudDump; COOP_HUDEVERY=ms
+"""Compare what host and guest show a player in a mission: the `test: hud N:` lines (cooptest_script.cpp HudDump; COOP_HUDEVERY=ms
 on both sides: snapshot N is wall-clock ms / that, the same moment in both logs). Usage: hud-diff.py host.log guest.log -> the
 differences that held in two snapshots running (a packet's delay is not one), then `hud: N differences in M snapshots`; exit 1 when any.
 Matching: blips by type, sprite, colour and display within 30 m (a mirror is drawn 60-300 ms in the past; the two dumps are

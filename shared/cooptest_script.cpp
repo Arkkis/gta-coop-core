@@ -1,7 +1,12 @@
 // Test hooks about the script: missions, cutscenes, text, blips, the HUD, taxi jobs, garages and the wanted level.
-// Included textually by cooptest.inc, inside namespace CoopTest.
+// A test build only (coop_test.h).
+#include "coop_internal.h"
+#include "coop_test_access.h"
+#include "cooptest_internal.h"
 
-static bool
+namespace CoopTest {
+
+bool
 Hook_COOP_STAGELOG(void)
 {
 	// test only, host: COOP_STAGELOG=n[,n...] prints "stage: $n = v at wall W" whenever a listed script global changes (read each frame),
@@ -39,7 +44,7 @@ Hook_COOP_STAGELOG(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SKIPINTRO(void)
 {
 	// COOP_KEEPCUTS: hand sessions skip the intro only, mission cutscenes play
@@ -65,7 +70,7 @@ Hook_COOP_SKIPINTRO(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_KILLHOST(void)
 {
 	// test only: the host shot dead (its wasted fade stays on its own screen)
@@ -80,7 +85,7 @@ Hook_COOP_KILLHOST(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SKIPINTRO_FREECONTROL(void)
 {
 	// test only: the skipped intro's SET_PLAYER_CONTROL 0 never gets its 1. Only while the intro script runs: every frame it would cancel each
@@ -91,7 +96,7 @@ Hook_COOP_SKIPINTRO_FREECONTROL(void)
 	return false;
 }
 
-static bool
+bool
 Hook_AuditCutsceneStartEnd(void)
 {
 	{
@@ -105,7 +110,7 @@ Hook_AuditCutsceneStartEnd(void)
 	return false;
 }
 
-static bool
+bool
 Hook_AuditCutsceneObjects(void)
 {
 	if(coopAudit && CCutsceneMgr::IsRunning()){	// test only: what the cutscene looks like on this side
@@ -157,7 +162,7 @@ Hook_AuditCutsceneObjects(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SETWANTED(void)
 {
 	// test only
@@ -169,7 +174,7 @@ Hook_COOP_SETWANTED(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_CAMAT(void)
 {
 	// test only: COOP_CAMAT=x,y,z,tx,ty,tz fixed camera from COOP_CAMAT_AT (a frame grab of one spot from both sides)
@@ -183,7 +188,7 @@ Hook_COOP_CAMAT(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_CAMSIDE(void)
 {
 	// test only: camera beside the car the local player sits in
@@ -196,7 +201,7 @@ Hook_COOP_CAMSIDE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_MISSIONKEY(void)
 {
 	// test only: the side-mission key held 6 frames (the script launches on its release)
@@ -206,7 +211,7 @@ Hook_COOP_MISSIONKEY(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TAXIFETCH(void)
 {
 	// test only: the guest's taxi is put beside the customer its radar shows (once a customer), and the blips are listed each 2 s
@@ -275,7 +280,7 @@ Hook_COOP_TAXIFETCH(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_DAMAGEABLE(void)
 {
 	// test only: the skipped prologue leaves the player safe and proof against everything (as GuestEnter clears them for the guest;
@@ -289,7 +294,7 @@ Hook_COOP_DAMAGEABLE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_MENUMISSION(void)
 {
 	// test only: COOP_MENUMISSION=pick@when does what the CO-OP page's MISSION row and START MISSION button do (pick 2 = Drive Misty For
@@ -310,7 +315,7 @@ Hook_COOP_MENUMISSION(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SCMVARS(void)
 {
 	if(TestHost() && frames == 10)	// test only: COOP_SCMVARS=n=v,... sets those script globals on the host (the checklist's flags)
@@ -324,7 +329,7 @@ Hook_COOP_SCMVARS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_CHECKLIST(void)
 {
 	// test only: the 100% checklist page's rows, as drawn
@@ -336,7 +341,7 @@ Hook_COOP_CHECKLIST(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_MISSIONSPASSED(void)
 {
 	// test only: the story that far (after the first mission the guest respawns at hospitals and police stations)
@@ -348,7 +353,7 @@ Hook_COOP_MISSIONSPASSED(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_DROPMISSION(void)
 {
 	// hand sessions (tools/coop-handtest.sh): the named mission script is dropped once it runs (side missions can start), the host then
@@ -463,7 +468,7 @@ Hook_COOP_DROPMISSION(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TAXISURVEY(void)
 {
 	// test only: road nodes, districts and landmarks to a file (choosing taxi destinations; COOP_TAXISURVEY_OUT: its name, taxisurvey.txt)
@@ -543,7 +548,7 @@ Hook_COOP_TAXISURVEY(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TAXIPROBE(void)
 {
 	// test only: ground under each candidate taxi destination box (isl|name|zone|x,y,z|hx,hy per line, read from the file COOP_TAXIPROBE_IN):
@@ -583,7 +588,7 @@ Hook_COOP_TAXIPROBE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TAXIDELIVER(void)
 {
 	// test only: the host's taxi job, fare after fare: put beside the customer, then stopped in the middle of the drop-off box, and the
@@ -669,7 +674,7 @@ Hook_COOP_TAXIDELIVER(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TAXISHIFT(void)
 {
 	// test only: the host's job has 3 fares this shift (before the guest's starts)
@@ -680,7 +685,7 @@ Hook_COOP_TAXISHIFT(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TAXIDROP(void)
 {
 	// test only: a fare dropped off in the guest's job (as its script's ADD_VAL_TO_INT_VAR on the fares global, taxiShared[0])
@@ -693,7 +698,7 @@ Hook_COOP_TAXIDROP(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTWANTEDSTORE(void)
 {
 	// test only: what YD1 does around its scene: store, clear, restore (the host at 2 stars, the guest at 4)
@@ -713,7 +718,7 @@ Hook_COOP_TESTWANTEDSTORE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTDESTROYPROJ(void)
 {
 	static bool done;
@@ -731,7 +736,7 @@ Hook_COOP_TESTDESTROYPROJ(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTWANTEDCHECK(void)
 {
 	// test only: IS_WANTED_LEVEL_GREATER's level for a script whose last check named nobody, the host, the guest
@@ -750,7 +755,7 @@ Hook_COOP_TESTWANTEDCHECK(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTCHARSCREEN(void)
 {
 	// test only: IS_CHAR_ON_SCREEN's two halves for the test civilian, on change
@@ -766,7 +771,7 @@ Hook_COOP_TESTCHARSCREEN(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTLOCATE(void)
 {
 	// test only: does the guest count for the script's locates now (CompanionWithHostOnly), on change
@@ -783,7 +788,7 @@ Hook_COOP_TESTLOCATE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTSTOPCHECK(void)
 {
 	// test only: the script's IS_PLAYER_STOPPED as its retry asks it of the guest (the stand-in swapped in), on change
@@ -806,7 +811,7 @@ Hook_COOP_TESTSTOPCHECK(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SCRIPTWARP(void)
 {
 	// test only: what WARP_PLAYER_INTO_CAR does with the car the guest drives
@@ -820,7 +825,7 @@ Hook_COOP_SCRIPTWARP(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_ONLYPLAYER(void)
 {
 	// test only: the second spawned car may only be damaged by the player (a mission car); its health is logged
@@ -843,7 +848,7 @@ Hook_COOP_ONLYPLAYER(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_MISSIONLOG(void)
 {
 	// test only: where the running mission script is, once a second (offsets as tools/scmdec.py prints them)
@@ -902,7 +907,7 @@ Hook_COOP_MISSIONLOG(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SCRIPTGIVE(void)
 {
 	// test only: GIVE_WEAPON_TO_PLAYER + SET_CURRENT_PLAYER_WEAPON as a mission runs them (a sniper rifle)
@@ -917,7 +922,7 @@ Hook_COOP_SCRIPTGIVE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SCRIPTPLAYER(void)
 {
 	// test only: the script's weapon/health/armour/ammo/wanted commands for the player, as the commands run them
@@ -935,7 +940,7 @@ Hook_COOP_SCRIPTPLAYER(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_OBJFLAGS(void)
 {
 	// test only: a script object whose collision, visibility and blip flash the script switches (SET_OBJECT_COLLISION, FLASH_OBJECT)
@@ -958,7 +963,7 @@ Hook_COOP_OBJFLAGS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTFADE(void)
 {
 	// test only (host): COOP_TESTFADE=+ms fades the screen out and in every 1.5 s, COOP_FADESTEPS (6) times (`test fade out|in step K at
@@ -980,7 +985,7 @@ Hook_COOP_TESTFADE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SCRIPTMISC(void)
 {
 	// test only: side-mission commands (never tired, jail/hospital free, crime sensitivity, FBI/army, a bleeding patient)
@@ -1000,7 +1005,7 @@ Hook_COOP_SCRIPTMISC(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTSHOOTCHECK(void)
 {
 	if(getenv("COOP_TESTSHOOTCHECK")){	// test only: the script's IS_PLAYER_SHOOTING, as a mission would ask it, on change
@@ -1014,7 +1019,7 @@ Hook_COOP_TESTSHOOTCHECK(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SCRIPTKILL(void)
 {
 	// test only: the spawned ped beside the guest, then SET_CHAR_OBJ_KILL_PLAYER_ON_FOOT as a script gives it (COOP_SCRIPTKILLANY: ..._ANY_MEANS)
@@ -1049,7 +1054,7 @@ Hook_COOP_SCRIPTKILL(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SCRIPTKILLMISSION(void)
 {
 	// the script's loop re-issues the order every frame
@@ -1060,7 +1065,7 @@ Hook_COOP_SCRIPTKILLMISSION(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SCRIPTKILL_WATCH(void)
 {
 	if(getenv("COOP_SCRIPTKILL") && frames > EnvFrame("COOP_SCRIPTKILL") && TestPed() && frames % 90 == 0){
@@ -1078,7 +1083,7 @@ Hook_COOP_SCRIPTKILL_WATCH(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_CLEARAREA(void)
 {
 	// test only: a script's CLEAR_AREA around the guest's car
@@ -1091,7 +1096,7 @@ Hook_COOP_CLEARAREA(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTSOUND(void)
 {
 	if(getenv("COOP_TESTSOUND")){	// test only: script sound events, to see the guest replay them
@@ -1109,7 +1114,7 @@ Hook_COOP_TESTSOUND(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTCUT(void)
 {
 	if(getenv("COOP_TESTCUT")){	// test only: a script-less cutscene on the host, to see the guest replay it
@@ -1133,7 +1138,7 @@ Hook_COOP_TESTCUT(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_COPLOG(void)
 {
 	if(getenv("COOP_COPLOG") && host.sensor){	// test only: the police each player has
@@ -1163,7 +1168,7 @@ Hook_COOP_COPLOG(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_GUESTWANTED(void)
 {
 	// test only: the guest becomes wanted
@@ -1179,7 +1184,7 @@ Hook_COOP_GUESTWANTED(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_COPLOG_AFTERDEATH(void)
 {
 	// and 15 s after the guest comes back from a death or an arrest: its stars and the cops still after it
@@ -1231,7 +1236,7 @@ Hook_COOP_COPLOG_AFTERDEATH(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HOSTBOOMS(void)
 {
 	// test only: n explosions in one frame, 10 m apart, 30 m north of the host (the explosion ring's burst)
@@ -1244,7 +1249,7 @@ Hook_COOP_HOSTBOOMS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTCUT_GUESTLOG(void)
 {
 	if(guest.guestActive && getenv("COOP_TESTCUT") && frames % 100 == 0)
@@ -1252,7 +1257,7 @@ Hook_COOP_TESTCUT_GUESTLOG(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTSTRING(void)
 {
 	if(getenv("COOP_TESTSTRING") && isHost && frames == EnvFrame("COOP_TESTSTRING")){	// test only: a small text with a ~a~ insert
@@ -1267,7 +1272,7 @@ Hook_COOP_TESTSTRING(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTCLEARTEXT(void)
 {
 	// test only: a help text and a big text, cleared early by the script (CLEAR_HELP, CLEAR_THIS_BIG_PRINT)
@@ -1290,7 +1295,7 @@ Hook_COOP_TESTCLEARTEXT(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTLOCATE_EACH(void)
 {
 	// test only: what the script's locate checks see of each player
@@ -1306,7 +1311,7 @@ Hook_COOP_TESTLOCATE_EACH(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTSHAKE(void)
 {
 	// test only
@@ -1317,7 +1322,7 @@ Hook_COOP_TESTSHAKE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTCAMERA(void)
 {
 	// test only: a scripted scene's camera: fixed position, point, widescreen; restored 3 s later. Both sides log what their camera does
@@ -1354,7 +1359,7 @@ Hook_COOP_TESTCAMERA(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTPHONE(void)
 {
 	// test only
@@ -1365,7 +1370,7 @@ Hook_COOP_TESTPHONE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_LIFTOBJ(void)
 {
 	// test only, once the host's own world is settled (before the guest can arrive): COOP_LIFTOBJ=n:dz lifts the script object whose handle
@@ -1393,7 +1398,7 @@ Hook_COOP_LIFTOBJ(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_DELOBJ(void)
 {
 	// test only: COOP_DELOBJ=n deletes the script object whose handle is in global $n as DELETE_OBJECT does (a road block LOVE3 removes),
@@ -1420,7 +1425,7 @@ Hook_COOP_DELOBJ(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SETGLOBAL(void)
 {
 	// test only, once the host's own world is settled: COOP_SETGLOBAL=n:v[,n:v...] sets script globals (story flags a test needs: $245
@@ -1442,7 +1447,7 @@ Hook_COOP_SETGLOBAL(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_WIND(void)
 {
 	// test only: the wind the waves are scaled by (1 = a storm's: the water level swings 1 m)
@@ -1450,7 +1455,7 @@ Hook_COOP_WIND(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTSAFE(void)
 {
 	// test only: MAKE_PLAYER_SAFE_FOR_CUTSCENE with no SET_PLAYER_CONTROL (a scene's start), 2 s, then the end that clears the bit and the
@@ -1471,7 +1476,7 @@ Hook_COOP_TESTSAFE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTLEAKCUT(void)
 {
 	// test only: the guest's replayed "safe for cutscene" (event 9) whose clear never came
@@ -1483,7 +1488,7 @@ Hook_COOP_TESTLEAKCUT(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTDEADCHECK(void)
 {
 	// test only: what a mission script polling IS_PLAYER_DEAD / HAS_PLAYER_BEEN_ARRESTED does every frame
@@ -1494,7 +1499,7 @@ Hook_COOP_TESTDEADCHECK(void)
 	return false;
 }
 
-static void
+void
 ListBlips(void)	// test only: this side's radar blips (entity blips with what their handle names now) and the arrows drawn
 {
 		int used = 0;
@@ -1569,7 +1574,7 @@ HudTextFor(uint32 n, const char *kind, const wchar *w, int32 age, int audience)
 
 // test only: what this side shows its player of a mission, for tools/hud-diff.py (the other player's blip and the host's own job blips left
 // out)
-static void
+void
 HudDump(uint32 n)
 {
 	CPed *me = FindPlayerPed();
@@ -1627,7 +1632,7 @@ HudDump(uint32 n)
 	if(CHud::m_HelpMessage[0]) HudTextFor(n, "help", CHud::m_HelpMessage, 0, CHud::m_HelpFor);
 }
 
-static bool
+bool
 Hook_COOP_HUDEVERY(void)
 {
 	// test only, both sides: every N ms of the shared wall clock (NowMs' base is the same for every game on the box) this side's
@@ -1644,14 +1649,14 @@ Hook_COOP_HUDEVERY(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_LISTBLIPS(void)
 {
 	if(getenv("COOP_LISTBLIPS") && frames == EnvFrame("COOP_LISTBLIPS")) ListBlips();
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTTUNE(void)
 {
 	// test only: what PLAY_MISSION_PASSED_TUNE 1 does
@@ -1664,7 +1669,7 @@ Hook_COOP_TESTTUNE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTBOOM(void)
 {
 	static bool boomed;
@@ -1680,7 +1685,7 @@ Hook_COOP_TESTBOOM(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTPHONECALL(void)
 {
 	// test only: the phone nearest the host player rings (host); the guest stands in front of it
@@ -1711,7 +1716,7 @@ Hook_COOP_TESTPHONECALL(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTDRAW(void)
 {
 	// test only: a red rectangle and a shadow by the host, as the script commands send them
@@ -1731,7 +1736,7 @@ Hook_COOP_TESTDRAW(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_GIVEMONEY(void)
 {
 	// once, at the first frame from COOP_GIVEMONEY_AT on linked (host) or with the guest in (an exact frame passed before it entered)
@@ -1745,7 +1750,7 @@ Hook_COOP_GIVEMONEY(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTTEXTFOR(void)
 {
 	// test only: a big text for the host alone (slot 3) and one for the guest alone (slot 4): the first never leaves, the second is sent
@@ -1770,7 +1775,7 @@ Hook_COOP_TESTTEXTFOR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTTIMER(void)
 {
 	// test only: a 60 s mission clock and a counter at 7, in the last two script globals
@@ -1785,7 +1790,7 @@ Hook_COOP_TESTTIMER(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTPAGER(void)
 {
 	// test only: what ADD_PAGER_MESSAGE does (the rampage pager text)
@@ -1796,3 +1801,5 @@ Hook_COOP_TESTPAGER(void)
 	}
 	return false;
 }
+
+}	// namespace CoopTest

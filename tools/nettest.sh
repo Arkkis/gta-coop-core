@@ -8,16 +8,21 @@
 #     ownership, link loss, the log transfer), each against what its scenario checked.
 #   tools/nettest/link.cpp: NowMs across its 32-bit wrap (COOP_NOWOFFSET), PeerSilent, and UPnP (shared/coopupnp.cpp against
 #     tools/fake-igd.py on 127.0.0.1: map, external address, remove).
+#   tools/nettest/wire.cpp: the handshake (protocol and minimum both ways), the packet head and player id, the tagged blocks (unknown,
+#     truncated, oversized, hostile bytes) and the state packet's length checks (docs/WIRE.md).
+#   tools/nettest/plugins.cpp: the extras' registry (shared/coop_plugins.cpp, docs/PLUGINS.md) against stand-ins of co-op: the interface
+#     version, every refusal, the bounds on an extra's block and events, the peer check, the link events.
 # Also compiles the engine-free files on their own (coop_transport.cpp, coop_rules.cpp, coop_os.cpp, coopupnp.cpp, coop_packets.h
 # with stand-in game sizes): an engine name that crept in fails here.
 # Exit status = number of failed checks (100: the test did not build, 101: an engine-free file needs the engine).
 cd "$(dirname "$0")/.." || exit 1
 X=shared
-for f in coop_transport.cpp coop_rules.cpp coop_os.cpp coopupnp.cpp; do g++ -std=c++14 -fsyntax-only -Wall -DCOOP_TESTHOOKS $X/$f || exit 101; done
+for f in coop_transport.cpp coop_rules.cpp coop_os.cpp coopupnp.cpp coop_plugins.cpp; do g++ -std=c++14 -fsyntax-only -Wall -DCOOP_TESTHOOKS $X/$f || exit 101; done
 g++ -std=c++14 -fsyntax-only -Wall -DCOOP_WEAPON_SLOTS=13 -DCOOP_PED_TYPES=9 -DCOOP_MISC_TEXT_LEN=128 -Wno-pragma-once-outside-header -x c++ $X/coop_packets.h || exit 101
 out=$(mktemp -d)
-g++ -std=c++14 -O1 -Wall -o "$out/nettest" -DCOOP_TESTHOOKS tools/nettest/nettest.cpp tools/nettest/rules.cpp tools/nettest/link.cpp \
-	$X/coop_channel.cpp $X/coop_transport.cpp $X/coop_rules.cpp $X/coop_os.cpp $X/coopupnp.cpp -lpthread || { rm -rf "$out"; exit 100; }
+g++ -std=c++14 -O1 -Wall -o "$out/nettest" -DCOOP_TESTHOOKS -DCOOP_WEAPON_SLOTS=13 -DCOOP_PED_TYPES=9 -DCOOP_MISC_TEXT_LEN=128 \
+	-Wno-pragma-once-outside-header tools/nettest/nettest.cpp tools/nettest/rules.cpp tools/nettest/link.cpp tools/nettest/wire.cpp tools/nettest/plugins.cpp \
+	$X/coop_channel.cpp $X/coop_transport.cpp $X/coop_rules.cpp $X/coop_os.cpp $X/coopupnp.cpp $X/coop_plugins.cpp -lpthread || { rm -rf "$out"; exit 100; }
 "$out/nettest"; st=$?
 rm -rf "$out"
 exit $st

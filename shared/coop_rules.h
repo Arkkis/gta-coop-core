@@ -41,19 +41,11 @@ inline int32 CoopKillsShown(int32 base, int32 thisLink) { return base + thisLink
 
 // ---------------------------------------------------------------- 5. the version hash and the session key (MyVersion, Receive)
 inline uint32 CoopFnv(uint32 h, uint32 v) { return (h ^ v) * 16777619u; }
-// protocol, the sizes of the checked data files (-1: missing), the wire layout's hash and the packet structs' sizes; never 0
-uint32 CoopVersionBase(uint32 protocol, const long *fileSizes, int nFiles, uint32 wireHash, const uint32 *layout, int nLayout);
+// what two games must share to link at all: the game (COOP_GAME_NAME) and the sizes of the checked data files (-1: missing); never 0.
+// The protocol is not in it: the handshake agrees on one (CoopProtocolAgree, docs/WIRE.md)
+uint32 CoopVersionBase(const char *game, const long *fileSizes, int nFiles);
 // the session key per byte, a test's fake version above bit 0, and always odd
 uint32 CoopVersionMix(uint32 base, const char *key, uint32 fake);
-// a packet's version, the 4 bytes after its magic (Receive); false when the packet is too short to carry one (it is a bad packet, not
-// another version: read as 0 it put VERSION MISMATCH on the screen)
-inline bool
-CoopPacketVersion(const uint8 *buf, int n, uint32 *version)
-{
-	if(n < 8) return false;
-	*version = (uint32)buf[4] | (uint32)buf[5] << 8 | (uint32)buf[6] << 16 | (uint32)buf[7] << 24;
-	return true;
-}
 
 // ---------------------------------------------------------------- 6. mods and data files that differ (ApplyMods, ApplyContent)
 struct CoopNamedHash { const char *name; uint32 hash; };

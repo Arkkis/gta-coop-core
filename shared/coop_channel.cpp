@@ -85,3 +85,71 @@ WalletHostTake(WalletHost &w, uint32 epoch, int32 given)
 	w.given = given;
 	return d;
 }
+
+// ---------------------------------------------------------------- the packet head, the handshake and the tagged blocks
+bool
+CoopProtocolAgree(uint16 mine, uint16 mineMin, uint16 theirs, uint16 theirsMin, uint16 *common)
+{
+	if(theirs < mineMin || mine < theirsMin) return false;
+	*common = theirs < mine ? theirs : mine;
+	return true;
+}
+
+bool
+CoopReadHead(const uint8 *buf, int n, CoopWireHead *head)
+{
+	if(n < (int)sizeof(CoopWireHead)) return false;
+	memcpy(head, buf, sizeof(CoopWireHead));
+	return true;
+}
+
+bool
+CoopReadHandshake(const uint8 *buf, int n, CoopHandshake *shake)
+{
+	if(n < (int)(sizeof(CoopWireHead) + sizeof(CoopHandshake))) return false;
+	memcpy(shake, buf + sizeof(CoopWireHead), sizeof(CoopHandshake));
+	return true;
+}
+
+bool
+CoopBlockAdd(uint8 *buf, int cap, int *len, uint8 tag, const void *data, int bytes)
+{
+	if(bytes < 0 || bytes > COOP_BLOCK_MAX || *len < 0 || cap - *len < (int)sizeof(CoopBlockHead) + bytes) return false;
+	CoopBlockHead h = { tag, (uint8)bytes };
+	memcpy(buf + *len, &h, sizeof(h));
+	if(bytes) memcpy(buf + *len + sizeof(h), data, bytes);
+	*len += sizeof(h) + bytes;
+	return true;
+}
+
+int
+CoopBlocksEach(const uint8 *buf, int n, void (*fn)(uint8 tag, const uint8 *data, int len, void *ctx), void *ctx)
+{
+	if(n < 0) return -1;
+	// walk them once to check every length against the end before any is used: a bad one drops them all
+	int count = 0;
+	for(int at = 0; at < n; count++){
+		if(n - at < (int)sizeof(CoopBlockHead)) return -1;
+		CoopBlockHead h;
+		memcpy(&h, buf + at, sizeof(h));
+		at += sizeof(h);
+		if(h.len > n - at) return -1;
+		at += h.len;
+	}
+	for(int at = 0; fn && at < n;){
+		CoopBlockHead h;
+		memcpy(&h, buf + at, sizeof(h));
+		at += sizeof(h);
+		fn(h.tag, buf + at, h.len, ctx);
+		at += h.len;
+	}
+	return count;
+}
+
+void
+CoopBlockCopy(void *dst, int size, const uint8 *data, int len)
+{
+	int take = len < size ? len : size;
+	memcpy(dst, data, take);
+	memset((uint8*)dst + take, 0, size - take);
+}

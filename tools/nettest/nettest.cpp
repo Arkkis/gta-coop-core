@@ -371,6 +371,8 @@ main(void)
 	for(auto &t : tests) run(t.name, t.fn);
 	for(int i = 0; i < rulesTestCount; i++) run(rulesTests[i].name, rulesTests[i].fn);
 	for(int i = 0; i < linkTestCount; i++) run(linkTests[i].name, linkTests[i].fn);
+	for(int i = 0; i < wireTestCount; i++) run(wireTests[i].name, wireTests[i].fn);
+	for(int i = 0; i < pluginTestCount; i++) run(pluginTests[i].name, pluginTests[i].fn);
 	printf("%d tests, %d failed checks\n", n, failures);
 	return failures;
 }

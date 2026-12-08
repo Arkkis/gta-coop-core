@@ -73,6 +73,16 @@ MEDIAN(){	# side 'regex with one ([0-9.-]+) group' op limit: the median of the c
 	awk -v m="$m" -v l="$4" -v op="$3" 'BEGIN{exit !((op=="le" && m<=l) || (op=="ge" && m>=l))}'
 	VERDICT $? "$1: median $m of $n '$2' $3 $4" "$1: median $m of $n '$2' not $3 $4"
 }
+MEDIANAFTER(){	# side 'marker regex' skip 'regex with one ([0-9.-]+) group' op limit: MEDIAN of the captures after the first line matching the marker, its first skip captures left out (a street fills in the seconds after a teleport)
+	NA "median of " "$1" "$4" && return
+	local vals; vals=$(awk -v m="$2" '$0 ~ m {on=1} on' "$(LOG "$1")" | grep -oE "$4" | sed -E "s/$4/\1/" | tail -n +$(( $3 + 1 )) | sort -g)
+	local n; n=$(echo "$vals" | grep -c .)
+	if [ "$n" = 0 ]; then FAIL "$1: no '$4' after '$2'"; return; fi
+	local m; m=$(echo "$vals" | sed -n "$(( (n+1)/2 ))p")
+	HIST "median $1 '$4'" "$m"
+	awk -v m="$m" -v l="$6" -v op="$5" 'BEGIN{exit !((op=="le" && m<=l) || (op=="ge" && m>=l))}'
+	VERDICT $? "$1: median $m of $n '$4' $5 $6" "$1: median $m of $n '$4' not $5 $6"
+}
 CMPTOL(){	# kind side1 a side2 b tol: the two numbers differ by at most tol (the end of MAXCMP and NEARCMP; kind is the word of the verdict and of HIST's key)
 	HIST "$1 $2 / $4" "$3 $5"
 	awk -v a="$3" -v b="$5" -v t="$6" 'BEGIN{d=a-b; if(d<0)d=-d; exit !(d<=t)}'

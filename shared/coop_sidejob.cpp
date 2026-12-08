@@ -14,8 +14,6 @@
 // test switch, read once (release reads none: TestEnv)
 static const char *const taxiDest = TestEnv("COOP_TAXIDEST");	// each taxi draw takes the next of a list of extra destinations N,N,...
 
-static int GameSideCarrier(void);	// the paramedic: who carries a patient now (bit 1 host, 2 guest; coop_sidejob_game.inc)
-static bool GameOddJob(int n);	// mission script n is an odd job (coop_sidejob_game.inc)
 
 
 // ---------------------------------------------------------------- a second taxi job: both players take fares at once
@@ -49,13 +47,13 @@ SideSyncShared(void)
 	}
 }
 
-static CVehicle *
+CVehicle *
 GuestDrives(void)
 {
 	return host.guestCurVeh >= 0 && host.guestCurSeat == 0 ? CPools::GetVehicle(host.guestCurVeh) : nil;
 }
 
-static CVehicle *
+CVehicle *
 HostDrives(void)
 {
 	CPlayerPed *me = CCoop::RealHostPed();
@@ -541,16 +539,11 @@ CCoop::SideEnd(void)
 // More taxi destinations: the TAXI script draws its destination with GENERATE_RANDOM_INT_IN_RANGE and walks a
 // chain of IFs, each setting the drop-off area and printing its text (III: 1 11 / 11 21 / 21 27 a island into $398, the area a box
 // $1461-$1466; VC: 1 16 into $372, one list for the mainland and one for the beach chosen by the player's zone, the area a point
-// $6725-$6727 the taxi stops within 4 m of). COOP_TAXI_EXTRAS more a region are drawn with the vanilla ones (coop_sidejob_game.inc):
+// $6725-$6727 the taxi stops within 4 m of). COOP_TAXI_EXTRAS more a region are drawn with the vanilla ones (coop_sidejob_game.cpp):
 // an extra pick sets the area here, prints its own line and stores a number no IF matches, so the script goes on with this area (blip,
 // fare from the distance, drop-off locate). Boxes are in the kerb lane beside each place (the car path node moved toward the nearest
 // pavement node on the place's side), probed for ground in the engine (COOP_TAXISURVEY / COOP_TAXIPROBE). A pick within 250 m of
 // the taxi, or the other taxi job's current destination, is drawn again.
-struct TaxiDest { float x, y, zlo, zhi, hx, hy; const char *name, *where; };	// an extra destination: centre, floor..ceiling, half sizes
-static const TaxiDest &GameTaxiDest(int region, int k);	// extra destination k (< COOP_TAXI_EXTRAS) of a region (coop_sidejob_game.inc)
-static int GameTaxiRegion(int lo, int hi);	// the region the script's draw lo..hi is the destination draw of; -1: not that draw
-static const float *GameTaxiVanilla(int region, int lo, int r);	// vanilla destination lo + r of that draw: its centre x, y
-static void GameTaxiSetArea(const TaxiDest &d);	// an extra destination's drop-off area into the script's globals
 // extra destination i (island*20 + k): box x1 y1 z1 x2 y2 z2
 bool
 CCoop::TaxiDestGet(int i, float *box, const char **name, const char **where)
@@ -747,12 +740,6 @@ NewInRing(Entry (&ring)[N], int &next, Same same, const Entry &entry)
 }
 
 // ---------------------------------------------------------------- one script command: whose it is, and who it runs as
-struct CommandStart {
-	uint32 ip;
-	bool cond;
-	uint16 andOr;
-};
-
 // a script back at a place: its position and the compare state a command leaves (the NOT flag stays as it is)
 static void
 SetScriptPlace(CRunningScript *s, uint32 ip, bool cond, uint16 andOr)
@@ -763,7 +750,7 @@ SetScriptPlace(CRunningScript *s, uint32 ip, bool cond, uint16 andOr)
 }
 
 // the command again from its start; the caller has the other player in
-static int8
+int8
 RetryCommand(CRunningScript *s, const CommandStart &at)
 {
 	SetScriptPlace(s, at.ip, at.cond, at.andOr);
@@ -771,10 +758,7 @@ RetryCommand(CRunningScript *s, const CommandStart &at)
 	return s->ProcessOneCommandInner();
 }
 
-// a side mission runs as its owner (III: the paramedic's patients as whoever carries them; VC: in a taxi or paramedic job the partner may
-// take a fare or patient over)
-// a side mission's command this game runs its own way (coop_sidejob_game.inc); true: run, *r its result
-static bool GameSideCommand(CRunningScript *s, const CommandStart &at, int32 cmd, int8 *r);
+// a side mission runs as its owner (GameSideCommand: the game's own rules)
 static int8
 RunSideCommand(CRunningScript *s, const CommandStart &at, int32 cmd)
 {
@@ -1133,7 +1117,7 @@ RetryCheckAsGuest(CRunningScript *s, const CommandStart &at, uint8 only, int8 r)
 	return r;
 }
 
-static int8
+int8
 RunPlayerCheck(CRunningScript *s, const CommandStart &at)
 {
 	struct Scope {
@@ -1187,19 +1171,6 @@ RunPlayerCheck(CRunningScript *s, const CommandStart &at)
 // command runs with the guest's stand-in as the player and the player's ped variable naming it (its checks are the guest's, the weapons
 // and armour it buys replay to the guest alone), its hold, moves and camera are the guest's (GuestScript), its menu keys the guest's
 // (GuestButton), its texts the guest's (TextForScript); it ends when the script gives the controls back. The money is the shared wallet.
-// an odd job's command this game runs its own way; true: run, *r its result
-static bool GameOddJobCommand(CRunningScript *s, const CommandStart &at, int32 cmd, int8 *r);
-// a main-space script whose checks ask one player, the one at its place (III: the car park); true: run, *r its result
-static bool GameOnePlayerCommand(CRunningScript *s, const CommandStart &at, int32 cmd, int8 *r);
-// a shop's script; *charVar the global holding the player's ped (coop_sidejob_game.inc)
-static bool GameShopScript(CRunningScript *s, int16 *charVar);
-// around each of its commands (VC: each shop on its own copy of their shared globals; the mall's shops run while the guest is in the mall)
-static void GameShopCommand(CRunningScript *s, bool begin);
-static void GameShopReset(void);	// a game start: the shops' copies are taken again
-// the check a visit starts from (VC: the marker's stopped-on-foot locate; III: the shop's area with no visit running)
-static bool GameShopEntry(CRunningScript *s, int32 cmd);
-// a visit lasts (VC: while the script holds the controls; III: also while its visit variable is set, the player walks the shop free)
-static bool GameShopVisitOn(CRunningScript *s);
 bool
 ShopScript(void *s)
 {
@@ -1360,8 +1331,6 @@ CCoop::SideOwned(void)
 {
 	return host.inSide || host.drawOwner;	// (a two-turn section's command is one player's: the locate loops do not try the other)
 }
-
-#include "coop_sidejob_game.inc"
 
 // "either player counts" for the script's LOCATE_PLAYER_* / IS_PLAYER_IN_AREA_*: the guest's stand-in is the second candidate
 // A mission's companion (a mission ped seated in a player's car or following a player) decides whose locate counts:

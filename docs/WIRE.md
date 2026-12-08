@@ -1,0 +1,74 @@
+# The co-op wire: versions, handshake, blocks (slice D, 2026-12-08)
+
+Two builds link when their hard version matches and their protocols overlap. Optional data rides in tagged blocks behind feature
+bits, so a build with a feature and one without still link, and the one without simply does not get that piece.
+
+## Inventory (before slice D)
+- **Version hash** (`MyVersion`, every packet's second word): `COOP_PROTOCOL`, the sizes of the game's data file and `data/main.scm`,
+  `COOP_WIRE_HASH` (md5 of the `WIRE BEGIN/END` text of `coop_packets.h`, `coop_channel.h`, the game's `coop_game.h`;
+  `tools/wirehash.cmake`), the `sizeof` of 29 wire structs, then the session key and `COOP_FAKEVERSION` mixed in. Any change of any of
+  these refused the link, optional or not.
+- **Packet types**: the state packet (`COOP_MAGIC`, `CoopPacket`: player, car, seat, wallet, vitals, actions, events of the channel)
+  and 13 typed packets in `packetTypes` (`coop_net.cpp`): npc, dmg, world, brk, edit, cut, misc, fx, pick, text, log, own (all
+  `NpcHeader`-like: a header then counted records), task. Each starts with magic and version. Layout rule: fixed-width fields inside
+  `WIRE` regions; a record count in the header bounds the body.
+- **Fixed-size assumptions**: the state packet had to be exactly `COOP_PACKET_SIZE(numEvents)` long and was `memcpy`'d whole; a typed
+  packet had to be at least its header; the handlers check their counts against the length.
+- **Mismatch shown**: log `[COOP] VERSION MISMATCH: theirs %08x, mine %08x (version ...)`, on screen every 10 s "CO-OP VERSION
+  MISMATCH. BOTH PLAYERS NEED THE SAME VERSION AND GAME FILES. THIS GAME IS ..." (with "OR KEY" when a session key is set). Content
+  hashes (`coop_content.cpp`) and the mod list are compared after the link and warn, they do not refuse.
+
+## Design
+- **Head** (`CoopWireHead`, 12 bytes, frozen): magic, version, sender, hello, protocol. Every packet starts with it.
+  `sender` is the player id: 0 host, 1 guest (`COOP_PLAYER_*`); `CoopFromPeer` takes only the other role's packets (a second host, a
+  stray guest, a reflected packet: counted as `badpeer`). Two players stay (slice F); the id is there so more need no break.
+- **Version is hard-only now**: game name, data file sizes, session key (`CoopVersionBase` + key + fake). Wrong game, other data or
+  other key: refused with the old text, unchanged.
+- **Handshake** (`CoopHandshake`, 8 bytes after the head in the state packet, frozen): `protocolMin`, `features`. Each side checks
+  `theirs >= myMin && mine >= theirMin` (`CoopProtocolAgree`) and both talk the lower protocol. Refused: the same on-screen text, log
+  `[COOP] VERSION MISMATCH: protocol theirs N (speaks from M), mine N (speaks from M)`. Agreed: `[COOP] wire: protocol ... talking N;
+  features here X, there Y, both Z` (on a change, and before the link).
+- **Layout pinned at build time**: `COOP_WIRE_HASH` is no longer in the version; `static_assert(COOP_WIRE_HASH == COOP_PROTOCOL_WIRE)`
+  in `coop_net.cpp` fails the build when a `WIRE` region changes until `COOP_PROTOCOL` is raised and the pin set (`coop_game.h`). A
+  build that wants to keep talking to the previous protocol keeps `COOP_PROTOCOL_MIN` lower and must still write and read that layout
+  itself (no such build exists yet: VC 74/74, III 67/67).
+- **Tagged blocks** after the state packet's events: `tag` (1 byte), `len` (1 byte), `len` bytes (<= 255). Outside the `WIRE` regions:
+  adding one changes no protocol. A receiver walks them only after `CoopBlocksEach` validated the whole run (a malformed run is dropped
+  whole and counted as `badsize`, nothing read past the datagram), skips an unknown tag (logged at most every 10 s), and copies a known
+  one with `CoopBlockCopy` (a shorter, older block reads 0 in new fields; a longer, newer one is cut). A block is sent only when both
+  sides advertise its feature bit. Blocks grow only at their end.
+- **Ranges**: block tags 1-127 core, 128-255 plugins (`COOP_BLOCK_TAG_PLUGIN`); feature bits 0-15 core, 16-31 plugins
+  (`COOP_FEAT_PLUGIN_SHIFT`); event kinds below 64 required, 64-127 optional core, 128-255 plugins (`COOP_EV_OPTIONAL`,
+  `COOP_EV_PLUGIN`). `CoopRegisterBlock(tag, feature, name, fill, apply, ctx)`, `CoopRegisterEvents(first, count, feature, apply, ctx)`
+  and `CoopRegisterFeature(feature, name)` take a row at start-up (logged `[COOP] wire: ... registered|refused`); extras reach them only
+  through the C interface of docs/PLUGINS.md (slice E), which checks each value and length on the way. The plugin ranges are handed out
+  by the table in docs/PLUGINS.md: each extra a fixed bit, tag and kinds (both sides must agree, so never at run time), first come,
+  never reused; an extra's block is at most 64 bytes, its event 28. An optional event of a kind
+  the receiver has no row for is dropped, not "unknown".
+- **Typed packets** are taken only once linked, the peer's wire known and their head's protocol the peer's.
+- **Hot path**: no allocation; the fixed part grew by 8 bytes (head and handshake replace magic, version and hello; the player line's 3 bytes are padding now), blocks are built into the
+  existing send buffer.
+
+## Moved into a block
+The player line (`lineSeq`, `line`: the sample the local player last said, for the avatar to say it) is block 1
+(`COOP_BLOCK_PLAYER_LINE`) behind feature bit 0 (`COOP_FEAT_PLAYER_LINE`), sent for 2 s after a new line (`COOP_LINE_RESEND_MS`),
+nothing otherwise. A build without the feature links and its avatar stays silent.
+
+## Bytes per second (VC, COOP_NETSTATS=1, mean over linked seconds; archC plugin before, archD after)
+| scenario | host total | host state | guest |
+|---|---|---|---|
+| player_lines | 38162 -> 37772 | 13600 -> 13490 | 13872 -> 13672 |
+| ride_guest_drives | 38495 -> 36702 | 13075 -> 12520 | 14618 -> 13424 |
+| drive_predict | 36915 -> 36730 | 13905 -> 14033 | 18155 -> 15635 |
+
+The differences are run-to-run (packets per second vary with frame rate); the fixed part grew by 8 bytes before zero packing, the line block costs 6 bytes only while a line is fresh.
+
+## Tests
+- `tools/nettest.sh` (`tools/nettest/wire.cpp`): handshake both ways (same, older but spoken, too old, too new with a compatible
+  minimum, too new, wrong game), head and handshake reads at every short length, player id by role, blocks (unknown skipped, truncated
+  and oversized refused whole, 20000 random byte runs never read past), `CoopBlockCopy`, `CoopStateSize`.
+- Test switches (`shared/cooptest_net.cpp`, `TestEnv`): `COOP_WIREPROTO=<d>[,<dmin>]` advertises `COOP_PROTOCOL+d` from
+  `COOP_PROTOCOL+dmin`; `COOP_WIREFEATURES=<mask>` ANDs the features. `COOP_SAYLINE_SAMPLE=<n>` reports a said line directly (a
+  silent test game's audio reports none).
+- VC scenarios: `wire_player_line` (the block both ways), `wire_older_features` (a newer guest without the feature links, talks the
+  host's protocol, no line crosses), `wire_too_old` (refused with the protocol line, nothing links).

@@ -1,8 +1,13 @@
 // Test hooks about vehicles: spawning, driving, damage, ownership and the soak's random traffic.
-// Included textually by cooptest.inc, inside namespace CoopTest.
+// A test build only (coop_test.h).
+#include "coop_internal.h"
+#include "coop_test_access.h"
+#include "cooptest_internal.h"
+
+namespace CoopTest {
 
 // test only (guest): a car and a ped of this game's own, as another mod would make them; co-op must leave both alone
-static bool
+bool
 Hook_COOP_LOCALCAR(void)
 {
 	static int32 veh, ped;
@@ -253,18 +258,15 @@ Soak(void)
 	}
 }
 
-// the moments of the frame the hook table covers (BeforeReceive, PostWorld, Sending, Sensor keep their one or two blocks)
-enum { M_FRAME, M_HOSTLINKED, M_GUESTLINKED, M_FRAMEEND };
-static void RunHooks(int moment);
 
-static bool
+bool
 Hook_Soak(void)
 {
 	Soak();
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HITGUESTCAR(void)
 {
 	// test only (host): a hit on the copy of the guest's car (what only the host sees: dmgToGuestCar); COOP_HITGUESTCARDMG=<health>: its size (300)
@@ -281,7 +283,7 @@ Hook_COOP_HITGUESTCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_AuditSkyJumps(void)
 {
 	if(coopAudit && CCoop::IsGuest()){	// the sky should change smoothly: count frame-to-frame jumps of its colour
@@ -304,7 +306,7 @@ Hook_AuditSkyJumps(void)
 	return false;
 }
 
-static bool
+bool
 Hook_AuditHostCars(void)
 {
 	if(coopAudit && isHost && FindPlayerPed()){
@@ -333,7 +335,7 @@ Hook_AuditHostCars(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_PEDCARLOG(void)
 {
 	if(getenv("COOP_PEDCARLOG") && !isHost && guest.guestActive){	// test only: mirrored peds that are in or going to a car
@@ -359,7 +361,7 @@ Hook_COOP_PEDCARLOG(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_VEHSTATE(void)
 {
 	if(getenv("COOP_VEHSTATE") && !isHost && guest.guestActive){	// test only: the look of the mirrored car nearest to me
@@ -380,7 +382,7 @@ Hook_COOP_VEHSTATE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HOSTREVERSE(void)
 {
 	// test only: the host backs up
@@ -389,7 +391,7 @@ Hook_COOP_HOSTREVERSE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HOSTCANNON(void)
 {
 	// test only: the host sprays / fires its car gun
@@ -400,7 +402,7 @@ Hook_COOP_HOSTCANNON(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TURRETMOUSE(void)
 {
 	// test only: this side's mouse moves sideways (turns a car gun it works)
@@ -409,7 +411,7 @@ Hook_COOP_TURRETMOUSE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_DRIVEGUN(void)
 {
 	// test only: the guest turns its car gun
@@ -418,7 +420,7 @@ Hook_COOP_DRIVEGUN(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_DRIVEFIRE(void)
 {
 	// test only: ... and fires it every 2 s
@@ -427,7 +429,7 @@ Hook_COOP_DRIVEFIRE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_AUTODRIVE(void)
 {
 	// test only (videos): the traffic AI drives the car this player sits in, cruising the road network
@@ -448,7 +450,7 @@ Hook_COOP_AUTODRIVE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_FLIPMYCAR(void)
 {
 	// test only: the car this player drives lands on its roof (either side)
@@ -465,7 +467,7 @@ Hook_COOP_FLIPMYCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HOSTGAS(void)
 {
 	// test only: floor it with a little steering (+N = N ms after entering, as the other hooks)
@@ -480,7 +482,7 @@ Hook_COOP_HOSTGAS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTDETONATE(void)
 {
 	// test only: the guest presses fire with the detonator in hand
@@ -507,7 +509,7 @@ Hook_COOP_TESTDETONATE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HORN(void)
 {
 	// COOP_HORNHOLD=1: held without pause
@@ -518,7 +520,7 @@ Hook_COOP_HORN(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_RADIOKEY(void)
 {
 	// test only: the change-station button, one press
@@ -530,7 +532,7 @@ Hook_COOP_RADIOKEY(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_DRIVEBY(void)
 {
 	// test only: seated with an uzi, look right and hold the car gun (a drive-by out of the right window)
@@ -547,7 +549,7 @@ Hook_COOP_DRIVEBY(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_CARGUN(void)
 {
 	// test only: the car gun button for 3 frames (arms a timed bomb in one's own car)
@@ -556,13 +558,17 @@ Hook_COOP_CARGUN(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_GOD(void)
 {
 	if(getenv("COOP_GOD") && FindPlayerPed()){	// test only: this side's player cannot be hurt, its car stays drivable
 		CPlayerPed *me = FindPlayerPed();
-		me->m_fHealth = Max(me->m_fHealth, 100.0f);
-		me->m_bCanBeDamaged = false;
+		// COOP_GOD=hurt: it can be hurt and never killed (a check of who hurts it needs the hits to land)
+		if(!strcmp(getenv("COOP_GOD"), "hurt")) me->m_fHealth = Max(me->m_fHealth, 60.0f);
+		else{
+			me->m_fHealth = Max(me->m_fHealth, 100.0f);
+			me->m_bCanBeDamaged = false;
+		}
 		// COOP_NOBUST=1 as well: cops never arrest this player (a guest parked at six stars was busted by the cops it owns)
 		if(getenv("COOP_NOBUST") && me->m_pWanted) me->m_pWanted->m_bIgnoredByCops = true;
 		if(CVehicle *v = FindPlayerVehicle()) if(v->m_fHealth < 300.0f && v->GetStatus() != STATUS_WRECKED) v->m_fHealth = 300.0f;
@@ -570,7 +576,7 @@ Hook_COOP_GOD(void)
 	return false;
 }
 
-static bool
+bool
 Hook_HoldRcCar(void)
 {
 	if(rcHoldUntil && (int32)(NowMs() - rcHoldUntil) < 0){
@@ -593,14 +599,14 @@ Hook_HoldRcCar(void)
 	return false;
 }
 
-static bool
+bool
 Hook_HoldHandbrake(void)
 {
 	if(handbrakeUntil && (int32)(NowMs() - handbrakeUntil) < 0) CPad::GetPad(0)->NewState.RightShoulder1 = 255;
 	return false;
 }
 
-static bool
+bool
 Hook_DriveTo(void)
 {
 	if(driveUntil && FindPlayerVehicle()){
@@ -629,7 +635,7 @@ Hook_DriveTo(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_DELETEGUESTCAR(void)
 {
 	// test only: the car the guest sits in is deleted here, as a script's DELETE_CAR would (the guest's copy of it times out under the
@@ -647,7 +653,7 @@ Hook_COOP_DELETEGUESTCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTDETONATOR(void)
 {
 	// test only: what DIAB2 does: a remote bomb in the test car, the detonator for the player (and so for the guest)
@@ -663,7 +669,7 @@ Hook_COOP_TESTDETONATOR(void)
 
 // test only: the spawned car gets a mission's proofs (Van Heist's Securicar: bullet, fire, melee), strong and only-by-player before the
 // guest takes it
-static bool
+bool
 Hook_COOP_PROOFCAR(void)
 {
 	static bool done;
@@ -688,7 +694,7 @@ Hook_COOP_PROOFCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTHORNCHECK(void)
 {
 	if(getenv("COOP_TESTHORNCHECK")){	// test only: the script's "player pressing horn" check, as a mission would ask it, on change
@@ -702,7 +708,7 @@ Hook_COOP_TESTHORNCHECK(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SCRIPTCAR(void)
 {
 	// test only: the car commands of a mission (proofs, strong, health, ...) on the car the guest drives, as the commands send them
@@ -730,7 +736,7 @@ Hook_COOP_SCRIPTCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_BOMBTEST(void)
 {
 	// test only: a timed bomb in the guest's car, as the bomb shop would fit; logs when it is activated
@@ -753,7 +759,7 @@ Hook_COOP_BOMBTEST(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_ROADBLOCKS(void)
 {
 	// test only: every road block spot the guest nears is closed
@@ -761,7 +767,7 @@ Hook_COOP_ROADBLOCKS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_PEDENTER(void)
 {
 	if(getenv("COOP_PEDENTER") && frames == EnvFrame("COOP_PEDENTER"))
@@ -770,7 +776,7 @@ Hook_COOP_PEDENTER(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_PEDENTER_WALK(void)
 {
 	// test only: the civilian walks to the car and drives
@@ -783,7 +789,7 @@ Hook_COOP_PEDENTER_WALK(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_PEDENTERPASS(void)
 {
 	// test only: as a script's SET_CHAR_OBJ_ENTER_CAR_AS_PASSENGER (Misty into the players' car)
@@ -817,7 +823,7 @@ Hook_COOP_PEDENTERPASS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_PEDDRIVE(void)
 {
 	if(getenv("COOP_PEDDRIVE") && TestPed() && TestCar() && CPools::GetPedRef(TestPed()) >= 0 && TestPed()->bInVehicle
@@ -841,7 +847,7 @@ Hook_COOP_PEDDRIVE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SPAWNCOPCAR(void)
 {
 	// test only (ownership): a police car with its cops 25 m behind the guest, on a chase (the town's own cops come when they come)
@@ -876,7 +882,7 @@ Hook_COOP_SPAWNCOPCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_BREAKCAR(void)
 {
 	// test only: damage the parked car, light it, set it on fire, then blow something up nearby
@@ -1057,7 +1063,7 @@ SpawnCarRider(CVehicle *car, const CVector &pos)
 	}
 }
 
-static bool
+bool
 Hook_COOP_SPAWNCAR(void)
 {
 	bool spawnGround = SpawnCarGround();
@@ -1085,7 +1091,7 @@ Hook_COOP_SPAWNCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_DOORSWING(void)
 {
 	CVehicle *v = FindPlayerPed() ? FindPlayerPed()->m_pMyVehicle : nil;
@@ -1098,7 +1104,7 @@ Hook_COOP_DOORSWING(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_BLOWMIRROR(void)
 {
 	CVehicle *predVeh = SafeVehAt(predVehRef);
@@ -1129,7 +1135,7 @@ Hook_COOP_BLOWMIRROR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_ENTERCAR(void)
 {
 	if(guest.guestActive && getenv("COOP_ENTERCAR") && frames >= EnvFrame("COOP_ENTERCAR") && !firedWarp){	// test only
@@ -1164,7 +1170,7 @@ Hook_COOP_ENTERCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTLOCK(void)
 {
 	if(getenv("COOP_TESTLOCK") && isHost){	// test only: the script holds the player for 2 s
@@ -1184,7 +1190,7 @@ Hook_COOP_TESTLOCK(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_GARAGETARGET(void)
 {
 	static bool garageTargetSet;
@@ -1223,7 +1229,7 @@ Hook_COOP_GARAGETARGET(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SCRIPTMOVEHOST(void)
 {
 	// test only: what TM3's end does, SET_PLAYER_COORDINATES to Salvatore's door (the host stays put)
@@ -1244,7 +1250,7 @@ Hook_COOP_SCRIPTMOVEHOST(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_BLIPCAR(void)
 {
 	static bool done;
@@ -1264,7 +1270,7 @@ Hook_COOP_BLIPCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_RAMLOG(void)
 {
 	// test only: every 100 ms this side's own car speed and the nearest other car (ram tests: "the guest drives a speedy tank")
@@ -1295,7 +1301,7 @@ Hook_COOP_RAMLOG(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_DENTMYCAR(void)
 {
 	// test only
@@ -1307,7 +1313,7 @@ Hook_COOP_DENTMYCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_BURNMYCAR(void)
 {
 	// test only: below 250 the engine burns, 5 s later the car blows up
@@ -1318,7 +1324,7 @@ Hook_COOP_BURNMYCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_BOOMGUESTCAR(void)
 {
 	// test only: a grenade-type explosion of the host's world 5 m from the car the guest drives
@@ -1332,7 +1338,7 @@ Hook_COOP_BOOMGUESTCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_OWNCAR(void)
 {
 	// test only: take the nearest mirror car, shove it forward, give it back after 4 s
@@ -1381,7 +1387,7 @@ Hook_COOP_OWNCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HITBURST(void)
 {
 	// test only: n hits of 1 HP a frame on the nearest ped copy (the hit ring's capacity and loss)
@@ -1404,7 +1410,7 @@ Hook_COOP_HITBURST(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_RUNOVERSEATED(void)
 {
 	// test only: a run-over of the ped riding in my car goes to the host (the event a fare knocked down at the door sent)
@@ -1427,7 +1433,7 @@ Hook_COOP_RUNOVERSEATED(void)
 // the frame a test hook last pushed or turned this player's car: the jerk audit leaves out the frames whose second difference spans it
 static int jerkTestKick = -100;
 
-static bool
+bool
 Hook_COOP_RAMNEAREST(void)
 {
 	// test only: the car this player drives is driven at the nearest breakable map object for 3 s
@@ -1471,7 +1477,7 @@ Hook_COOP_RAMNEAREST(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_RAMCAR(void)
 {
 	// test only: the guest steers its car at the nearest moving copy of a host car for 10 s, full throttle
@@ -1503,7 +1509,7 @@ Hook_COOP_RAMCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_DRIVE(void)
 {
 	// test only: the guest's own pad drives (its car is simulated here too)
@@ -1522,7 +1528,7 @@ Hook_COOP_DRIVE(void)
 }
 
 // test only: the car the guest drives (or last drove), its position on each side every 6 frames, to compare by wall time
-static bool
+bool
 Hook_COOP_WATCHCAR(void)
 {
 	static int32 ref = -1;
@@ -1543,7 +1549,7 @@ Hook_COOP_WATCHCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_AuditOwnCarShake(void)
 {
 	// how much the car this player sits in shakes: frame-to-frame change of its step, while it moves (host too: as passenger it rides the
@@ -1595,7 +1601,7 @@ Hook_AuditOwnCarShake(void)
 	return false;
 }
 
-static bool
+bool
 Hook_AuditOwnCar(void)
 {
 	// this side's own car as shown here (on the guest, health and damage come from the host)
@@ -1614,7 +1620,7 @@ Hook_AuditOwnCar(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_RADIO(void)
 {
 	if(getenv("COOP_RADIO") && FindPlayerVehicle() && (isHost || guest.guestActive)){	// test only: this side's car plays that station
@@ -1631,7 +1637,7 @@ Hook_COOP_RADIO(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_LOCKCAR(void)
 {
 	// test only: the spawned car is locked like a mission car
@@ -1642,7 +1648,7 @@ Hook_COOP_LOCKCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_ALARM(void)
 {
 	// test only: the spawned car's alarm goes off for 10 s
@@ -1653,7 +1659,7 @@ Hook_COOP_ALARM(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_BLOWCAR(void)
 {
 	// test only: the spawned car blows up with whoever sits in it
@@ -1664,7 +1670,7 @@ Hook_COOP_BLOWCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_FLIPOWNED(void)
 {
 	static bool done;
@@ -1688,7 +1694,7 @@ Hook_COOP_FLIPOWNED(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_FLIPGUESTCAR(void)
 {
 	// test only: the guest's car lands on its roof (on the side that owns its motion: the guest; COOP_FLIPGUESTCAR on the host shows the
@@ -1708,7 +1714,7 @@ Hook_COOP_FLIPGUESTCAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_GARAGETEST(void)
 {
 	// test only: park the guest's car in the nearest Pay 'n' Spray; COOP_GARAGEDZ=<m>: its height over the box's bottom (else the floor found)
@@ -1759,3 +1765,5 @@ Hook_COOP_GARAGETEST(void)
 	}
 	return false;
 }
+
+}	// namespace CoopTest

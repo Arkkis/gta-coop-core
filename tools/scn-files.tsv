@@ -4,6 +4,8 @@
 # (scn-select.py file_areas). A file split out of a bigger one carries the areas of the code moved into it (the union of the old files' rows): a narrower row means a change there selects fewer scenarios.
 core/shared/coop_transport.*	net
 core/shared/coop_channel.*	net
+core/shared/coop_plugin*	net mods
+core/src/plugins.cpp	net mods
 core/shared/coop_rules.*	net peds script jobs world cars
 core/shared/coop_packets.h	all
 core/shared/coop_net.cpp	net avatar cars
@@ -37,11 +39,11 @@ core/shared/coop_script_cmds_*.inc	script jobs
 core/shared/coop_profile.cpp	script jobs
 core/shared/coop_standin.cpp	net avatar cars peds shots script jobs
 core/shared/coop_sidejob.cpp	peds shots script jobs
-core/shared/cooptest*.inc	core
-shared/{g}/coop_mirror_game.inc	peds cars world
-shared/{g}/coop_script_game.inc	script jobs
-shared/{g}/coop_sidejob_game.inc	script jobs
-shared/{g}/cooptest_game.inc	core
+core/shared/cooptest*	core
+shared/{g}/coop_mirror_game.*	peds cars world
+shared/{g}/coop_script_game.*	script jobs
+shared/{g}/coop_sidejob_game.*	script jobs
+shared/{g}/cooptest_game.*	core
 shared/{g}/*	all
 {g}/hooks.cpp	shots cars avatar world peds
 {g}/veh.cpp	cars jobs

@@ -89,8 +89,7 @@ LogFrame(void)
 		if(!len) break;
 		LogHeader h;
 		memset(&h, 0, sizeof(h));
-		h.magic = COOP_LOG_MAGIC;
-		h.version = MyVersion();
+		WireHead(h.head, COOP_LOG_MAGIC);
 		h.id = logOut.id;
 		h.file = c;
 		h.nfiles = logOut.nfiles;
@@ -159,8 +158,7 @@ HandleLogPacket(const uint8 *buf, int n)
 	}
 	LogHeader a;
 	memset(&a, 0, sizeof(a));
-	a.magic = COOP_LOG_MAGIC;
-	a.version = MyVersion();
+	WireHead(a.head, COOP_LOG_MAGIC);
 	a.id = h.id;
 	a.file = h.file;
 	a.ack = 1;

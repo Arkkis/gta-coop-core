@@ -15,9 +15,6 @@
 static const bool pedGunLog = LogEnv("COOP_PEDGUNLOG") != nil;	// mirror peds' guns
 static const bool noModel = TestEnv("COOP_NOMODEL") != nil;	// every model but the stand-ins counts as missing here
 
-// this game's own ride for a mirror ped (III: a train), coop_npclist_game.inc; true: placed
-static bool GameMirrorPedRide(MirrorPed *m, const NpcPed &np, CPed *ped, const CVector &pos);
-
 static void
 NpcSpecialChar(NpcHeader &h, int e)
 {
@@ -1086,8 +1083,7 @@ SendNpcs(void)
 	for(int pi = 0, vi = 0; pi < np || vi < nv;){
 		NpcHeader h;
 		memset(&h, 0, sizeof(h));
-		h.magic = COOP_NPC_MAGIC;
-		h.version = MyVersion();
+		WireHead(h.head, COOP_NPC_MAGIC);
 		h.sentMs = NowMs();
 		h.nPeds = Min(np - pi, COOP_NPC_PEDS_PER_PACKET);
 		h.nVehs = Min(nv - vi, COOP_NPC_VEHS_PER_PACKET);
@@ -1106,5 +1102,3 @@ SendNpcs(void)
 		vi += h.nVehs;
 	}
 }
-
-#include "coop_npclist_game.inc"

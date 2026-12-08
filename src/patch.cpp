@@ -414,13 +414,11 @@ void *Hook(uintptr_t fn, const void *to, size_t len, int most)
 	Section sec[PATCH_MAX_SECTIONS];
 	int nsec = Sections(sec, PATCH_MAX_SECTIONS);
 	if(!nsec) why = "the exe file could not be read";
-#ifdef COOP_TESTHOOKS
-	// test: every Hook an entry detour (1), or those at the listed hex addresses ("439500,44fd90")
+	// test: every Hook an entry detour (1), or those at the listed hex addresses ("439500,44fd90"); TestEnv is nil in a release build
 	if(const char *e = TestEnv("COOP_ENTRYHOOKS")){
 		if(!strcmp(e, "1")) why = "COOP_ENTRYHOOKS";
 		for(const char *p = e; *p && !why; p++) if((p == e || p[-1] == ',') && strtoul(p, nullptr, 16) == fn) why = "COOP_ENTRYHOOKS";
 	}
-#endif
 	for(int k = 0; k < nsec && !why; k++){
 		const uint8_t *b = sec[k].bytes;
 		size_t n = sec[k].len;

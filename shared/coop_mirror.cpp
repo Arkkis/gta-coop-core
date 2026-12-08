@@ -1598,8 +1598,6 @@ MaintainMirrors(void)
 	RestoreModellessPeds();
 }
 
-#include "coop_mirror_game.inc"
-
 // guest: the mirrors my own car meets: owned from the first touch, their own physics for a moment, the dents as contact events
 void
 GuestCarContacts(void)

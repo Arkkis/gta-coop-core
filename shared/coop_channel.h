@@ -277,6 +277,60 @@ struct EventChannel {
 	int Receive(uint32 peerBase, const CoopEvent *ev, int n, bool discard, void (*apply)(const CoopEvent &, void *), void *ctx);
 };
 
+// ---------------------------------------------------------------- the packet head, the handshake and the tagged blocks (docs/WIRE.md)
+// Every packet starts with CoopWireHead; the state packet follows it with CoopHandshake. Both layouts are frozen for good: a build of
+// any protocol reads them from any other before it knows the rest of the packet's layout. What two builds must share to link at all is
+// the version (the game, its data files, the session key); the protocol and the features are agreed (CoopProtocolAgree), and data a
+// build may lack travels as tagged blocks after the state packet's events, which a receiver that does not know the tag skips.
+// WIRE BEGIN
+struct CoopWireHead {
+	uint32 magic;
+	uint32 version;	// MyVersion: the game, its data files and the session key; a packet with another is refused
+	uint8 sender;	// the sending player's id (COOP_PLAYER_*): a packet that does not come from the other side's role is dropped
+	uint8 hello;	// the state packet: 1 while its sender is not linked yet; 0 in every other packet
+	uint16 protocol;	// the sender's protocol (COOP_PROTOCOL)
+};
+struct CoopHandshake {
+	uint16 protocolMin;	// the oldest protocol the sender still speaks (COOP_PROTOCOL_MIN)
+	uint16 pad;
+	uint32 features;	// COOP_FEAT_* the sender sends and understands; both sides use what both have
+};
+enum {	// CoopWireHead.sender: the host is player 0, its guest player 1 (more players would take the next ids)
+	COOP_PLAYER_HOST = 0,
+	COOP_PLAYER_GUEST = 1
+};
+// a tagged block: its payload (len bytes, at most COOP_BLOCK_MAX) follows
+struct CoopBlockHead {
+	uint8 tag, len;
+};
+#define COOP_BLOCK_MAX 255
+// block tags and feature bits by owner: the core's own (coop_packets.h, outside the WIRE regions) below these, other plugins' from them
+#define COOP_BLOCK_TAG_PLUGIN 128	// tags 128-255
+#define COOP_FEAT_PLUGIN_SHIFT 16	// feature bits 16-31
+// event kinds: EV_* above are understood by every build of a protocol; optional ones go from COOP_EV_OPTIONAL (sent only when their
+// feature is common), other plugins' from COOP_EV_PLUGIN; a receiver skips an optional kind it does not know
+#define COOP_EV_OPTIONAL 64
+#define COOP_EV_PLUGIN 128
+// WIRE END
+
+// the two builds can talk: each speaks the other's protocol (theirs at least my minimum, mine at least theirs); *common is the protocol
+// both use, the older of the two
+bool CoopProtocolAgree(uint16 mine, uint16 mineMin, uint16 theirs, uint16 theirsMin, uint16 *common);
+// the packet comes from the other side's role: a host takes only its guest's, a guest only its host's
+inline bool CoopFromPeer(const CoopWireHead &head, bool isHost) { return head.sender == (isHost ? COOP_PLAYER_GUEST : COOP_PLAYER_HOST); }
+// the head of a packet of n bytes (false: too short to carry one; a bad packet)
+bool CoopReadHead(const uint8 *buf, int n, CoopWireHead *head);
+// ... and the state packet's handshake after it (false: too short)
+bool CoopReadHandshake(const uint8 *buf, int n, CoopHandshake *shake);
+// a block appended at *len of a packet of cap bytes; false (nothing written) when it does not fit or is over COOP_BLOCK_MAX
+bool CoopBlockAdd(uint8 *buf, int cap, int *len, uint8 tag, const void *data, int bytes);
+// the blocks of n bytes: -1 when they do not exactly fill them (a block's length past the end, a head cut off), and then none is given;
+// else each block in order to fn (tag, payload, its length; nil: only checked) and their count
+int CoopBlocksEach(const uint8 *buf, int n, void (*fn)(uint8 tag, const uint8 *data, int len, void *ctx), void *ctx);
+// a block's payload into the receiver's struct of size bytes: a shorter one (an older sender) leaves the rest 0, a longer one (a newer
+// sender that added fields at its end) is cut to what this build knows
+void CoopBlockCopy(void *dst, int size, const uint8 *data, int len);
+
 // ---------------------------------------------------------------- order and lives
 // a later than b on a wrapping clock or counter (never a > b: the uint32 wraps)
 inline bool

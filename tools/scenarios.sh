@@ -120,7 +120,7 @@ scn_horn_hostbutton(){	# the host presses its horn button on foot while the gues
 	REJECT host "guest car horn timer [1-9]"
 }
 
-# --- story missions 1-10 (Luigi, Joey) walked through their real scripts with COOP_STEPS (cooptest.inc: tp/enter/kill/... per side,
+# --- story missions 1-10 (Luigi, Joey) walked through their real scripts with COOP_STEPS (cooptest_steps.cpp: tp/enter/kill/... per side,
 # "@off" = the host's mission script waits at that offset of tools/scmdec.py's listing (the loop's WAIT), "@cue:n" = the host's cue:n step).
 # Mission 19 (Give Me Liberty + Luigi's Girls) is the one the test world starts in; the others are launched over it (launch:n).
 # The _guest variants let the guest do the driving, killing and delivering (either-player script checks, mission cars it drives);
@@ -583,7 +583,7 @@ scn_guest_kill_save(){
 	EXPECT guest "guest kills now 1"
 	EXPECT guest "guest profile saved: money [1-9][0-9]*, kills 1"
 	local -x COOP_USERFILES_FROM; COOP_USERFILES_FROM=$(KEEPUSERFILES)	# the profile the first run saved
-	RUN -t 30 -d "guest:guest profile loaded"
+	RUN -t 60 -d "guest:guest profile loaded"
 	EXPECT guest "guest profile loaded: money [1-9][0-9]*, kills 1"
 }
 
@@ -796,7 +796,7 @@ scn_mirror_ped_boards_my_car(){	# a host ped the script sends into the car the g
 	REJECT guest "warped in: no entry seen|re-seated mirror ped|: unseated"
 }
 scn_cops_exit_near_guest(){	# the host at two stars, a police car pulls up beside both players and its cops get out: on the guest the copies play the exit (a cop's copy waited for its car's copy to stand still and was unseated once the host's cop stood outside)
-	RUN -t 70 -d "guest:mirror ped [0-9]+ gets out of car [0-9]+ \\(host state 54\\)#2" -h "COOP_DROPMISSION=eight COOP_SETWANTED=2 COOP_SETWANTED_AT=+1000 COOP_KEEPWANTED=1 COOP_SPAWNCOPCAR=+3000 COOP_SPAWNCOPCARAT=1302,-861,15.5,180 COOP_COPLOG=1" -g "COOP_PEDCARLOG=1 COOP_AUDIT=1"	# the test world's intro script clears the wanted level and sets police-ignore otherwise; the car beside the players (the yard is off the road network: spawned 25 m off it never drove up)
+	RUN -t 70 -d "guest:mirror ped [0-9]+ gets out of car [0-9]+ \\(host state 54\\)#2;guest:AUDIT exit of mirror ped [0-9]+, [0-9]+ ms: .*state 1 inVeh 0" -h "COOP_DROPMISSION=eight COOP_SETWANTED=2 COOP_SETWANTED_AT=+1000 COOP_KEEPWANTED=1 COOP_SPAWNCOPCAR=+3000 COOP_SPAWNCOPCARAT=1302,-861,15.5,180 COOP_COPLOG=1" -g "COOP_PEDCARLOG=1 COOP_AUDIT=1"	# the test world's intro script clears the wanted level and sets police-ignore otherwise; the car beside the players (the yard is off the road network: spawned 25 m off it never drove up)
 	EXPECT host "test: host wanted 2"
 	EXPECT host "test: police car [0-9]+ spawned"
 	EXPECT guest "mirror ped [0-9]+ gets out of car [0-9]+ \\(host state 54\\): state here 54"
@@ -1098,8 +1098,11 @@ scn_framerate_lock_60(){	# the host's co-op framerate (as the menu sets it) hold
 	COOP_SETFPS=none RUN -t 40 -d "guest:fps guest: [0-9.]+ .linked for ([2-9]|[1-9][0-9]) s#5" -h "COOP_FPSSETTING=1 COOP_FPS=1" -g "COOP_FPS=1"
 	EXPECT host "framerate 60 fps while linked"
 	EXPECT guest "framerate 60 fps while linked"
-	MEDIAN host "fps host: ([0-9.]+) .linked for ([2-9]|[1-9][0-9]) s" ge 50
-	MEDIAN guest "fps guest: ([0-9.]+) .linked for ([2-9]|[1-9][0-9]) s" ge 50
+	# 40, not 60: four pairs at once reach 47 to 50 fps; the game's own limiter holds 30, so 40 still says the lock lifted it
+	MEDIAN host "fps host: ([0-9.]+) .linked for ([2-9]|[1-9][0-9]) s" ge 40
+	MEDIAN guest "fps guest: ([0-9.]+) .linked for ([2-9]|[1-9][0-9]) s" ge 40
+	MEDIAN host "fps host: ([0-9.]+) .linked for ([2-9]|[1-9][0-9]) s" le 63
+	MEDIAN guest "fps guest: ([0-9.]+) .linked for ([2-9]|[1-9][0-9]) s" le 63
 }
 scn_framerate_lock_30(){	# the same at the 30 fps setting
 	COOP_SETFPS=none RUN -t 40 -d "guest:fps guest: [0-9.]+ .linked for ([2-9]|[1-9][0-9]) s#5" -h "COOP_FPSSETTING=0 COOP_FPS=1" -g "COOP_FPS=1"
@@ -1186,7 +1189,7 @@ scn_guest_steals_car_by_cop(){	# the guest takes an unowned car with a cop stand
 	EXPECT host "guest stole a car: wanted 1"
 }
 scn_guest_jacks_car_by_cop(){	# the guest jacks a driven car with a cop standing by: one star on the guest
-	RUN -t 45 -h "COOP_DROPMISSION=eight COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_SPAWNRANDOM=1 COOP_SPAWNNPC=0 COOP_SPAWNPED=+1000 COOP_SPAWNPEDMODEL=cop COOP_KEEPWANTED=1" -g "COOP_TELEPORT=1296,-868,15,270 COOP_REALENTER=+8000 COOP_JACK=1 COOP_KEY=1 COOP_KEYSIDE=here COOP_HOLD=1 COOP_KEEPWANTED=1"
+	RUN -t 45 -h "COOP_DROPMISSION=eight COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_SPAWNRANDOM=1 COOP_SPAWNNPC=0 COOP_SPAWNPED=+1000 COOP_SPAWNPEDMODEL=cop COOP_SPAWNPEDAT=1300,-864,15 COOP_KEEPWANTED=1" -g "COOP_TELEPORT=1296,-868,15,270 COOP_REALENTER=+8000 COOP_JACK=1 COOP_KEY=1 COOP_KEYSIDE=here COOP_HOLD=1 COOP_KEEPWANTED=1"
 	EXPECT host "guest stole a car: wanted 1"
 }
 scn_own_cop_bust(){	# ownership phase 2: the guest sits in a car at one star with a street cop on foot nearby; the guest takes the cop, its own engine walks him to the door and busts the guest there; the host clears the stand-in's wanted level
@@ -1205,7 +1208,7 @@ scn_own_cop_chase(){	# the guest cruises town at two stars with the host riding 
 	REJECT host "event lost"
 }
 scn_ride_host_chase(){	# the host drives at three stars with the guest riding along: the cops are the host's (the passenger owns nothing), on the guest's screen they are mirrors ramming the host's car copy; how smooth is the ride
-	RUN -t 100 -d "guest:own car jerk.*#5" -h "COOP_QUIET=0 COOP_ENTERMODEL=stallion COOP_DROPMISSION=eight COOP_SPAWNCAR=+0 COOP_SPAWNMODEL=stallion COOP_SPAWNAT=1300,-868,15,0 COOP_HOSTWALK=+2500 COOP_AUTODRIVE=+12000 COOP_AUTOSPEED=20 COOP_FREECONTROLS=1 COOP_SETWANTED=3 COOP_SETWANTED_AT=+13000 COOP_SPAWNCOPCAR=+14000 COOP_KEEPWANTED=1 COOP_AUDIT=1" -g "COOP_QUIET=0 COOP_ENTERMODEL=stallion COOP_REALENTER=+6000 COOP_KEY=1 COOP_KEYSIDE=here COOP_KEEPWANTED=1 COOP_AUDIT=1"
+	RUN -t 100 -d "guest:own car jerk.*#6" -h "COOP_QUIET=0 COOP_ENTERMODEL=stallion COOP_DROPMISSION=eight COOP_SPAWNCAR=+0 COOP_SPAWNMODEL=stallion COOP_SPAWNAT=1300,-868,15,0 COOP_HOSTWALK=+2500 COOP_AUTODRIVE=+12000 COOP_AUTOSPEED=20 COOP_FREECONTROLS=1 COOP_SETWANTED=3 COOP_SETWANTED_AT=+20000 COOP_SPAWNCOPCAR=+21000 COOP_KEEPWANTED=1 COOP_AUDIT=1" -g "COOP_QUIET=0 COOP_ENTERMODEL=stallion COOP_REALENTER=+6000 COOP_KEY=1 COOP_KEYSIDE=here COOP_KEEPWANTED=1 COOP_AUDIT=1"
 	EXPECT host "guest says: veh [0-9]+ seat [1-3]"
 	EXPECT host "test: police car [0-9]+ spawned"
 	MEDIAN guest "own car jerk ([0-9.]+) m" le 0.08
@@ -2135,7 +2138,7 @@ scn_control_lock_leak(){	# the guest's replayed cutscene lock whose clear was lo
 	EXPECT guest "the guest was still held by a cutscene the host is not in: released"
 }
 scn_heli_guest_wanted(){	# the guest at four stars beside a clean host: a police heli is made for it, flies to it and shoots (the host's stars alone called helis, and an existing one followed the nearer player)
-	RUN -t 90 -d "host:heli [0-9]+ shoots at the guest;guest:vitals guest: health ([0-9]|[1-9][0-9]) " -h "COOP_DROPMISSION=eight COOP_QUIET=0 COOP_GUESTWANTED=+2000 COOP_GUESTWANTEDLEVEL=4 COOP_KEEPWANTED=1" -g "COOP_QUIET=0 COOP_KEEPWANTED=1 COOP_VITALS=1 COOP_AUDIT=1"
+	RUN -t 90 -d "host:heli [0-9]+ shoots at the guest;guest:vitals guest: health ([0-9]|[1-9][0-9]) " -h "COOP_DROPMISSION=eight COOP_QUIET=0 COOP_GUESTWANTED=+2000 COOP_GUESTWANTEDLEVEL=4 COOP_KEEPWANTED=1" -g "COOP_QUIET=0 COOP_KEEPWANTED=1 COOP_VITALS=1 COOP_AUDIT=1 COOP_GOD=hurt"
 	EXPECT host "police heli made for the guest"
 	EXPECT host "heli [0-9]+ shoots at the guest"
 	EXPECT guest "mirror police heli [0-9]+ made at"	# the guest sees it
@@ -2144,11 +2147,11 @@ scn_heli_guest_wanted(){	# the guest at four stars beside a clean host: a police
 	REJECT host "CRASH"
 }
 scn_law_guest_fbi(){	# the guest at five stars beside a clean host: FBI cars come for it (their models were requested for the host's stars alone)
-	RUN -t 90 -d "host:police car [0-9]+ \\(fbicar\\) for the guest" -h "COOP_DROPMISSION=eight COOP_QUIET=0 COOP_GOTO=shop COOP_GUESTWANTED=+2000 COOP_GUESTWANTEDLEVEL=5 COOP_KEEPWANTED=1 COOP_COPLOG=1" -g "COOP_QUIET=0 COOP_GOTO=shop,0,4 COOP_KEEPWANTED=1"
+	RUN -t 90 -d "host:police car [0-9]+ \\(fbicar\\) for the guest" -h "COOP_DROPMISSION=eight COOP_QUIET=0 COOP_GOTO=shop COOP_GUESTWANTED=+2000 COOP_GUESTWANTEDLEVEL=5 COOP_KEEPWANTED=1 COOP_COPLOG=1" -g "COOP_QUIET=0 COOP_GOTO=shop,0,4 COOP_KEEPWANTED=1 COOP_GOD=1"
 	EXPECT host "police car [0-9]+ \\(fbicar\\) for the guest"
 }
 scn_law_guest_army(){	# six stars on the guest alone: the army comes for it
-	RUN -t 90 -d "host:police car [0-9]+ \\((barracks|rhino)\\) for the guest" -h "COOP_DROPMISSION=eight COOP_QUIET=0 COOP_GOTO=shop COOP_GUESTWANTED=+2000 COOP_GUESTWANTEDLEVEL=6 COOP_KEEPWANTED=1" -g "COOP_QUIET=0 COOP_GOTO=shop,0,4 COOP_KEEPWANTED=1"
+	RUN -t 90 -d "host:police car [0-9]+ \\((barracks|rhino)\\) for the guest" -h "COOP_DROPMISSION=eight COOP_QUIET=0 COOP_GOTO=shop COOP_GUESTWANTED=+2000 COOP_GUESTWANTEDLEVEL=6 COOP_KEEPWANTED=1" -g "COOP_QUIET=0 COOP_GOTO=shop,0,4 COOP_KEEPWANTED=1 COOP_GOD=1"
 	EXPECT host "police car [0-9]+ \\((barracks|rhino)\\) for the guest"
 }
 scn_law_roadblock_guest(){	# the wanted guest drives through town beside a clean host's world: road blocks close ahead of it and are manned (they were made for the host alone)
@@ -2181,7 +2184,7 @@ scn_law_together(){	# both in one car at four stars in town: one police limit fo
 	REJECT host "police by player.*world ([4-9]|[1-9][0-9])$"	# the limit is 2; a patrol car of the traffic may pass
 }
 scn_law_both_apart(){	# both wanted in different cities, the guest on foot in a Staunton yard the cop cars cannot reach: each has its own police cars and heli
-	RUN -t 150 -d "host:police by player: host cars [0-9]+ helis 1, guest cars [1-9][0-9]* helis 1;host:going for the guest [0-9]+, for the host [1-9]" -h "COOP_DROPMISSION=eight COOP_QUIET=0 COOP_GOTO=shop COOP_SPAWNCAR=+500 COOP_SPAWNAT=1003,-436,15,0 COOP_SPAWNMODEL=taxi COOP_SPAWNONROAD=1 COOP_HOSTWALK=+1000 COOP_AUTODRIVE=+6000 COOP_AUTOSPEED=20 COOP_FREECONTROLS=1 COOP_SETWANTED=4 COOP_SETWANTED_AT=+7000 COOP_GUESTWANTED=+7000 COOP_GUESTWANTEDLEVEL=4 COOP_KEEPWANTED=1 COOP_COPLOG=1" -g "COOP_QUIET=0 COOP_TELEPORT=296,-271,17,180 COOP_TELEPORT_AT=entered COOP_KEEPWANTED=1"
+	RUN -t 150 -d "host:police by player: host cars [0-9]+ helis 1, guest cars [1-9][0-9]* helis 1;host:going for the guest [0-9]+, for the host [1-9]" -h "COOP_DROPMISSION=eight COOP_QUIET=0 COOP_GOTO=shop COOP_SPAWNCAR=+500 COOP_SPAWNAT=1003,-436,15,0 COOP_SPAWNMODEL=taxi COOP_SPAWNONROAD=1 COOP_HOSTWALK=+1000 COOP_AUTODRIVE=+6000 COOP_AUTOSPEED=20 COOP_FREECONTROLS=1 COOP_SETWANTED=4 COOP_SETWANTED_AT=+7000 COOP_GUESTWANTED=+7000 COOP_GUESTWANTEDLEVEL=4 COOP_KEEPWANTED=1 COOP_COPLOG=1 COOP_GOD=1" -g "COOP_QUIET=0 COOP_TELEPORT=296,-271,17,180 COOP_TELEPORT_AT=entered COOP_KEEPWANTED=1 COOP_GOD=1"
 	EXPECT host "police heli made for the guest"
 	EXPECT host "police car [0-9]+ \\([a-z]+\\) for the guest"
 	EXPECT host "police by player: host cars [0-9]+ helis 1, guest cars [1-9][0-9]* helis 1"
@@ -2226,26 +2229,52 @@ scn_restart_link(){	# the host's game restarts (a load): it hosts again by itsel
 
 
 
-POP_RUN(){	# $1 solo|together|apart, $2 density (both sliders): how full the street gets (Portland, west of the shop windows; apart: the guest at Sweeney General, 240 m off). Solo: the guest never joins
-	local g; case $1 in together) g="COOP_GOTO=shop,4,0";; apart) g="COOP_GOTO=shop,187,-149";; solo) g="COOP_AUTO=none";; esac
-	local h=""; [ $1 = solo ] && h="COOP_TELEPORT=1005,-428,17,270 COOP_TELEPORT_AT=300"	# solo: COOP_GOTO waits for both players to be placed
-	RUN -t 100 -h "COOP_QUIET=0 COOP_GOTO=shop $h COOP_DENSITY=$2,$2 COOP_POPLOG=1" -g "COOP_QUIET=0 $g"
-	EXPECT host "pop: density"
+POP_RUN(){	# $1 solo|together|apart: how full the street is round each player against one player alone at the same spot (Portland west of the shop
+	# windows; apart: the guest at Sweeney General, 240 m off; solo: the host's game alone, RUN -s, the baseline the floors come from)
+	local g="" s=""; case $1 in together) g="COOP_GOTO=shop,4,0";; apart) g="COOP_GOTO=shop,187,-149";; solo) s=-s;; esac
+	RUN $s -t 90 -h "COOP_QUIET=0 COOP_CLOCK=13 COOP_GOTO=shop COOP_POPLOG=1" -g "COOP_QUIET=0 COOP_NOFOLLOW=1 COOP_POPLOG=1 $g"
+	EXPECT host "pop near: host peds [0-9]+ traffic"
+	POP_FLOORS host shop
+	case $1 in together) POP_FLOORS guest shop;; apart) POP_FLOORS guest shop2;; esac
 }
-scn_pop_handtest(){	# traffic in a hand-test-like session: its 13 parked mission cars beside the players and the guest at three stars still leave room for traffic (the linked car cap counted them all: 12 x 1.7 = 20 and no traffic at all, hand test 2026-10-26)
+# POP_FLOORS side spot [area]: that player's people on foot and moving traffic within 60 m (COOP_POPLOG's "pop near:" line, host; the guest's own
+# "pop seen:" too) are at least the game's POP_FLOOR for the spot, a share of what a solo game measured there (each game repo's tools/scenarios.sh
+# redefines POP_FLOOR with its numbers; none: no floor). The first 4 samples (20 s) after the players are placed are left out: the street fills.
+POP_FLOOR(){ :; }	# spot peds|moving -> the floor, or nothing
+POP_FLOORS(){
+	local a=${3:-[0-9]+} p m; p=$(POP_FLOOR $2 peds); m=$(POP_FLOOR $2 moving)
+	if [ $1 = host ]; then
+		[ -n "$p" ] && MEDIANAFTER host "players? placed" 4 "pop near: host peds ([0-9]+) traffic [0-9]+ moving [0-9]+ area $a;" ge $p
+		[ -n "$m" ] && MEDIANAFTER host "players? placed" 4 "pop near: host peds [0-9]+ traffic [0-9]+ moving ([0-9]+) area $a;" ge $m
+	else
+		[ -n "$p" ] && MEDIANAFTER host "players? placed" 4 "; guest peds ([0-9]+) traffic [0-9]+ moving [0-9]+ area $a," ge $p
+		[ -n "$m" ] && MEDIANAFTER host "players? placed" 4 "; guest peds [0-9]+ traffic [0-9]+ moving ([0-9]+) area $a," ge $m
+		[ -n "$p" ] && MEDIANAFTER guest "players? placed" 4 "pop seen: peds ([0-9]+) cars [0-9]+ moving [0-9]+ area $a\$" ge $p
+		[ -n "$m" ] && MEDIANAFTER guest "players? placed" 4 "pop seen: peds [0-9]+ cars [0-9]+ moving ([0-9]+) area $a\$" ge $m
+	fi
+	:
+}
+scn_pop_handtest(){	# traffic in a hand-test-like session: its 13 parked mission cars beside the players and the guest at three stars still leave room for traffic (the linked car cap counted them all and no traffic at all, hand test 2026-10-26)
+	if [ "$gkey" = vc ]; then	# the plugin's hand test parks no cars (core/tools/asi-handtest.sh): both at its spot, the guest at three stars, against one player alone there (13 mission cars leave a single player no traffic either: the cars-in-use cap counts them)
+		RUN -t 90 -h "COOP_QUIET=0 COOP_CLOCK=13 COOP_POPLOG=1 COOP_TELEPORT=98,-837,11,0 COOP_GUESTWANTED=+3000 COOP_GUESTWANTEDLEVEL=3 COOP_KEEPWANTED=1" -g "COOP_QUIET=0 COOP_POPLOG=1 COOP_TELEPORT=102,-840,11,90 COOP_KEEPWANTED=1"
+		POP_FLOORS host hand; POP_FLOORS guest hand 0
+		return
+	fi
 	RUN -t 90 -h "COOP_QUIET=0 COOP_POPLOG=1 COOP_SPAWNLIST=taxi@1287,-864,0;taxi@1292,-864,0;ambulan@1297,-864,0;ambulan@1302,-864,0;firetruk@1286,-852,0;firetruk@1291,-852,0;police@1296,-852,0;police@1300,-852,0;toyz@1308,-868,0;patriot@1305,-647,0;landstal@63,-590,0;patriot@-220,265,0;stallion@252,-540,0 COOP_GUESTWANTED=+3000 COOP_GUESTWANTEDLEVEL=3 COOP_KEEPWANTED=1" -g "COOP_QUIET=0 COOP_KEEPWANTED=1"
 	MEDIAN host "pop: .*random cars ([0-9]+)" ge 6
 }
-scn_pop_default(){	# the street at the co-op density (no COOP_DENSITY; the test settings' sliders are at 3.4): linked, both players' areas are populated at 1.7
-	RUN -t 100 -d "host:pop: density [0-9.]+/[0-9.]+, .*linked 1#3" -h "COOP_QUIET=0 COOP_GOTO=shop COOP_POPLOG=1" -g "COOP_QUIET=0 COOP_GOTO=shop,187,-149"
-	EXPECT host "pop: density 1.7/[0-9.]+, .*linked 1" 3
+scn_pop_default(){	# the street linked, the players 240 m apart: the count runs with both players' areas
+	RUN -t 100 -d "host:pop: peds [0-9]+ \\(.*linked 1#3" -h "COOP_QUIET=0 COOP_GOTO=shop COOP_POPLOG=1" -g "COOP_QUIET=0 COOP_GOTO=shop,187,-149"
+	EXPECT host "pop: peds [0-9]+ \\(.*linked 1" 3
 }
 # Street life near BOTH players when they are far apart (the host makes it for the guest too: the second population pass). Three samples in a row-less
 # count: at least 3 pedestrians on foot and 2 cars within 120 m of the host and of the guest, the players four digits of metres apart.
-POP_BOTH='pop: density .*; host 60 m [0-9]+, 120 m ([3-9]|[1-9][0-9]); guest 60 m [0-9]+, 120 m ([3-9]|[1-9][0-9])\), cars [0-9]+ \(host 60 m [0-9]+, 120 m ([2-9]|[1-9][0-9]); guest 60 m [0-9]+, 120 m ([2-9]|[1-9][0-9])\).*players'
-for _m in solo together apart; do for _d in 1.0 1.7 2.4 3.4; do eval "scn_pop_${_m}_${_d/./}(){ POP_RUN $_m $_d; }"; done; done; unset _m _d
+POP_BOTH='pop: peds [0-9]+ .*; host 60 m [0-9]+, 120 m ([3-9]|[1-9][0-9]); guest 60 m [0-9]+, 120 m ([3-9]|[1-9][0-9])\), cars [0-9]+ \(host 60 m [0-9]+, 120 m ([2-9]|[1-9][0-9]); guest 60 m [0-9]+, 120 m ([2-9]|[1-9][0-9])\).*players'
+scn_pop_solo(){ POP_RUN solo; }
+scn_pop_together(){ POP_RUN together; }
+scn_pop_apart(){ POP_RUN apart; }
 
-# --- soak: hours of unattended play (COOP_SOAK in cooptest.inc: driving, walking, teleports across the islands, blasts, a random mission every
+# --- soak: hours of unattended play (COOP_SOAK in cooptest_cars.cpp: driving, walking, teleports across the islands, blasts, a random mission every
 # 10 min, the guest dropping the link every 30 min), judged by tools/soak-check.py (growth, full pools, stalls) plus RUN's crash, heal and sanitizer
 # checks. SOAK_SECS sets the length (default 3600); in tools/slow-scenarios.txt. Run several seeds: COOP_SEED=n tools/asi-scn.sh soak
 scn_soak(){

@@ -1,24 +1,58 @@
 // Test hooks about the link and the world's sync: dropped links, frame rate, clock and weather, the mirror and debug-port queries.
-// Included textually by cooptest.inc, inside namespace CoopTest.
+// A test build only (coop_test.h).
+#include "coop_internal.h"
+#include "coop_test_access.h"
+#include "cooptest_internal.h"
 
-static bool
-Hook_COOP_DENSITY(void)
+namespace CoopTest {
+
+// what one player sees round it (COOP_POPLOG's "pop near:" line; a solo game's are the scenarios' floors): the people on foot within 60 m in
+// its own area (an interior's, or the street's), the traffic (random cars; on the guest every car but its own, the copies of the host's) within
+// 60 m and how much of it moves (over 1 m/s)
+static const float COOP_POP_NEAR_M = 60.0f;
+static const float COOP_POP_MOVING = 0.02f;	// m_vecMoveSpeed per 1/50 s: 1 m/s
+static void
+PopNearCount(const CVector &at, int area, bool randomOnly, int *peds, int *traffic, int *moving)
 {
-	// test only: COOP_DENSITY=ped,car sets the menu's density sliders (0.2-3.4) and the linked density (the ped value); COOP_POPLOG=1
-	// counts the street around both players every 5 s (host)
-	{
-		static bool densitySet;
-		if(!densitySet && getenv("COOP_DENSITY")){
-			densitySet = true;
-			float p = 1.0f, c = 1.0f;
-			sscanf(getenv("COOP_DENSITY"), "%f,%f", &p, &c);
-			CIniFile::PedNumberMultiplier = p;
-			CPopulation::MaxNumberOfPedsInUse = DEFAULT_MAX_NUMBER_OF_PEDS * p;
-			CIniFile::CarNumberMultiplier = c;
-			CCarCtrl::MaxNumberOfCarsInUse = DEFAULT_MAX_NUMBER_OF_CARS * c;
-			CCoop::coopDensity = p;	// linked, the engine reads this one (CCoop::PedDensity/CarDensity)
-			printf("[COOP] test: density peds %.1f cars %.1f\n", p, c);
+	*peds = *traffic = *moving = 0;
+	CPool<CPed,CPlayerPed> *pp = CPools::GetPedPool();
+	for(int i = 0; i < pp->GetSize(); i++){
+		CPed *p = pp->GetSlot(i);
+		if(!p || p->IsPlayer() || p == proxy || p == host.sensor || p->bInVehicle || CoopPedArea(p) != area) continue;
+		*peds += (p->GetPosition() - at).Magnitude2D() < COOP_POP_NEAR_M;
+	}
+	CVehiclePool *vp = CPools::GetVehiclePool();
+	for(int i = 0; i < vp->GetSize(); i++){
+		CVehicle *v = vp->GetSlot(i);
+		if(!v || (randomOnly ? v->VehicleCreatedBy != RANDOM_VEHICLE : v == FindPlayerVehicle())
+			|| (v->GetPosition() - at).Magnitude2D() >= COOP_POP_NEAR_M) continue;
+		(*traffic)++;
+		*moving += v->m_vecMoveSpeed.Magnitude() > COOP_POP_MOVING;
+	}
+}
+static void
+PopNearLine(const CVector &h, const CVector &g, bool linked)
+{
+	int hp, ht, hm, gp = -1, gt = -1, gm = -1;
+	PopNearCount(h, CoopArea(), true, &hp, &ht, &hm);
+	if(linked) PopNearCount(g, remote.area, true, &gp, &gt, &gm);
+	printf("[COOP] pop near: host peds %d traffic %d moving %d area %d; guest peds %d traffic %d moving %d area %d, linked %d\n",
+		hp, ht, hm, (int)CoopArea(), gp, gt, gm, linked ? (int)remote.area : -1, (int)linked);
+}
+
+bool
+Hook_COOP_POPLOG(void)
+{
+	// test only: COOP_POPLOG=1 counts the street around both players every 5 s (host); the guest what its own game shows round it
+	if(getenv("COOP_POPLOG") && !TestHost() && guest.guestActive && FindPlayerPed()){
+		static uint32 seenAt;
+		if(CoopEvery(seenAt, 5000)){
+			int p, t, m;
+			PopNearCount(FindPlayerCoors(), CoopArea(), false, &p, &t, &m);
+			printf("[COOP] pop seen: peds %d cars %d moving %d area %d\n", p, t, m, (int)CoopArea());
 		}
+	}
+	{
 		static uint32 popAt;
 		if(getenv("COOP_POPLOG") && TestHost() && FindPlayerPed() && CoopEvery(popAt, 5000)){
 			CVector h = FindPlayerCoors(), g(remote.x, remote.y, remote.z);
@@ -59,16 +93,17 @@ Hook_COOP_DENSITY(void)
 				cg60 += dg < 60.0f;
 				cg120 += dg < 120.0f;
 			}
-			printf("[COOP] pop: density %.1f/%.1f, peds %d (on foot %d; host 60 m %d, 120 m %d; guest 60 m %d, 120 m %d), cars %d (host 60 m %d, 120 m %d; guest 60 m %d, 120 m %d), random cars %d, parked %d, pool peds %d/%d, players %.0f m apart, linked %d\n",
-				CCoop::PedDensity(), CIniFile::CarNumberMultiplier, peds, onFoot, ph60, ph120, pg60, pg120, cars, ch60, ch120, cg60, cg120,
+			printf("[COOP] pop: peds %d (on foot %d; host 60 m %d, 120 m %d; guest 60 m %d, 120 m %d), cars %d (host 60 m %d, 120 m %d; guest 60 m %d, 120 m %d), random cars %d, parked %d, pool peds %d/%d, players %.0f m apart, linked %d\n",
+				peds, onFoot, ph60, ph120, pg60, pg120, cars, ch60, ch120, cg60, cg120,
 				CCarCtrl::NumRandomCars, CCarCtrl::NumParkedCars, pp->GetNoOfUsedSpaces(), pp->GetSize(),
 				linked ? (g - h).Magnitude2D() : -1.0f, (int)linked);
+			PopNearLine(h, g, linked);
 		}
 	}
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_DROPLINK(void)
 {
 	// test only: this side's socket closes; both time out, then host/join again
@@ -79,7 +114,7 @@ Hook_COOP_DROPLINK(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HOSTSKIP(void)
 {
 	// test only: the host skips its cutscene
@@ -88,7 +123,7 @@ Hook_COOP_HOSTSKIP(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_WORLDLOG(void)
 {
 	if(getenv("COOP_WORLDLOG") && FindPlayerPed()){	// test only: fires and script-made objects near me
@@ -160,7 +195,7 @@ Hook_COOP_WORLDLOG(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HOSTPOP(void)
 {
 	// test only: what exists around each player on the host?
@@ -190,7 +225,7 @@ Hook_COOP_HOSTPOP(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_MIRRORLOG(void)
 {
 	if(getenv("COOP_MIRRORLOG") && !isHost && guest.guestActive && FindPlayerPed()){	// test only: how many mirrored things are near me?
@@ -211,7 +246,7 @@ Hook_COOP_MIRRORLOG(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_CLOCK(void)
 {
 	// test only (videos): the host's clock at this hour from early on (the guest follows the host's clock)
@@ -222,7 +257,7 @@ Hook_COOP_CLOCK(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SETWEATHER(void)
 {
 	if(getenv("COOP_SETWEATHER") && frames == 700 && TestHost()){	// test only: switch the host to this weather and a different time
@@ -232,7 +267,7 @@ Hook_COOP_SETWEATHER(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_WEATHERLOG(void)
 {
 	if(getenv("COOP_WEATHERLOG")){	// test only: the values both sides should agree on
@@ -247,7 +282,7 @@ Hook_COOP_WEATHERLOG(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_FPSSETTING(void)
 {
 	// test only: the co-op framerate as the menu sets it (0 = 30, 1 = 60); run with coop-run's COOP_SETFPS=none
@@ -255,7 +290,7 @@ Hook_COOP_FPSSETTING(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SETFPS(void)
 {
 	// test only: this side's frame rate (0 = uncapped: the menu's frame limiter off), over the guest's 60 fps mode
@@ -270,7 +305,7 @@ Hook_COOP_SETFPS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_FPS(void)
 {
 	if(getenv("COOP_FPS")){	// test only: frame rate and how long this module takes per frame
@@ -299,7 +334,7 @@ Hook_COOP_FPS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_STALL(void)
 {
 	// test only: "+ms,dur": this game's frame stalls dur ms once (what the socket's receive buffer holds while the game is busy:
@@ -319,7 +354,7 @@ Hook_COOP_STALL(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_FREECONTROLS(void)
 {
 	// test only (benchmarks): the skipped intro's MakePlayerSafe lock came back on the host after it got into a car
@@ -327,7 +362,7 @@ Hook_COOP_FREECONTROLS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_WARPHOLD(void)
 {
 	// test only: the exit key held (as the cutscene skip) while the script warps the host into the test car
@@ -345,7 +380,7 @@ Hook_COOP_WARPHOLD(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SENDLOGS(void)
 {
 	// test only: the pause menu's SEND LOGS TO HOST
@@ -353,7 +388,7 @@ Hook_COOP_SENDLOGS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_PAUSEMENU(void)
 {
 	// test only: open the pause menu (for a frame grab)
@@ -361,7 +396,7 @@ Hook_COOP_PAUSEMENU(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_PAUSEMENU_OPEN(void)
 {
 	// ... and while it is open: does the world go on (game time, the other player's avatar)?
@@ -371,7 +406,7 @@ Hook_COOP_PAUSEMENU_OPEN(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_LOADSLOT(void)
 {
 	// test only: COOP_LOADSLOT=slot@when loads that save slot (1-based) through the pause menu's own load page, then says what was loaded
@@ -414,7 +449,7 @@ Hook_COOP_LOADSLOT(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_PRESAVE(void)
 // test only: COOP_PRESAVE=slot (either side): its own solo game is saved in that slot (1-based) once its world settled, before the guest
 // enters the host's: a save of its own for COOP_LOADSLOT to load while linked
@@ -617,7 +652,7 @@ DbgRun(const char *cmd)	// a query's whole answer
 	else DbgPut("commands: players, near [m], mirrors, blips, snap [m]\n");
 	return dbgOut;
 }
-static void
+void
 DebugFrame(void)
 {
 	if(FindPlayerPed() && CPad::GetPad(0)->GetFJustDown(7)){	// F8
@@ -664,7 +699,7 @@ DebugFrame(void)
 	}
 }
 
-static bool
+bool
 Hook_COOP_CHEATSWITCHES(void)
 // test only: COOP_CHEATSWITCHES=bits: this game's on/off cheats so from its first frame, before any link (GameCheatSwitches: III 1 fast
 // time, 2 wheels only, 4 flying cars, 8 grip, 16 nasty limbs)
@@ -677,7 +712,7 @@ Hook_COOP_CHEATSWITCHES(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_DISCONNECT(void)
 {	// test only: COOP_DISCONNECT=+ms (either side): the pause menu's CO-OP > DISCONNECT, as the player picks it
 	static bool done;
@@ -687,7 +722,7 @@ Hook_COOP_DISCONNECT(void)
 	CCoop::Disconnect();
 	return false;
 }
-static bool
+bool
 Hook_COOP_PAUSENEWGAME(void)
 // test only: COOP_PAUSENEWGAME=+ms (either side): the pause menu opens and its New Game is chosen, as a player does it while linked (the
 // restart path: CCoop::Init carries the link on)
@@ -716,7 +751,7 @@ Hook_COOP_PAUSENEWGAME(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTRESTART(void)
 {
 	// test only: what a load does to the link
@@ -727,7 +762,7 @@ Hook_COOP_TESTRESTART(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_WORLDOFF(void)
 {
 	// test only: "+ms,dur": the script's SWITCH_WORLD_PROCESSING 0 for dur ms (cutscenes: only cutscene objects are processed)
@@ -750,7 +785,7 @@ Hook_COOP_WORLDOFF(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_LATTEST(void)
 {
 	// test: wall time from the first throttle (COOP_DRIVE) to the guest's car visibly moving
@@ -770,7 +805,7 @@ Hook_COOP_LATTEST(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTSAVE(void)
 {
 	// test only: what a save at a safehouse tells the guest (the host's own game is not written)
@@ -778,3 +813,24 @@ Hook_COOP_TESTSAVE(void)
 		CCoop::OnGameSaved();
 	return false;
 }
+
+// COOP_WIREPROTO=<d>[,<dmin>]: this side advertises protocol COOP_PROTOCOL+d, speaking from COOP_PROTOCOL+dmin (default d): "-1" an
+// older build the other side no longer speaks, "1,0" a newer one that still speaks this protocol; COOP_WIREFEATURES=<mask>: only these of
+// its feature bits (0: a build without any optional data). Two "different" builds from one plugin (scenarios wire_*)
+static const char *const wireProto = TestEnv("COOP_WIREPROTO");
+static const char *const wireFeatures = TestEnv("COOP_WIREFEATURES");
+
+void
+Advertise(uint16 &protocol, uint16 &protocolMin, uint32 &features)
+{
+	if(wireProto){
+		int d = atoi(wireProto);
+		const char *comma = strchr(wireProto, ',');
+		int dMin = comma ? atoi(comma + 1) : d;
+		protocol = (uint16)(COOP_PROTOCOL + d);
+		protocolMin = (uint16)(COOP_PROTOCOL + dMin);
+	}
+	if(wireFeatures) features &= (uint32)strtoul(wireFeatures, nil, 0);
+}
+
+}	// namespace CoopTest

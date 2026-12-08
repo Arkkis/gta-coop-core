@@ -109,6 +109,7 @@
 
 #include "coop_game.h"	// what only this game has (III or VC)
 #include "coop_packets.h"	// every packet layout, magic, rate and size: plain structs, hashed into the version (no engine)
+#include "coop_plugins.h"	// the extras' registry (no engine; tools/nettest tests it): what co-op calls of it and gives it
 #include "coop_state.h"	// the mirror types and the host, guest and link structs
 #include "coop_contract.h"	// what each game's own code provides for the shared files
 
@@ -225,7 +226,6 @@ extern bool holdReleased, menuTried;
 extern CRunningScript *heldScript;
 extern int friendBlip;
 bool IsProxyEntity(CEntity *e);
-bool LocalPlaced(void);
 bool BothInWorld(void);	// coop.cpp: linked, and the other player is in this world too
 void Say(const char *text);
 CVector BesideHost(void);	// a spot beside the host, clear of its model (the guest's arrival and respawn)
@@ -238,8 +238,13 @@ extern float remoteSpeed;
 // coop_net.cpp: the peer is silent, or spoke again less than timeout ago: nothing it lists expires
 bool ListsStalled(uint32 now, int timeout);
 uint32 MyVersion(void);
+// the wire (docs/WIRE.md): every packet's head as this side sends it; the features both sides have and the protocol both speak (0 until
+// a state packet of the other side agreed on them)
+void WireHead(CoopWireHead &head, uint32 magic);
+uint32 WireCommon(void);
+uint16 WireProtocol(void);
+// the extras' wire rows (CoopRegisterBlock, CoopRegisterEvents, CoopRegisterFeature): coop_plugins.h, included above
 void QueueEvent(CoopEvent &e);	// into the event channel (seq and atMs are set here); applied once on the other side (ApplyEvent)
-int EventsQueued(void);	// my events the other side has not acknowledged yet
 // the other side's clock to this one's state time: its atMs + this = the local time its state of that moment is drawn as (remoteAtMs -
 // pingMs)
 extern int32 peerClockOffset;
@@ -253,9 +258,9 @@ extern uint8 localBoatShots;	// pairs of rounds this game's player fired from th
 // each frame: the other player's Predator rounds, drawn on this game's copy of its boat (traces and sound; the hits travel as hit events)
 void ReplayBoatShots(void);
 extern uint8 localVehRockets;	// rocket pairs this game's player fired from the vehicle it flies (CoopPacket.vehRockets)
-// the player line this game's player last said, and its count (CoopPacket.line, lineSeq)
-extern uint8 localLineSeq;
-extern uint16 localLine;
+// the player line block (COOP_BLOCK_PLAYER_LINE): the line this game's player last said and its count out, the other player's in
+int FillPlayerLineBlock(uint8 *out, int cap);
+void ApplyPlayerLineBlock(const uint8 *data, int len);
 void ReplayAvatarLine(void);
 // each frame: stale door flags on the local player's car cleared (it could not be left again)
 void SweepPlayerCarDoors(void);
@@ -515,8 +520,6 @@ void HandleEditPacket(const uint8 *buf, int n);
 void HandleFxPacket(const uint8 *buf, int n);
 void HandlePickPacket(const uint8 *buf, int n);
 void HandleWorldPacket(const uint8 *buf, int n);
-extern bool testPickShown;
-extern bool testHoldPickLists;	// test only: COOP_PICKLISTSTOP
 extern const bool worldLog;	// COOP_WORLDLOG (test switch, read once)
 extern const bool noSendChange;	// COOP_NOSENDCHANGE (test switch, read once)
 void HostTookPickup(const EvTaken &t);	// guest: the host collected it (EV_TAKEN from the host)
@@ -537,7 +540,6 @@ enum {
 	OWN_POLICE_CHASE,	// a police car in the host's chase
 	OWN_REASONS
 };
-void QueueHit(int32 target, bool isVeh, eWeaponType w, float damage, int piece);
 void RestoreMapObject(CObject *o);
 void ClearBreakables(void);	// guest, from ClearMirrors: the map objects it knocked over for the host stand up again
 void ClearWorldObjects(void);	// guest, from ClearMirrors: the copies of the host's objects go
@@ -556,8 +558,8 @@ void ApplyDamageRecord(class CAutomobile *a, uint8 engine, const uint8 *wheels, 
 
 // ---- coop_script.cpp: cutscenes, text, garages, blips, stats, the guest's profile, missions
 void PurgeModelUsers(int mid);
-extern MiscDraw drawNow[COOP_MAX_DRAWS], drawSent[COOP_MAX_DRAWS], drawGuest[COOP_MAX_DRAWS];
-extern int numDrawNow, numDrawSent, numDrawGuest;
+extern MiscDraw drawNow[COOP_MAX_DRAWS], drawSent[COOP_MAX_DRAWS];
+extern int numDrawNow, numDrawSent;
 void GuestScriptLinkLost(bool restart);
 void ClearGuestBlips(void);
 void DropReplayedCutscene(void);
@@ -565,16 +567,17 @@ void GuestMiscFrame(void);
 void HandleCutPacket(const uint8 *buf, int n);
 void HandleMiscPacket(const uint8 *buf, int n);
 void HandleTextPacket(const uint8 *buf, int n);
-// drop the running mission script (cleaned up), start mission script n now (host or solo; n < 0: none)
-void LaunchMissionScript(int n, bool byGuest = false, bool fromMenu = false);
 void MissionStartFrame(void);	// each frame: a mission picked in the pause menu starts once the menu is closed
-// a blip the guest made from the host's list (coop_script.cpp)
-bool GuestBlipFromHost(int32 handle);
 // the guest draws at the host's draw distance (coop_script.cpp); coop.cpp gives it its own back after the link
 extern bool guestLodHeld;
 void SendCut(void);
 void SendMisc(bool floor);
 void SendText(void);
+// the game's own part (shared/<game>/coop_script_game.cpp)
+CObject* CutObj(int32 id);	// a cutscene object by the host's id (nil: none here)
+void CutMapAdd(int32 id, CObject *o);	// the guest's object for the host's cutscene object id
+// host: one part of the misc packet sent (on change, else now and then)
+void SendMiscPart(MiscHeader &h, uint8 *out, int part, int n, int entrySize);	// the entries already sit in out past the header
 
 // ---- coop_profile.cpp: the guest's profile: weapons, ammo and armour kept on disk
 void LoadGuestProfile(void);
@@ -613,12 +616,18 @@ void GuestFollowHost(void);	// guest: a host warped away (mission restart, scrip
 #define COOP_SIDE_TAXI 14
 bool ShopScript(void *s);	// host: a shop's script (coop_sidejob.cpp RunShopCommand)
 void OddJobLaunched(void *script, int n);
-int BlipOwnerOf(int slot);	// the player a radar blip is for alone (1 host, 2 guest), 0 both
 void ResetStoryState(void);	// both sides, a new or loaded game: the side jobs, mission and shop state of the last game forgotten
+// the game's own part (shared/<game>/coop_sidejob_game.cpp)
+struct TaxiDest { float x, y, zlo, zhi, hx, hy; const char *name, *where; };	// an extra destination: centre, floor..ceiling, half sizes
+// where a script command started: its position and the compare state it began with
+struct CommandStart {
+	uint32 ip;
+	bool cond;
+	uint16 andOr;
+};
+CVehicle *GuestDrives(void);	// host: the car the guest drives (nil: none)
+CVehicle *HostDrives(void);	// the car the host player drives (nil: none)
+int8 RetryCommand(CRunningScript *s, const CommandStart &at);	// the command again from its start; the caller has the other player in
+int8 RunPlayerCheck(CRunningScript *s, const CommandStart &at);	// a player check of the script, run for the player(s) it is for
 
-// test hooks defined in cooptest.inc (coop.cpp); the two that other files call
-namespace CoopTest {
-	extern bool autoDriving;	// COOP_AUTODRIVE took the car over (the owner side leaves its status alone)
-	void Sending(CoopPacket &p);
-	void Sensor(void);
-}
+#include "coop_test.h"	// the entry points into the test hooks (cooptest*.cpp, test builds only; inline no-ops in a release build)

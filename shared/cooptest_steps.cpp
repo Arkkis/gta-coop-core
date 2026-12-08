@@ -1,8 +1,13 @@
 // The COOP_STEPS verbs (one function each, rows in stepTable) and the steps' autoplay: the scripted moves of a test player.
-// Included textually by cooptest.inc, inside namespace CoopTest.
+// A test build only (coop_test.h).
+#include "coop_internal.h"
+#include "coop_test_access.h"
+#include "cooptest_internal.h"
+
+namespace CoopTest {
 
 // road:x,y,z: the nearest road node to there, facing along it (a car set down beside a pillar or across a kerb flips)
-static void
+void
 Step_tp(CPed *me, const char *verb, char *args)
 {
 	float x, y, z, h;
@@ -69,7 +74,7 @@ Step_tp(CPed *me, const char *verb, char *args)
 
 // toother[:dx,dy]: tp to the other player's last sent position plus dx,dy (3,0): the guest after a host that went to a moving target
 // (toped)
-static void
+void
 Step_toother(CPed *me, const char *verb, char *args)
 {
 	// what the chain did by falling into tp: the verb and the arguments it was given are replaced
@@ -80,7 +85,7 @@ Step_toother(CPed *me, const char *verb, char *args)
 	Step_tp(me, "tp", otherAt);
 }
 
-static void
+void
 Step_enter(CPed *me, const char *verb, char *args)
 {
 	int seat = atoi(args);
@@ -145,14 +150,14 @@ Step_enter(CPed *me, const char *verb, char *args)
 	}
 }
 
-static void
+void
 Step_exit(CPed *me, const char *verb, char *args)
 {
 	if(FindPlayerVehicle()) me->SetObjective(OBJECTIVE_LEAVE_CAR, FindPlayerVehicle());
 }
 
 // spawn[:model[:x,y[,heading]]]
-static void
+void
 Step_spawn(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -201,7 +206,7 @@ Step_spawn(CPed *me, const char *verb, char *args)
 
 // spawnped:model[:n[:x,y]][:random] (host): n (1) standing mission peds of that model (name or id) in a ring of 6 m round the player,
 // or round x,y (a kill count for the script); random: street peds instead (an ice cream customer)
-static void
+void
 Step_spawnped(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -249,7 +254,7 @@ Step_spawnped(CPed *me, const char *verb, char *args)
 
 // tpcrew:x,y,z[,heading]: tp, and the mission peds within 8 m of this player (up to 6, on a boat's deck) are set down at the same
 // offsets
-static void
+void
 Step_tpcrew(CPed *me, const char *verb, char *args)
 {
 	CVector from = FindPlayerVehicle() ? FindPlayerVehicle()->GetPosition() : me->GetPosition();
@@ -269,7 +274,7 @@ Step_tpcrew(CPed *me, const char *verb, char *args)
 
 // follow:m=model[:dx,dy] (host): the host (and the car it sits in) is set down on the road node nearest to the living script-made ped
 // of that model, wherever it is: a chase to be kept within a script's distance
-static void
+void
 Step_follow(CPed *me, const char *verb, char *args)
 {
 	const char *pm = strstr(args, "m=");
@@ -324,7 +329,7 @@ Step_follow(CPed *me, const char *verb, char *args)
 
 // leader[:m=model] (host): the nearest living script-made ped of that model joins the host's group (SET_PLAYER_AS_LEADER with the host,
 // as Mercedes in The Party)
-static void
+void
 Step_leader(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -340,7 +345,7 @@ Step_leader(CPed *me, const char *verb, char *args)
 
 // cheat:WORD (either side): the word is typed letter by letter, as on the keyboard (VC: THUGSTOOLS, ASPIRINE, PANZER; III:
 // GUNSGUNSGUNS, GESUNDHEIT, GIVEUSATANK)
-static void
+void
 Step_cheat(CPed *me, const char *verb, char *args)
 {
 	int wantedWas = FindPlayerPed()->m_pWanted->GetWantedLevel();
@@ -354,7 +359,7 @@ Step_cheat(CPed *me, const char *verb, char *args)
 
 // startscript:ip (host): a main-space thread starts at ip as START_NEW_SCRIPT starts one (a contact's trigger thread the test world's
 // story has not started yet)
-static void
+void
 Step_startscript(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -363,7 +368,7 @@ Step_startscript(CPed *me, const char *verb, char *args)
 }
 
 // policeignore (host): SET_POLICE_IGNORE_PLAYER 0 1 as a mission sets it (the stand-in gets it too)
-static void
+void
 Step_policeignore(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -374,7 +379,7 @@ Step_policeignore(CPed *me, const char *verb, char *args)
 }
 
 // followme (host): the nearest mission ped is told SET_PLAYER_AS_LEADER as a script does (the nearer player leads: CCoop::GroupLeader)
-static void
+void
 Step_followme(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -402,7 +407,7 @@ Step_followme(CPed *me, const char *verb, char *args)
 
 // safeforcut[:off] (host): MAKE_PLAYER_SAFE_FOR_CUTSCENE as a mission start runs it (the guest replays it: event 9); off: what the
 // cutscene's clear undoes
-static void
+void
 Step_safeforcut(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -421,7 +426,7 @@ Step_safeforcut(CPed *me, const char *verb, char *args)
 }
 
 // missionpassed (host): what REGISTER_MISSION_PASSED does for co-op
-static void
+void
 Step_missionpassed(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -430,7 +435,7 @@ Step_missionpassed(CPed *me, const char *verb, char *args)
 
 // lastpassed (host): the story has a passed mission on record, as any real game past its first has (the engine's mission retry state
 // engages only then)
-static void
+void
 Step_lastpassed(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -439,7 +444,7 @@ Step_lastpassed(CPed *me, const char *verb, char *args)
 }
 
 // diehost (host): the host's player is shot dead now (COOP_KILLHOST does it once, at a set frame)
-static void
+void
 Step_diehost(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -449,7 +454,7 @@ Step_diehost(CPed *me, const char *verb, char *args)
 
 // scriptfire (either side): a lasting fire effect 3 m ahead of this player, as a script's ADD_PARTICLE_EFFECT leaves one (the intro's
 // burning wreck)
-static void
+void
 Step_scriptfire(CPed *me, const char *verb, char *args)
 {
 	CVector at = me->GetPosition() + me->GetForward()*3.0f;
@@ -459,7 +464,7 @@ Step_scriptfire(CPed *me, const char *verb, char *args)
 
 // fixedgun (guest, driving): one round of its vehicle's fixed guns, as CVehicle::DoFixedMachineGuns fires it (the Predator's guns),
 // straight down into the host vehicle it drives: the nearest thing a round is sure to hit
-static void
+void
 Step_fixedgun(CPed *me, const char *verb, char *args)
 {
 	CVehicle *mine = !isHost ? FindPlayerVehicle() : nil;
@@ -474,7 +479,7 @@ Step_fixedgun(CPed *me, const char *verb, char *args)
 
 // crashnow[:abort|overflow] (either side): this game dies on purpose: a write through nil, abort(), or a stack overflow (the crash
 // watch's report is what the test reads)
-static void
+void
 Step_crashnow(CPed *me, const char *verb, char *args)
 {
 	printf("[COOP] test: step crashnow: %s\n", args[0] ? args : "nil write");
@@ -489,7 +494,7 @@ Step_crashnow(CPed *me, const char *verb, char *args)
 }
 
 // hangnow:seconds (either side): the main thread stands still that long, as a frozen game does (the hang watch's lines)
-static void
+void
 Step_hangnow(CPed *me, const char *verb, char *args)
 {
 	printf("[COOP] test: step hangnow: %d s\n", atoi(args));
@@ -504,7 +509,7 @@ Step_hangnow(CPed *me, const char *verb, char *args)
 
 // godped:m=model[,model...] (host): every living script-made ped of those models is proof against everything (a mission's allies whose
 // random gunfight would fail the run: BANK_4's crew); the players' own is COOP_GOD
-static void
+void
 Step_godped(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -529,7 +534,7 @@ Step_godped(CPed *me, const char *verb, char *args)
 
 // tpped:x,y,z[:m=model][:g=global] (host): the nearest living script-made ped of that model (to the host), or the one whose handle is
 // in $global (a pizza customer), is set down there; a follower whose leader walked far away on foot does not run after it
-static void
+void
 Step_tpped(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -551,7 +556,7 @@ Step_tpped(CPed *me, const char *verb, char *args)
 
 // pedtocar:m=pedmodel:v=carmodel[:seat] (host): the nearest living script-made ped of that model is warped into the free seat (1 =
 // front passenger) of the nearest car of that model, for a script ped that stands at a car it cannot reach to enter
-static void
+void
 Step_pedtocar(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -584,7 +589,7 @@ Step_pedtocar(CPed *me, const char *verb, char *args)
 // (host) the nearest car (v=model: of that model): fillcar:m=pedmodel[:n=k] seats k (every free passenger seat) new script peds of that
 // model in its passenger seats from the first (a coach's back row); seatsay: every ped seated in it queues a pain line; lawcar: it is a
 // police car (bIsLawEnforcer, as the traffic's own)
-static void
+void
 Step_fillcar(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -658,7 +663,7 @@ Step_fillcar(CPed *me, const char *verb, char *args)
 
 // (guest) ownsay: every ped this guest owns queues a pain line; owndent: every car it owns gets its front lights broken, its bonnet
 // panel and front bumper damaged and its headlights on (what a crash on the guest's screen does)
-static void
+void
 Step_ownsay(CPed *me, const char *verb, char *args)
 {
 	if(isHost) return;
@@ -693,7 +698,7 @@ Step_ownsay(CPed *me, const char *verb, char *args)
 
 // glass[:r]: every unbroken window within r m (default 30) breaks as a car hit would (HAS_GLASS_BEEN_SHATTERED_NEARBY; the guest's
 // breaks reach the host as breakables)
-static void
+void
 Step_glass(CPed *me, const char *verb, char *args)
 {
 	float r = *args ? (float)atof(args) : 30.0f;
@@ -722,7 +727,7 @@ Step_glass(CPed *me, const char *verb, char *args)
 
 // hitobj[:far] (host): the nearest script-made object not smashed yet (80 m, any with far) takes a blow that wrecks it (a camera or a
 // crate the script waits to see damaged: HAS_OBJECT_BEEN_DAMAGED)
-static void
+void
 Step_hitobj(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -761,7 +766,7 @@ Step_hitobj(CPed *me, const char *verb, char *args)
 
 // boom[:far][:m=model id] (either side): a grenade-type explosion with this player as culprit on the nearest script-made object not
 // smashed yet (80 m, any with far), as this player's grenade would
-static void
+void
 Step_boom(CPed *me, const char *verb, char *args)
 {
 	bool far = strstr(args, "far") != nil;
@@ -791,7 +796,7 @@ Step_boom(CPed *me, const char *verb, char *args)
 
 // toped[:m=model][:d=<m>] (host): this player (its car too) beside the nearest living script-made ped of that model, 1 m east of it: a
 // pick-up locate of 3 m
-static void
+void
 Step_toped(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -812,7 +817,7 @@ Step_toped(CPed *me, const char *verb, char *args)
 
 // topick[:far][:noweapon] (either side: the guest's copies of the host's pickups too): this player (its boat too) on the nearest
 // floating package pickup (the boat collects it by touching it within 2 m)
-static void
+void
 Step_topick(CPed *me, const char *verb, char *args)
 {
 	CVector at;
@@ -872,7 +877,7 @@ Step_topick(CPed *me, const char *verb, char *args)
 
 // togv:xvar,yvar (host): this player (its car too) on the top-most surface at the point whose x and y are the float script globals
 // $xvar and $yvar (a race's checkpoint: a 2D locate of 6 m)
-static void
+void
 Step_togv(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -887,7 +892,7 @@ Step_togv(CPed *me, const char *verb, char *args)
 }
 
 // toblip[:wait][:z][:skip] (either side): this player (its car too) on the top-most surface at its own checkpoint blip
-static void
+void
 Step_toblip(CPed *me, const char *verb, char *args)
 {
 	char cp[64];
@@ -904,7 +909,7 @@ Step_toblip(CPed *me, const char *verb, char *args)
 }
 
 // tocar[:model]: beside the nearest mission car (host) / mirror car (guest), of that model if given (host: a mission one first)
-static void
+void
 Step_tocar(CPed *me, const char *verb, char *args)
 {
 	int model = -1;
@@ -951,7 +956,7 @@ Step_tocar(CPed *me, const char *verb, char *args)
 	printf("[COOP] test: step tocar: beside vehicle model %d at %.1f %.1f %.1f\n", v->GetModelIndex(), to.x, to.y, to.z);
 }
 
-static void
+void
 Step_kill(CPed *me, const char *verb, char *args)
 {
 	// kill[:n][:far][:m=model,model][:w=weapon type] (weapon: 2 pistol, 1 bat, 19 uzi drive-by ...)
@@ -1060,7 +1065,7 @@ Step_kill(CPed *me, const char *verb, char *args)
 
 // carto:x,y,z[:m=modelname][:g=global] (host): the nearest mission car (of that model, any distance) is set down there with whoever
 // sits in it (a getaway car the script drives across the map while the player is elsewhere)
-static void
+void
 Step_carto(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -1108,7 +1113,7 @@ Step_carto(CPed *me, const char *verb, char *args)
 }
 
 // rcto:x,y,z: this player's own RC toy is set down there (the guest's RC through a job's checkpoints)
-static void
+void
 Step_rcto(CPed *me, const char *verb, char *args)
 {
 	CVehicle *v = CWorld::Players[0].m_pRemoteVehicle;
@@ -1144,7 +1149,7 @@ Step_rcto(CPed *me, const char *verb, char *args)
 }
 
 // siren: this player's car's siren (an ice cream van's jingle) on, or off again
-static void
+void
 Step_siren(CPed *me, const char *verb, char *args)
 {
 	CVehicle *v = FindPlayerVehicle();
@@ -1158,7 +1163,7 @@ Step_siren(CPed *me, const char *verb, char *args)
 
 // fling:x,y,z:vx,vy,vz (either side): this player's car set there in the air, facing along and moving at that speed (m/s): a stunt jump
 // made
-static void
+void
 Step_fling(CPed *me, const char *verb, char *args)
 {
 	float x, y, z, vx, vy, vz;
@@ -1177,7 +1182,7 @@ Step_fling(CPed *me, const char *verb, char *args)
 
 // specialchar:slot:name (host): that special-character slot (1-21) loads that model with no cutscene event, as a late joiner would find
 // it: only the NPC list's slot table tells the guest
-static void
+void
 Step_specialchar(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -1195,7 +1200,7 @@ Step_specialchar(CPed *me, const char *verb, char *args)
 
 // hurtped:dmg[:m=model] (host): the nearest living script-made ped of that model takes a pistol hit of dmg (a witness who must be hurt,
 // not killed)
-static void
+void
 Step_hurtped(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -1227,7 +1232,7 @@ Step_hurtped(CPed *me, const char *verb, char *args)
 
 // guesthit[:dmg] (host): the entity of the nearest char or car blip takes a hit from the guest, through the guest's hit path
 // (ApplyHit); a seated ped's car is hit instead
-static void
+void
 Step_guesthit(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -1278,7 +1283,7 @@ Step_guesthit(CPed *me, const char *verb, char *args)
 	ApplyHit(h);
 }
 
-static void
+void
 Step_hitcar(CPed *me, const char *verb, char *args)
 {
 	float dmg = atof(args);
@@ -1327,7 +1332,7 @@ Step_hitcar(CPed *me, const char *verb, char *args)
 	}
 }
 
-static void
+void
 Step_horn(CPed *me, const char *verb, char *args)
 {
 	hornUntil = NowMs() + (args[0] ? atoi(args) : 2000);
@@ -1335,14 +1340,14 @@ Step_horn(CPed *me, const char *verb, char *args)
 
 // cannon[:ms] (either side): the car's fire button held (a fire truck's water cannon), the handbrake on and the camera behind the car
 // (VC aims the cannon with the camera)
-static void
+void
 Step_cannon(CPed *me, const char *verb, char *args)
 {
 	handbrakeUntil = cannonUntil = NowMs() + (args[0] ? atoi(args) : 5000);
 }
 
 // drive:ms[:gas] forward in the car this player sits in, then brake 800 ms (into a garage: a warp inside it can sit in its walls)
-static void
+void
 Step_drive(CPed *me, const char *verb, char *args)
 {
 	int ms = 1500, gas = 100;
@@ -1354,14 +1359,14 @@ Step_drive(CPed *me, const char *verb, char *args)
 }
 
 // handbrake:ms, a parked car on a slope rolls out of its box
-static void
+void
 Step_handbrake(CPed *me, const char *verb, char *args)
 {
 	handbrakeUntil = NowMs() + (args[0] ? atoi(args) : 5000);
 }
 
 // burns (either side): the peds within 150 m of the guest that burn, are hurt or dead (a flamethrower's harm)
-static void
+void
 Step_burns(CPed *me, const char *verb, char *args)
 {
 	int burning = 0, hurt = 0, dead = 0;
@@ -1378,7 +1383,7 @@ Step_burns(CPed *me, const char *verb, char *args)
 }
 
 // fire[:frames][:ped|:avatar]: the fire button held that long (ped: turned to the nearest ped; avatar: to the other player)
-static void
+void
 Step_fire(CPed *me, const char *verb, char *args)
 {
 	fireFrames = args[0] ? Max(3, atoi(args)) : 3;
@@ -1388,7 +1393,7 @@ Step_fire(CPed *me, const char *verb, char *args)
 
 // arm (either side): this player gets an uzi with 300 rounds in its hand (a later fire step then shoots: fists do not count as
 // shooting)
-static void
+void
 Step_arm(CPed *me, const char *verb, char *args)
 {
 	eWeaponType w = strstr(args, "flame") ? COOP_WEAPON_FLAMETHROWER : COOP_WEAPON_UZI;	// arm:flame: a flamethrower
@@ -1460,7 +1465,7 @@ Step_shootobj_guest(CPed *me, const char *verb, char *args)
 	}
 }
 
-static void
+void
 Step_shootobj(CPed *me, const char *verb, char *args)
 {
 	if(isHost) Step_shootobj_host(me, verb, args);
@@ -1468,14 +1473,14 @@ Step_shootobj(CPed *me, const char *verb, char *args)
 }
 
 // detonate: aim (R1) held, fire after 10 frames, with the detonator in hand (the script gave it: DIAB2)
-static void
+void
 Step_detonate(CPed *me, const char *verb, char *args)
 {
 	detonateFrames = 40;
 }
 
 // auto:<modes>[:ms]: the objective chaser (AutoPlay)
-static void
+void
 Step_auto(CPed *me, const char *verb, char *args)
 {
 	if(!strcmp(args, "off"))
@@ -1485,13 +1490,13 @@ Step_auto(CPed *me, const char *verb, char *args)
 			autoModes, autoPeriod);
 }
 
-static void
+void
 Step_launch(CPed *me, const char *verb, char *args)
 {
 	if(isHost) LaunchMission(atoi(args));
 }
 
-static void
+void
 Step_launchguest(CPed *me, const char *verb, char *args)
 {
 	if(isHost) LaunchMissionScript(atoi(args), true);
@@ -1499,14 +1504,14 @@ Step_launchguest(CPed *me, const char *verb, char *args)
 
 // as the pause menu's mission select starts it
 // as if the guest had reached the contact
-static void
+void
 Step_launchmenu(CPed *me, const char *verb, char *args)
 {
 	if(isHost) LaunchMissionScript(atoi(args), false, true);
 }
 
 // aimlock[:kind][:m=model][:fire][:range=m] / aimlock:off: see aimKind
-static void
+void
 Step_aimlock(CPed *me, const char *verb, char *args)
 {
 	aimKind[0] = 0;
@@ -1535,7 +1540,7 @@ Step_aimlock(CPed *me, const char *verb, char *args)
 }
 
 // timer:ms (host): the mission's on-screen countdown is set to ms (a range round, a race against the clock: the wait is not the test)
-static void
+void
 Step_timer(CPed *me, const char *verb, char *args)
 {
 	if(isHost && COOP_ONSCN_CLOCK.COOP_CLOCK_OFF){
@@ -1551,7 +1556,7 @@ Step_timer(CPed *me, const char *verb, char *args)
 
 // cutskip (either side's own cutscene: the host's, or a guest's that is not a replay): the running cutscene is skipped as the skip key
 // does, once its flyby camera is up (tried each frame for 8 s); a kept cutscene's length is not the test
-static void
+void
 Step_cutskip(CPed *me, const char *verb, char *args)
 {
 	if(CCutsceneMgr::IsRunning() && TheCamera.Cams[TheCamera.ActiveCam].Mode == CCam::MODE_FLYBY){
@@ -1566,7 +1571,7 @@ Step_cutskip(CPed *me, const char *verb, char *args)
 
 // wake[:ms] (host): the running mission script's WAIT ends now and, with ms, its timers (TIMERA, TIMERB) move on by ms: a scripted
 // pause, text read out or a wave on a clock is not the test
-static void
+void
 Step_wake(CPed *me, const char *verb, char *args)
 {
 	CRunningScript *m = isHost ? MissionScript() : nil;
@@ -1583,19 +1588,19 @@ Step_wake(CPed *me, const char *verb, char *args)
 	m->m_anLocalVariables[NUM_LOCAL_VARS + 1] += ms;
 }
 
-static void
+void
 Step_cue(CPed *me, const char *verb, char *args)
 {
 	if(isHost) stepCue = atoi(args);
 }
 
-static void
+void
 Step_blips(CPed *me, const char *verb, char *args)
 {
 	ListBlips();
 }
 
-static void
+void
 Step_tpguest(CPed *me, const char *verb, char *args)
 {
 	float x, y, z, h;
@@ -1758,7 +1763,7 @@ Step_tpguest(CPed *me, const char *verb, char *args)
 }
 
 // fkey:n: this game's F key, just down this frame
-static void
+void
 Step_fkey(CPed *me, const char *verb, char *args)
 {
 	int n = atoi(args);
@@ -1770,7 +1775,7 @@ Step_fkey(CPed *me, const char *verb, char *args)
 }
 
 // clock:h[:m] (host): the game clock jumps there (a mission that waits for a time of day)
-static void
+void
 Step_clock(CPed *me, const char *verb, char *args)
 {
 	int h = 0, m = 0;
@@ -1782,7 +1787,7 @@ Step_clock(CPed *me, const char *verb, char *args)
 }
 
 // ground:x,y[,zfrom]: what a vertical line from zfrom (300) down hits there (model of the entity, z), buildings and objects
-static void
+void
 Step_ground(CPed *me, const char *verb, char *args)
 {
 	float x, y, z = 300.0f;
@@ -1796,7 +1801,7 @@ Step_ground(CPed *me, const char *verb, char *args)
 }
 
 // loaded:id[,id...]: prints whether each model (and its collision model) is streamed in
-static void
+void
 Step_loaded(CPed *me, const char *verb, char *args)
 {
 	for(const char *q = args; q && *q; q = strchr(q, ',') ? strchr(q, ',') + 1 : nil){
@@ -1810,7 +1815,7 @@ Step_loaded(CPed *me, const char *verb, char *args)
 
 // tophone:x,y: this player on foot 0.7 m in front of the payphone nearest to x,y (within 30 m), facing it (the call starts by itself
 // within 1 m of a ringing phone)
-static void
+void
 Step_tophone(CPed *me, const char *verb, char *args)
 {
 	float x, y;
@@ -1840,7 +1845,7 @@ Step_tophone(CPed *me, const char *verb, char *args)
 }
 
 // lid:bonnet|boot[:ratio] (either side): opens that lid of the nearest car, as a script's POP_CAR_BOOT or a crash leaves one
-static void
+void
 Step_lid(CPed *me, const char *verb, char *args)
 {
 	CVehicle *best = nil;
@@ -1862,7 +1867,7 @@ Step_lid(CPed *me, const char *verb, char *args)
 }
 
 // helptext:KEY (host): that game text as a help box for both players
-static void
+void
 Step_helptext(CPed *me, const char *verb, char *args)
 {
 	if(isHost){
@@ -1877,7 +1882,7 @@ Step_helptext(CPed *me, const char *verb, char *args)
 }
 
 // nowtext:KEY (host): that game text as PRINT_NOW for both players
-static void
+void
 Step_nowtext(CPed *me, const char *verb, char *args)
 {
 	if(isHost){
@@ -1892,7 +1897,7 @@ Step_nowtext(CPed *me, const char *verb, char *args)
 }
 
 // money:n (host): the wallet is set (a bomb shop wants $1000)
-static void
+void
 Step_money(CPed *me, const char *verb, char *args)
 {
 	if(isHost){
@@ -1902,7 +1907,7 @@ Step_money(CPed *me, const char *verb, char *args)
 }
 
 // shot:name: this frame to $COOP_SHOT.name.ppm
-static void
+void
 Step_shot(CPed *me, const char *verb, char *args)
 {
 	if(getenv("COOP_SHOT")){
@@ -1914,7 +1919,7 @@ Step_shot(CPed *me, const char *verb, char *args)
 }
 
 // wanted:n (host): the wanted level is set (0: the heat lost, as a mission's "shake the cops" asks)
-static void
+void
 Step_wanted(CPed *me, const char *verb, char *args)
 {
 	if(isHost){
@@ -1924,7 +1929,7 @@ Step_wanted(CPed *me, const char *verb, char *args)
 }
 
 // guestwanted (host): the guest's stand-in loses its stars, as a guest that shook off the police
-static void
+void
 Step_guestwanted(CPed *me, const char *verb, char *args)
 {
 	if(isHost){
@@ -1934,7 +1939,7 @@ Step_guestwanted(CPed *me, const char *verb, char *args)
 }
 
 // listobj: every script-made object (model, name, position, collision, visible): which model id a mission's -18x object is
-static void
+void
 Step_listobj(CPed *me, const char *verb, char *args)
 {
 	CObjectPool *op = CPools::GetObjectPool();
@@ -1948,7 +1953,7 @@ Step_listobj(CPed *me, const char *verb, char *args)
 }
 
 // logglobal:n[,n..] (host): prints the script globals $n (a mission's stage counters) as ints
-static void
+void
 Step_logglobal(CPed *me, const char *verb, char *args)
 {
 	if(isHost){
@@ -1965,7 +1970,7 @@ Step_logglobal(CPed *me, const char *verb, char *args)
 
 // setglobal:n:v (host): a script variable is set now (a countdown the mission keeps: it starts the next stage at once); v with a '.' is
 // a float (ROCK_3's detonation bar)
-static void
+void
 Step_setglobal(CPed *me, const char *verb, char *args)
 {
 	int gn = 0, gv = 0;
@@ -1981,7 +1986,7 @@ Step_setglobal(CPed *me, const char *verb, char *args)
 
 // toobj[:m=model id] (either side, on foot or with the car it drives; a guest's car is moved by tpguest:obj): this player is set down
 // on the nearest script-made object of that model
-static void
+void
 Step_toobj(CPed *me, const char *verb, char *args)
 {
 	const char *om = strstr(args, "m=");
@@ -2000,7 +2005,7 @@ Step_toobj(CPed *me, const char *verb, char *args)
 
 // shoot:heli|plane (either side): a rocket blast with this player as culprit on the nearest helicopter / the drug-run plane (III; the
 // host runs the rocket's own test on it too; the guest's explosion event makes the host do it)
-static void
+void
 Step_shoot(CPed *me, const char *verb, char *args)
 {
 	bool heli = strstr(args, "heli") != nil;
@@ -2048,14 +2053,14 @@ Step_shoot(CPed *me, const char *verb, char *args)
 		MyName(), heli ? "helicopter" : "plane", at.x, at.y, at.z, dist, NowMs(), CCoop::SyncedMs());
 }
 
-static void
+void
 Step_cross(CPed *me, const char *verb, char *args)
 {
 	crossUntil = NowMs() + (args[0] ? atoi(args) : 300);
 }
 
 // host: SET_PLAYER_VISIBLE player off, as a mission does before its cutscene
-static void
+void
 Step_scripthide(CPed *me, const char *verb, char *args)
 {
 	if(isHost && FindPlayerPed()){
@@ -2065,14 +2070,14 @@ Step_scripthide(CPed *me, const char *verb, char *args)
 }
 
 // the player shown by the engine, not the script (a cutscene's end)
-static void
+void
 Step_engineshow(CPed *me, const char *verb, char *args)
 {
 	if(FindPlayerPed()) FindPlayerPed()->bIsVisible = true;
 }
 
 // key:triangle|left|right[:ms]: this player holds that button (a shop menu: left and right pick, triangle leaves)
-static void
+void
 Step_key(CPed *me, const char *verb, char *args)
 {
 	const char *c = strchr(args, ':');
@@ -2089,7 +2094,7 @@ Step_key(CPed *me, const char *verb, char *args)
 // cross[:ms]: this player holds the cross button (the credits' skip, a script's IS_BUTTON_PRESSED)
 // toblip: this player (and its car) to the nearest plain coordinate blip (a mission's random spots: KM5's Yakuza appear when the player
 // is within 90 m of one)
-static void
+void
 Step_toblip_2(CPed *me, const char *verb, char *args)
 {
 	sRadarTrace *best = nil;
@@ -2118,7 +2123,7 @@ Step_toblip_2(CPed *me, const char *verb, char *args)
 
 // grenade:x,y,z: this player's grenade appears there (a script's IS_PROJECTILE_IN_AREA sees it; the guest's goes to the host as a
 // projectile copy)
-static void
+void
 Step_grenade(CPed *me, const char *verb, char *args)
 {
 	float x, y, z;
@@ -2127,14 +2132,14 @@ Step_grenade(CPed *me, const char *verb, char *args)
 	printf("[COOP] test: step grenade at %.1f %.1f %.1f\n", x, y, z);
 }
 
-static void
+void
 Step_say(CPed *me, const char *verb, char *args)
 {
 	printf("[COOP] test: %s\n", args);
 }
 
 // where (either side): this player's place, ped state, weapon and its state, and whether its controls are held
-static void
+void
 Step_where(CPed *me, const char *verb, char *args)
 {
 	CPlayerPed *w = FindPlayerPed();
@@ -2145,13 +2150,13 @@ Step_where(CPed *me, const char *verb, char *args)
 }
 
 // the scriptdriver/scriptpassenger steps: each ordered ped (a handle) is logged once seated in its car
-static struct { int32 ped, veh; bool host, done; } scriptOrder[4];	// style-ok: multi-statement: a four-field record, as the game files had it
-static int scriptOrderN;
+ScriptOrder scriptOrder[4];
+int scriptOrderN;
 
 // scriptdriver[:m=model] / scriptpassenger:m=model (host): SET_CHAR_OBJ_ENTER_CAR_AS_DRIVER / _AS_PASSENGER's own code
 // (ScriptEnterCarAsDriver/Passenger) on the host's player, or on the nearest living script ped of that model, for the car the guest
 // sits in; each ordered ped is logged once it sits in that car (test: scriptorder: ...)
-static void
+void
 Step_scriptdriver(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -2180,7 +2185,7 @@ Step_scriptdriver(CPed *me, const char *verb, char *args)
 }
 
 // hide:0|1 (host): as SET_PLAYER_VISIBLE of player 0
-static void
+void
 Step_hide(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -2191,7 +2196,7 @@ Step_hide(CPed *me, const char *verb, char *args)
 }
 
 // armalarm (host): the nearest car's alarm is armed, as a car generator's parked car can be
-static void
+void
 Step_armalarm(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -2213,7 +2218,7 @@ Step_armalarm(CPed *me, const char *verb, char *args)
 
 // seatfire (host): the driver of the nearest vehicle (a cop put there if it has none) fires an uzi once at the host's player, as a
 // drive-by gunner does
-static void
+void
 Step_seatfire(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
@@ -2441,7 +2446,7 @@ AutoActOn(CPed *me, CVehicle *myCar, const AutoTarget &tg)
 	}
 }
 
-static void
+void
 AutoPlay(void)
 {
 	if(!autoModes[0] || (int32)(NowMs() - autoNext) < 0) return;
@@ -2460,7 +2465,7 @@ AutoPlay(void)
 	AutoActOn(me, myCar, tg);
 }
 
-static void
+void
 Steps(void)
 {
 	GameTestWatch();
@@ -2584,3 +2589,5 @@ Steps(void)
 		stepRetrying = false;
 	}
 }
+
+}	// namespace CoopTest

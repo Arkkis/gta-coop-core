@@ -32,7 +32,6 @@
 1	gta-coop-core/shared/coop.h	function-static	static bool playerHidden;
 1	gta-coop-core/shared/coop.h	function-static	static bool scriptHoldsPlayer;
 1	gta-coop-core/shared/coop.h	function-static	static char key[32];
-1	gta-coop-core/shared/coop.h	function-static	static float coopDensity;
 1	gta-coop-core/shared/coop.h	function-static	static int frameCap;	// the framerate co-op holds this game at (the host's setting while linked), 0 = this game's own limiter and cap
 1	gta-coop-core/shared/coop.h	function-static	static int numMissionKeys;
 1	gta-coop-core/shared/coop.h	function-static	static int scriptCmd, lastLaunch; static unsigned scriptCmdIp;
@@ -96,6 +95,7 @@
 1	gta-coop-core/shared/coop_doors.cpp	multi-statement	static const struct { int comp; eDoors door; const char *name; } lids[2] = { { CAR_BONNET, DOOR_BONNET, "bonnet" },
 1	gta-coop-core/shared/coop_internal.h	multi-statement	pedState; CoopAnim anims[COOP_MAX_ANIMS]; int32 vehId; float vehMat[9]; CVector vehPos, vehSp,
 1	gta-coop-core/shared/coop_internal.h	multi-statement	struct AvState { uint32 t; CVector pos, vel; float heading; uint8 numAnims,
+1	gta-coop-core/shared/coop_internal.h	multi-statement	struct TaxiDest { float x, y, zlo, zhi, hx, hy; const char *name, *where; };	// an extra destination: centre, floor..ceiling, half sizes
 1	gta-coop-core/shared/coop_internal.h	multi-statement	vehTn; CoopPushed pushed[COOP_MAX_PUSHED]; };
 1	gta-coop-core/shared/coop_logs.cpp	function-static	static char msg[128];
 1	gta-coop-core/shared/coop_logs.cpp	function-static	static uint8 out[sizeof(LogHeader) + COOP_LOG_CHUNK];
@@ -141,19 +141,17 @@
 1	gta-coop-core/shared/coop_ownership.cpp	function-static	static uint8 out[COOP_MAX_PACKET];
 1	gta-coop-core/shared/coop_ownership.cpp	function-static	static uint8 out[sizeof(TaskHeader) + sizeof(ts)];
 1	gta-coop-core/shared/coop_packets.h	multi-statement	int32 industrial, commercial, suburban, daysPassed; char lastMission[8];
-1	gta-coop-core/shared/coop_packets.h	multi-statement	struct BrkHeader { uint32 magic, version; uint16 n, pad; };
+1	gta-coop-core/shared/coop_packets.h	multi-statement	struct BrkHeader { CoopWireHead head; uint16 n, pad; };
 1	gta-coop-core/shared/coop_packets.h	multi-statement	struct CoopAnim { int16 id; uint8 group; uint8 flags; uint16 timeMs; uint8 blend; uint8 speed; };
 1	gta-coop-core/shared/coop_packets.h	multi-statement	struct CoopPushed { int32 id1; float mat[9]; float pos[3], sp[3], tn[3]; };
-1	gta-coop-core/shared/coop_packets.h	multi-statement	struct CutHeader { uint32 magic, version; uint16 n, pad; uint32 base; };
+1	gta-coop-core/shared/coop_packets.h	multi-statement	struct CutHeader { CoopWireHead head; uint16 n, pad; uint32 base; };
 1	gta-coop-core/shared/coop_packets.h	multi-statement	struct MiscDraw { uint8 type, r, g, b, a, c; uint16 pad; float x, y, z, size, angle; };
 1	gta-coop-core/shared/coop_packets.h	multi-statement	struct MiscGarage { uint8 idx, type, state, pad; int32 target; float box[6]; float door; };
 1	gta-coop-core/shared/coop_packets.h	multi-statement	struct MiscSphere { float x, y, z, radius; };
 1	gta-coop-core/shared/coop_packets.h	multi-statement	struct OwnReq { int32 id; uint8 isVeh, want, pad[2]; };
-1	gta-coop-core/shared/coop_packets.h	multi-statement	struct TaskHeader { uint32 magic; uint32 version; uint16 n, pad; };
+1	gta-coop-core/shared/coop_packets.h	multi-statement	struct TaskHeader { CoopWireHead head; uint16 n, pad; };
 1	gta-coop-core/shared/coop_packets.h	multi-statement	struct { uint32 off; int32 val; uint16 type; char text[10]; } more[2];
 1	gta-coop-core/shared/coop_packets.h	multi-statement	struct { uint8 slot; char name[11]; } special[4];
-1	gta-coop-core/shared/coop_packets.h	multi-statement	uint32 magic, version; uint16 n, pad;
-1	gta-coop-core/shared/coop_packets.h	multi-statement	uint8 lineSeq, hidden; uint16 line;
 1	gta-coop-core/shared/coop_packets.h	multi-statement	uint8 vehHandbrake; int8 vehLean; uint8 area, vehRockets;
 1	gta-coop-core/shared/coop_profile.cpp	function-static	static uint32 sig, lastSave, saves;
 2	gta-coop-core/shared/coop_profile.cpp	function-static	static uint8 stats[16384];
@@ -202,7 +200,6 @@
 1	gta-coop-core/shared/coop_sidejob.cpp	multi-statement	static struct { CRunningScript *s; uint32 frame, ip; } hostStore;
 1	gta-coop-core/shared/coop_sidejob.cpp	multi-statement	static struct { uint16 index; uint8 owner; } blipOwner[NUMRADARBLIPS];	// owner 1 host, 2 guest
 1	gta-coop-core/shared/coop_sidejob.cpp	multi-statement	struct CheckResult { uint32 ip; bool cond; uint16 andOr; CoopScriptState coop; void *locate; bool raw; };
-1	gta-coop-core/shared/coop_sidejob.cpp	multi-statement	struct TaxiDest { float x, y, zlo, zhi, hx, hy; const char *name, *where; };	// an extra destination: centre, floor..ceiling, half sizes
 1	gta-coop-core/shared/coop_standin.cpp	function-static	static char altStack[64*1024];
 1	gta-coop-core/shared/coop_standin.cpp	function-static	static int seen = -1;
 1	gta-coop-core/shared/coop_standin.cpp	getenv	if(const char *k = getenv("COOP_SESSIONKEY")) snprintf(key, sizeof(key), "%s", k);
@@ -301,47 +298,47 @@
 1	gta-coop-core/shared/coop_world.cpp	multi-statement	static struct { bool valid; uint32 frame; float health, armour; int32 type[COOP_WEAPON_SLOTS], ammo[COOP_WEAPON_SLOTS]; } pickSnap;
 1	gta-coop-core/shared/coop_world.cpp	multi-statement	struct MirrorFx { CParticleObject *po; uint32 seen; int type; CVector pos; };
 1	gta-coop-core/shared/coop_world.cpp	table-literal	for(int k = 0; k < 64; k++)
-2	gta-coop-core/shared/cooptest.inc	multi-statement	char buf[200]; int o = 0;
-1	gta-coop-core/shared/cooptest_cars.inc	multi-statement	&& i < COOP_MIRROR_PEDS; i++){ MirrorPed *m = &guest.mirrorPeds[i]; if(!m->ped || !m->ped->bInVehicle
-1	gta-coop-core/shared/cooptest_cars.inc	multi-statement	CPad::GetPad(0)->NewState.Square = 255; else CPad::GetPad(0)->NewState.RightShoulder1 = 255;
-1	gta-coop-core/shared/cooptest_cars.inc	multi-statement	float d = (v->GetPosition() - me->GetPosition()).MagnitudeSqr(); if(d > SQR(15.0f) && d < bd){ bd = d; best = v; } }
-1	gta-coop-core/shared/cooptest_cars.inc	multi-statement	printf("[COOP] test: run-over of seated mirror ped %d sent\n", m->id); break; }
-3	gta-coop-core/shared/cooptest_cars.inc	unbounded-text	strcpy(buf, "");
-1	gta-coop-core/shared/cooptest_cars.inc	unbounded-text	strcpy(buf, "1");
-1	gta-coop-core/shared/cooptest_hooks.inc	multi-statement	struct TestHook { const char *env; int moment; bool (*fn)(void); };
-1	gta-coop-core/shared/cooptest_net.inc	multi-statement	if(f.m_pEntity) vfires++; else fires++;
-1	gta-coop-core/shared/cooptest_net.inc	unbounded-text	for(int t = 0; t < ARRAY_SIZE(byState); t++) if(byState[t]) sprintf(states + strlen(states), " %d:%d", t, byState[t]);
-1	gta-coop-core/shared/cooptest_net.inc	unbounded-text	for(int t = 0; t < ARRAY_SIZE(byType); t++) if(byType[t]) sprintf(types + strlen(types), " %d:%d", t, byType[t]);
-1	gta-coop-core/shared/cooptest_net.inc	unbounded-text	for(int t = 0; t < ARRAY_SIZE(hostType); t++) if(hostType[t]) sprintf(types + strlen(types), " %d:%d", t, hostType[t]);
-1	gta-coop-core/shared/cooptest_net.inc	unbounded-text	strcat(b, c);
-1	gta-coop-core/shared/cooptest_net.inc	unbounded-text	strcat(names, b);
-1	gta-coop-core/shared/cooptest_peds.inc	multi-statement	char buf[256]; int o = 0;
-1	gta-coop-core/shared/cooptest_peds.inc	multi-statement	char key[300]; snprintf(key, sizeof(key), "%s|%d|%d", buf, p->m_nPedState, (int)p->bInVehicle);
-1	gta-coop-core/shared/cooptest_peds.inc	multi-statement	if(d < best){ best = d; got = e; }
-1	gta-coop-core/shared/cooptest_peds.inc	multi-statement	if(me->bInVehicle) me->SetDead(); else me->InflictDamage(nil, COOP_WEAPON_COLT45, 1000.0f, PEDPIECE_TORSO, 0);
-1	gta-coop-core/shared/cooptest_peds.inc	multi-statement	if(mission && !gotMission){ gotMission = true; best = d; got = e; return; }
-1	gta-coop-core/shared/cooptest_peds.inc	multi-statement	static struct { CPed *p; int id; uint8 on[(COOP_ANIM_NUM + 7)/8]; uint8 gait, state; } w[48];
-1	gta-coop-core/shared/cooptest_peds.inc	multi-statement	struct { const char *name; float x, y, z, heading; } spots[] = {
-1	gta-coop-core/shared/cooptest_peds.inc	time-compare	bm->pos.x, bm->pos.y, bm->pos.z, (int)(NowMs() - bm->posTime), bv->GetStatus(),
-1	gta-coop-core/shared/cooptest_peds.inc	unbounded-text	: p->m_nWaitState != WAITSTATE_FALSE ? (sprintf(w,
-1	gta-coop-core/shared/cooptest_peds.inc	unbounded-text	if(strcmp(key, last)){ strcpy(last, key); printf("[COOP] anims %s: state %d inVeh %d car %p:%s at wall %u\n",
-1	gta-coop-core/shared/cooptest_peds.inc	unbounded-text	strcpy(gotoName, name);
-1	gta-coop-core/shared/cooptest_script.inc	multi-statement	&& k < 63; k++) txt[k] = (char)w[k]; txt[k] = 0; } for(char *c = txt; *c; c++) if(*c == ' ') *c = '_'; };
-1	gta-coop-core/shared/cooptest_script.inc	multi-statement	: "-"); txt[0] = 0; if(z){ wchar *w = TheText.Get(z->name); int k = 0; for(; w && w[k]
-1	gta-coop-core/shared/cooptest_script.inc	multi-statement	auto fvar = [&](int n){ float f; memcpy(&f, var(n), 4); return f; };
-1	gta-coop-core/shared/cooptest_script.inc	multi-statement	auto var = [](int n){ return CTheScripts::GetPointerToScriptVariable(n*4); };
-1	gta-coop-core/shared/cooptest_script.inc	multi-statement	helisG++; else helisH++;
-1	gta-coop-core/shared/cooptest_script.inc	unbounded-text	char *txt){ CZone *z = COOP_ZONE_AT(p); strcpy(lab,
-1	gta-coop-core/shared/cooptest_script.inc	unbounded-text	if(CStats::MissionsPassed > 0) strcpy(CStats::LastMissionPassedName, "LM1");
-1	gta-coop-core/shared/cooptest_script.inc	unbounded-text	sprintf(key, i <= 26 ? "FARE%d" : i <= 52 ? "WFARE%d" : "MFARE%d", (i - 1)%26 + 1);
-1	gta-coop-core/shared/cooptest_steps.inc	multi-statement	':') ? atoi(strchr(args, ':') + 1) : 2000; autoNext = 0; } printf("[COOP] test: auto: modes '%s' every %u ms\n",
-1	gta-coop-core/shared/cooptest_steps.inc	multi-statement	4)) leftUntil = until; else if(!strncmp(args, "right", 5)) rightUntil = until;
-1	gta-coop-core/shared/cooptest_steps.inc	multi-statement	else if(!strncmp(args, "lookleft", 8)) lookLeftUntil = until; else if(!strncmp(args, "lookright", 9)) lookRightUntil = until;
-1	gta-coop-core/shared/cooptest_steps.inc	multi-statement	if(args) *args++ = '\0'; else args = step + n;
-1	gta-coop-core/shared/cooptest_steps.inc	multi-statement	if(args) *args++ = '\0'; else args = verb + strlen(verb);
-1	gta-coop-core/shared/cooptest_steps.inc	multi-statement	if(fl) memcpy(CTheScripts::GetPointerToScriptVariable(gn*4), &gf, 4); else *CTheScripts::GetPointerToScriptVariable(gn*4) = gv;
-1	gta-coop-core/shared/cooptest_steps.inc	multi-statement	static int f(volatile int n) { volatile char pad[4096]; pad[0] = (char)n; return f(n + 1) + pad[0]; }
-1	gta-coop-core/shared/cooptest_steps.inc	unbounded-text	strcpy(CStats::LastMissionPassedName, "LM1");
+2	gta-coop-core/shared/cooptest.cpp	multi-statement	char buf[200]; int o = 0;
+1	gta-coop-core/shared/cooptest_cars.cpp	multi-statement	&& i < COOP_MIRROR_PEDS; i++){ MirrorPed *m = &guest.mirrorPeds[i]; if(!m->ped || !m->ped->bInVehicle
+1	gta-coop-core/shared/cooptest_cars.cpp	multi-statement	CPad::GetPad(0)->NewState.Square = 255; else CPad::GetPad(0)->NewState.RightShoulder1 = 255;
+1	gta-coop-core/shared/cooptest_cars.cpp	multi-statement	float d = (v->GetPosition() - me->GetPosition()).MagnitudeSqr(); if(d > SQR(15.0f) && d < bd){ bd = d; best = v; } }
+1	gta-coop-core/shared/cooptest_cars.cpp	multi-statement	printf("[COOP] test: run-over of seated mirror ped %d sent\n", m->id); break; }
+3	gta-coop-core/shared/cooptest_cars.cpp	unbounded-text	strcpy(buf, "");
+1	gta-coop-core/shared/cooptest_cars.cpp	unbounded-text	strcpy(buf, "1");
+1	gta-coop-core/shared/cooptest_hooks.cpp	multi-statement	struct TestHook { const char *env; int moment; bool (*fn)(void); };
+1	gta-coop-core/shared/cooptest_net.cpp	multi-statement	if(f.m_pEntity) vfires++; else fires++;
+1	gta-coop-core/shared/cooptest_net.cpp	unbounded-text	for(int t = 0; t < ARRAY_SIZE(byState); t++) if(byState[t]) sprintf(states + strlen(states), " %d:%d", t, byState[t]);
+1	gta-coop-core/shared/cooptest_net.cpp	unbounded-text	for(int t = 0; t < ARRAY_SIZE(byType); t++) if(byType[t]) sprintf(types + strlen(types), " %d:%d", t, byType[t]);
+1	gta-coop-core/shared/cooptest_net.cpp	unbounded-text	for(int t = 0; t < ARRAY_SIZE(hostType); t++) if(hostType[t]) sprintf(types + strlen(types), " %d:%d", t, hostType[t]);
+1	gta-coop-core/shared/cooptest_net.cpp	unbounded-text	strcat(b, c);
+1	gta-coop-core/shared/cooptest_net.cpp	unbounded-text	strcat(names, b);
+1	gta-coop-core/shared/cooptest_peds.cpp	multi-statement	char buf[256]; int o = 0;
+1	gta-coop-core/shared/cooptest_peds.cpp	multi-statement	char key[300]; snprintf(key, sizeof(key), "%s|%d|%d", buf, p->m_nPedState, (int)p->bInVehicle);
+1	gta-coop-core/shared/cooptest_peds.cpp	multi-statement	if(d < best){ best = d; got = e; }
+1	gta-coop-core/shared/cooptest_peds.cpp	multi-statement	if(me->bInVehicle) me->SetDead(); else me->InflictDamage(nil, COOP_WEAPON_COLT45, 1000.0f, PEDPIECE_TORSO, 0);
+1	gta-coop-core/shared/cooptest_peds.cpp	multi-statement	if(mission && !gotMission){ gotMission = true; best = d; got = e; return; }
+1	gta-coop-core/shared/cooptest_peds.cpp	multi-statement	static struct { CPed *p; int id; uint8 on[(COOP_ANIM_NUM + 7)/8]; uint8 gait, state; } w[48];
+1	gta-coop-core/shared/cooptest_peds.cpp	multi-statement	struct { const char *name; float x, y, z, heading; } spots[] = {
+1	gta-coop-core/shared/cooptest_peds.cpp	time-compare	bm->pos.x, bm->pos.y, bm->pos.z, (int)(NowMs() - bm->posTime), bv->GetStatus(),
+1	gta-coop-core/shared/cooptest_peds.cpp	unbounded-text	: p->m_nWaitState != WAITSTATE_FALSE ? (sprintf(w,
+1	gta-coop-core/shared/cooptest_peds.cpp	unbounded-text	if(strcmp(key, last)){ strcpy(last, key); printf("[COOP] anims %s: state %d inVeh %d car %p:%s at wall %u\n",
+1	gta-coop-core/shared/cooptest_peds.cpp	unbounded-text	strcpy(gotoName, name);
+1	gta-coop-core/shared/cooptest_script.cpp	multi-statement	&& k < 63; k++) txt[k] = (char)w[k]; txt[k] = 0; } for(char *c = txt; *c; c++) if(*c == ' ') *c = '_'; };
+1	gta-coop-core/shared/cooptest_script.cpp	multi-statement	: "-"); txt[0] = 0; if(z){ wchar *w = TheText.Get(z->name); int k = 0; for(; w && w[k]
+1	gta-coop-core/shared/cooptest_script.cpp	multi-statement	auto fvar = [&](int n){ float f; memcpy(&f, var(n), 4); return f; };
+1	gta-coop-core/shared/cooptest_script.cpp	multi-statement	auto var = [](int n){ return CTheScripts::GetPointerToScriptVariable(n*4); };
+1	gta-coop-core/shared/cooptest_script.cpp	multi-statement	helisG++; else helisH++;
+1	gta-coop-core/shared/cooptest_script.cpp	unbounded-text	char *txt){ CZone *z = COOP_ZONE_AT(p); strcpy(lab,
+1	gta-coop-core/shared/cooptest_script.cpp	unbounded-text	if(CStats::MissionsPassed > 0) strcpy(CStats::LastMissionPassedName, "LM1");
+1	gta-coop-core/shared/cooptest_script.cpp	unbounded-text	sprintf(key, i <= 26 ? "FARE%d" : i <= 52 ? "WFARE%d" : "MFARE%d", (i - 1)%26 + 1);
+1	gta-coop-core/shared/cooptest_steps.cpp	multi-statement	':') ? atoi(strchr(args, ':') + 1) : 2000; autoNext = 0; } printf("[COOP] test: auto: modes '%s' every %u ms\n",
+1	gta-coop-core/shared/cooptest_steps.cpp	multi-statement	4)) leftUntil = until; else if(!strncmp(args, "right", 5)) rightUntil = until;
+1	gta-coop-core/shared/cooptest_steps.cpp	multi-statement	else if(!strncmp(args, "lookleft", 8)) lookLeftUntil = until; else if(!strncmp(args, "lookright", 9)) lookRightUntil = until;
+1	gta-coop-core/shared/cooptest_steps.cpp	multi-statement	if(args) *args++ = '\0'; else args = step + n;
+1	gta-coop-core/shared/cooptest_steps.cpp	multi-statement	if(args) *args++ = '\0'; else args = verb + strlen(verb);
+1	gta-coop-core/shared/cooptest_steps.cpp	multi-statement	if(fl) memcpy(CTheScripts::GetPointerToScriptVariable(gn*4), &gf, 4); else *CTheScripts::GetPointerToScriptVariable(gn*4) = gv;
+1	gta-coop-core/shared/cooptest_steps.cpp	multi-statement	static int f(volatile int n) { volatile char pad[4096]; pad[0] = (char)n; return f(n + 1) + pad[0]; }
+1	gta-coop-core/shared/cooptest_steps.cpp	unbounded-text	strcpy(CStats::LastMissionPassedName, "LM1");
 1	gta-coop-core/shared/coopupnp.cpp	function-static	static bool hooked;
 1	gta-coop-core/shared/coopupnp.cpp	function-static	static char copy[200];
 1	gta-coop-core/shared/coopupnp.cpp	log-prefix	for(size_t g = 0; g < gws.size(); g++) printf(" %s", gws[g].c_str());
@@ -393,8 +390,6 @@
 1	gta-coop-core/src/patch.h	long-line	#include "../shared/coop_types.h"	// TestEnv: nil in a release build (asi-build.sh release: no COOP_TESTHOOKS); a path, as the self-test builds patch.cpp alone
 1	gta3-coop-asi/iii/coopframe.cpp	function-static	static bool done;
 1	gta3-coop-asi/iii/coopframe.cpp	multi-statement	counter = (c + 3) % 4; close = e ? e + 1 : 0; orig(); counter = c; close = e; CCoop::PassEnd(); } }) \
-1	gta3-coop-asi/iii/coopframe.cpp	multi-statement	if(CCoop::IsLinked()){ dn = d * CCoop::PedDensity(); mx = (int32)(m * CCoop::PedDensity()); } \
-1	gta3-coop-asi/iii/coopframe.cpp	multi-statement	orig(); if(CCoop::PassBegin()){ orig(); CCoop::PassEnd(); } dn = d; mx = m; } else ManageObjects();) \
 1	gta3-coop-asi/iii/engine/base.h	multi-statement	T *GetAt(int handle) { int i = handle >> 8; return i >= 0 && i < m_size && m_flags[i] == (handle & 0xFF) ? (T *)&m_entries[i] : nil; }
 1	gta3-coop-asi/iii/engine/base.h	multi-statement	U *m_entries; uint8 *m_flags; int32 m_size; int32 m_allocPtr;
 1	gta3-coop-asi/iii/engine/base.h	multi-statement	int GetIndex(T *e) { int i = GetJustIndex_NoFreeAssert(e); return i << 8 | m_flags[i]; }
@@ -406,19 +401,9 @@
 1	gta3-coop-asi/iii/game.cpp	function-static	static bool late;
 1	gta3-coop-asi/iii/game.cpp	multi-statement	struct VideoMode { int w, h, depth, flags; };
 1	gta3-coop-asi/iii/hooks.cpp	function-static	static CPad keep;
-1	gta3-coop-asi/iii/hooks.cpp	function-static	static CPed *spared[COOP_SPARED_MAX];
 1	gta3-coop-asi/iii/hooks.cpp	function-static	static bool silent = TestEnv("COOP_NOSOUND") != nil;
-1	gta3-coop-asi/iii/hooks.cpp	function-static	static bool wasProof[COOP_SPARED_MAX];
 1	gta3-coop-asi/iii/hooks.cpp	function-static	static int n;
 1	gta3-coop-asi/iii/hooks.cpp	function-static	static std::unordered_map<const void *, uint8> owner;
-1	gta3-coop-asi/iii/hooks.cpp	multi-statement	struct GlassWas { bool on, broken, cracked; };
-1	gta3-coop-asi/iii/hooks.cpp	multi-statement	{ GlassWas w = GlassBefore(e); glassBlast(e, x, y, z); GlassAfter(e, w, CVector(x, y, z)); }
-1	gta3-coop-asi/iii/hooks.cpp	multi-statement	{ GlassWas w = GlassBefore(e); glassBullet(e, x, y, z); GlassAfter(e, w, CVector(x, y, z)); }
-1	gta3-coop-asi/iii/hooks.cpp	multi-statement	{ GlassWas w = GlassBefore(e); glassColl(e, amount, sx, sy, sz, px, py, pz, expl); GlassAfter(e, w, CVector(px, py, pz)); }
-1	gta3-coop-asi/iii/hooks.cpp	multi-statement	{ GlassWas w = GlassBefore(e); glassSoft(e, amount); GlassAfter(e, w, e->GetPosition()); }
-1	gta3-coop-asi/iii/parity.cpp	multi-statement	&& c[i]->m_nPedType != 0){ p[i] = c[i]; type[i] = c[i]->m_nPedType; c[i]->m_nPedType = 0; }
-1	gta3-coop-asi/iii/parity.cpp	multi-statement	CPed *p[2]; uint32 type[2];
-1	gta3-coop-asi/iii/parity.cpp	multi-statement	CPlayerPed *si = CCoop::GuestStandIn(); CPed *av = si ? CCoop::AttackTarget(si) : nil;
 1	gta3-coop-asi/iii/script.cpp	function-static	static uint16 at[0x500];
 1	gta3-coop-asi/iii/script.cpp	function-static	static uint8 scr[0x200];	// a CRunningScript (0x88 in the exe), never in the exe's lists
 1	gta3-coop-asi/iii/script.cpp	log-prefix	if(!m) printf("Cutscene anim %s has no model here\n", name);
@@ -427,6 +412,16 @@
 1	gta3-coop-asi/iii/script.cpp	multi-statement	struct Cmd { uint16 op; uint8 n, key; };	// n arguments; key: an 8-byte name stands 1 = before them, 2 = after them
 1	gta3-coop-asi/iii/script.cpp	multi-statement	struct ScmArg { bool f; int32 i; float v; };
 1	gta3-coop-asi/iii/script.cpp	multi-statement	struct Swap { CBuilding *b; int32 nw, old; } *a = (Swap *)0x880E30, *e = nil;	// CTheScripts::BuildingSwapArray
+1	gta3-coop-asi/iii/sync.cpp	function-static	static CPed *spared[COOP_SPARED_MAX];
+1	gta3-coop-asi/iii/sync.cpp	function-static	static bool wasProof[COOP_SPARED_MAX];
+1	gta3-coop-asi/iii/sync.cpp	multi-statement	&& c[i]->m_nPedType != 0){ p[i] = c[i]; type[i] = c[i]->m_nPedType; c[i]->m_nPedType = 0; }
+1	gta3-coop-asi/iii/sync.cpp	multi-statement	CPed *p[2]; uint32 type[2];
+1	gta3-coop-asi/iii/sync.cpp	multi-statement	CPlayerPed *si = CCoop::GuestStandIn(); CPed *av = si ? CCoop::AttackTarget(si) : nil;
+1	gta3-coop-asi/iii/sync.cpp	multi-statement	struct GlassWas { bool on, broken, cracked; };
+1	gta3-coop-asi/iii/sync.cpp	multi-statement	{ GlassWas w = GlassBefore(e); glassBlast(e, x, y, z); GlassAfter(e, w, CVector(x, y, z)); }
+1	gta3-coop-asi/iii/sync.cpp	multi-statement	{ GlassWas w = GlassBefore(e); glassBullet(e, x, y, z); GlassAfter(e, w, CVector(x, y, z)); }
+1	gta3-coop-asi/iii/sync.cpp	multi-statement	{ GlassWas w = GlassBefore(e); glassColl(e, amount, sx, sy, sz, px, py, pz, expl); GlassAfter(e, w, CVector(px, py, pz)); }
+1	gta3-coop-asi/iii/sync.cpp	multi-statement	{ GlassWas w = GlassBefore(e); glassSoft(e, amount); GlassAfter(e, w, e->GetPosition()); }
 1	gta3-coop-asi/iii/ui.cpp	function-static	static bool tried;
 1	gta3-coop-asi/iii/ui.cpp	function-static	static int offCount[10];
 1	gta3-coop-asi/iii/ui.cpp	function-static	static uint32 lastOk;
@@ -492,17 +487,17 @@
 1	gtavc-coop-asi/shared/vc/coop_game.h	multi-statement	int8 floorArea; uint32 floorAt;	// GuestAreaFrame: the area of the last floor I stood on (an interior's own), and when it was probed
 1	gtavc-coop-asi/shared/vc/coop_game.h	multi-statement	struct { int32 obj, veh; uint32 until; } cutAttach[4];
 1	gtavc-coop-asi/shared/vc/coop_game.h	multi-statement	uint8 doorGates; bool doorArmed, doorNear;
-1	gtavc-coop-asi/shared/vc/coop_mirror_game.inc	multi-statement	static const struct { int16 ped, flag; uint8 x, z; bool wake; } w[16] = {
-1	gtavc-coop-asi/shared/vc/coop_script_game.inc	multi-statement	&& !warped) area = guest.link.game.floorArea; else if(area != AREA_MAIN_MAP && warped && hostNear) area = remote.area;
-1	gtavc-coop-asi/shared/vc/coop_script_game.inc	multi-statement	if(e.a == 0) CSpecialFX::bVideoCam = e.id != 0; else CSpecialFX::bLiftCam = e.id != 0;
-1	gtavc-coop-asi/shared/vc/coop_script_game.inc	multi-statement	if(e.a) me->SetAnswerMobile(); else me->ClearAnswerMobile();
-1	gtavc-coop-asi/shared/vc/coop_script_game.inc	multi-statement	static const struct { const char *name; int16 flag; float x, y; const char *where; } oneOffs[] = {
-1	gtavc-coop-asi/shared/vc/coop_script_game.inc	multi-statement	static const struct { int16 n, vx, vy, vz; float x, y, z; } missionContacts[] = {
-1	gtavc-coop-asi/shared/vc/coop_sidejob_game.inc	function-static	static int32 mallWas = -1;
-1	gtavc-coop-asi/shared/vc/coop_sidejob_game.inc	multi-statement	int32 start; int16 startVar;	// the start's stopped-in-marker check and its point (0: none, the RC races)
-1	gtavc-coop-asi/shared/vc/coop_sidejob_game.inc	multi-statement	static struct { bool have; int32 v[SHOP_VAR_LAST - SHOP_VAR_FIRST + 1]; } shopVars[ARRAY_SIZE(shopNames)];
-1	gtavc-coop-asi/shared/vc/cooptest_game.inc	multi-statement	static struct { int32 id; CVector at; } was[COOP_MIRROR_PEDS];
-1	gtavc-coop-asi/shared/vc/cooptest_game.inc	unbounded-text	sprintf(who[k], "state %d anim %d at %.2f", p->m_nPedState, a ? a->animId : -1, a ? a->currentTime : 0.0f);
+1	gtavc-coop-asi/shared/vc/coop_mirror_game.cpp	multi-statement	static const struct { int16 ped, flag; uint8 x, z; bool wake; } w[16] = {
+1	gtavc-coop-asi/shared/vc/coop_script_game.cpp	multi-statement	&& !warped) area = guest.link.game.floorArea; else if(area != AREA_MAIN_MAP && warped && hostNear) area = remote.area;
+1	gtavc-coop-asi/shared/vc/coop_script_game.cpp	multi-statement	if(e.a == 0) CSpecialFX::bVideoCam = e.id != 0; else CSpecialFX::bLiftCam = e.id != 0;
+1	gtavc-coop-asi/shared/vc/coop_script_game.cpp	multi-statement	if(e.a) me->SetAnswerMobile(); else me->ClearAnswerMobile();
+1	gtavc-coop-asi/shared/vc/coop_script_game.cpp	multi-statement	static const struct { const char *name; int16 flag; float x, y; const char *where; } oneOffs[] = {
+1	gtavc-coop-asi/shared/vc/coop_script_game.cpp	multi-statement	static const struct { int16 n, vx, vy, vz; float x, y, z; } missionContacts[] = {
+1	gtavc-coop-asi/shared/vc/coop_sidejob_game.cpp	function-static	static int32 mallWas = -1;
+1	gtavc-coop-asi/shared/vc/coop_sidejob_game.cpp	multi-statement	int32 start; int16 startVar;	// the start's stopped-in-marker check and its point (0: none, the RC races)
+1	gtavc-coop-asi/shared/vc/coop_sidejob_game.cpp	multi-statement	static struct { bool have; int32 v[SHOP_VAR_LAST - SHOP_VAR_FIRST + 1]; } shopVars[ARRAY_SIZE(shopNames)];
+1	gtavc-coop-asi/shared/vc/cooptest_game.cpp	multi-statement	static struct { int32 id; CVector at; } was[COOP_MIRROR_PEDS];
+1	gtavc-coop-asi/shared/vc/cooptest_game.cpp	unbounded-text	sprintf(who[k], "state %d anim %d at %.2f", p->m_nPedState, a ? a->animId : -1, a ? a->currentTime : 0.0f);
 1	gtavc-coop-asi/vc/coopframe.cpp	function-static	static bool popLog = TestEnv("COOP_POPLOG") != nil;
 1	gtavc-coop-asi/vc/coopframe.cpp	function-static	static float was;
 1	gtavc-coop-asi/vc/coopframe.cpp	multi-statement	counter = (c + 3) % 4; close = e ? e + 1 : 0; orig(); counter = c; close = e; CCoop::PassEnd(); } }) \

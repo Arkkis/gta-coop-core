@@ -16,14 +16,6 @@ static const bool dumpAnims = TestEnv("COOP_DUMPANIMS") != nil;	// the player's 
 static const bool pedAnimLog = LogEnv("COOP_PEDANIMLOG") != nil;	// mirror peds' anims changed or missing
 static const bool truthLog = LogEnv("COOP_TRUTHLOG") != nil;	// mirror peds' anims missing here
 
-// the anim group a weapon's own anims (past ANIM_STD_NUM) are in, -1 if it has none (VC: a hammer's swing; III's are standard anims)
-static int GameWeaponAnimGroup(int weapon);
-static int GameAssocGroup(CAnimBlendAssociation *a);	// the group an association was made from
-// the non-weapon group of its own an anim id past the standard ones belongs to (VC: a dancer's, a sunbather's), -1 none
-static int GameSceneAnimGroup(int id);
-// that group is loaded and holds the id
-static bool GameGroupHasAnim(int group, int id);
-
 // host: the animations a ped plays that the guest could not guess from its speed (hit reactions, falls, death, fights...)
 void
 ReadPedAnims(CPed *p, NpcPed &e)
@@ -466,5 +458,3 @@ KeepGait(CPed *ped, int ms, int16 animA, int16 animB, bool changed, int id)
 		if(CAnimBlendAssociation *a = RpAnimBlendClumpGetAssociation(ped->GetClump(), gaitAnims[g]))
 			if(a->blendDelta > 0.0f && a->blendDelta < 8.0f) a->blendDelta = 8.0f;
 }
-
-#include "coop_anim_game.inc"

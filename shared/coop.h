@@ -58,12 +58,6 @@ public:
 	static int frameCap;	// the framerate co-op holds this game at (the host's setting while linked), 0 = this game's own limiter and cap
 	static int FrameCap(void) { return frameCap; }
 	static void ApplyFrameCap(int8 &limiter);	// each frame, the plugin: FrameCap() into the exe's limiter flag and cap
-	// ped density while linked (cars follow the slider) (the menu sliders' 0.2-3.4 scale): 1.7, measured (pop_* scenarios); COOP_DENSITY
-	// sets it in tests
-	static float coopDensity;
-	// the ped density slider, or coopDensity while linked: read where the engine reads the slider (the slider itself is saved to the
-	// settings file)
-	static float PedDensity(void);
 	static const char *StatusText(void);	// pause menu status line
 	static bool HoldMode(void);	// a co-op new game is waiting for the other player (story script paused after the player exists)
 	static bool HoldScript(void *script);
@@ -245,18 +239,6 @@ public:
 	// ---- coop_mirror.cpp: the host's peds and vehicles mirrored on the guest, ownership
 	// guest: a copy of a host ped waits for (or wears) this ped model: the streaming of the law's models keeps it
 	static bool MirrorWantsModel(int model);
-	// host: the script gave the host an RC car: the guest gets one of its own (coop_mirror.cpp)
-	static void RcGive(class CAutomobile *hostRc);
-	static void RcTake(bool blowUp);	// host: the script took the RC car from the host: the guest's goes too
-	// guest: the host's script put its camera on the host's RC car: the camera goes to the guest's own RC instead (true: handled)
-	static bool GuestRcCamera(class CVehicle *target, int16 mode, int16 sw);
-	// host: the RC car made for the guest (it is granted to it whatever the rules say)
-	static bool IsGuestRc(class CVehicle *v);
-	// host: a hit on its copy of the guest's RC car goes to the guest, which owns its health (VC)
-	static void GuestRcHit(class CVehicle *v, class CEntity *by, float damage);
-	// v is the host player's RC car and the guest's is wrecked (IS_CAR_DEAD: a mission fails on either)
-	static bool GuestRcDead(class CVehicle *v);
-	static void RcFrame(void);	// both sides, each frame
 	// guest: an owned ped steps or dives away (logged with the distance to my car: the reaction happens on my engine)
 	static void OwnedPedEvades(class CPed *p, class CPhysical *from, const char *how);
 	// guest: my car ran over a ped I own (the engine's own KillPedWithCar here)
@@ -506,22 +488,14 @@ public:
 	static bool GuestSideHold(void);
 	static void SideBegin(bool asPartner);	// host: around each command of the side mission, as its owner (or the other player)
 	static void SideEnd(void);
-	static bool SideTryPartner(int cmd);	// host: the owner failed this fare/patient locate of a shared job, the partner may try it
-	static void SideSwitchOwner(void);	// host: the partner passed it: the job and the script's stored car are the partner's now
 	static bool TaxiDestination(void *script, int lo, int hi, int *out);
 	// the TAXI script's destination draw: the vanilla ones and COOP_TAXI_EXTRAS more a region (an extra one sets the drop-off area itself)
 	static bool TaxiDestGet(int i, float *box, const char **name, const char **where);
-	static void TaxiDropArea(float *box);	// the taxi job's current drop-off area: x1 y1 z1 x2 y2 z2 (coop_sidejob_game.inc)
 	static void SideFarePicked(class CPed *ped);	// host: the taxi's fare search took this ped
 	// host: the taxi took this ped as a fare in the last two minutes (dropped off, it stood beside the taxi and was nearly always the next
 	// fare)
 	static bool SideFareRecent(class CPed *ped);
-	// host: the taxi's fare search: around whom (owner, or every other time the partner); true: only within 90 m
-	static bool SideFareCentre(class CVector *pos);
 	static void SideStoredCar(int *var);	// host: the side mission's STORE_CAR_PLAYER_IS_IN wrote this variable
-	// host: the running script is the interior doors' (SHIT): the guest walks through doors on its own game, never through the host's
-	// script
-	static bool DoorScript(void);
 	static bool SideOwned(void);	// host: a side-mission command runs: only its owner counts for locates
 	static int8 RunScriptCommand(class CRunningScript *s);	// one script command linked or held: whose it is, and who it runs as
 	// CollectParameters met an argument type it does not know: one line naming the script, ip, opcode, side and swap before its assert
@@ -551,7 +525,29 @@ public:
 	static bool GuestFlame(class CPed *ped, class CEntity *shooter, bool inReach);
 	static bool PointOnGuestScreen(const class CVector &pos, float radius);	// host: inside the guest's camera view
 	static void TextToGuest(const char *key, uint16 time);	// host: a garage-style text line shown on the guest only (TextEntry kind 3)
-	// ---- defined by each game's own code (shared/<game>/coop_game.cpp)
+	// ---- the game contract's CCoop members (coop_contract.h): defined by each game's own code
+	// the RC car (coop_mirror_game.cpp). host: the script gave the host an RC car: the guest gets one of its own
+	static void RcGive(class CAutomobile *hostRc);
+	static void RcTake(bool blowUp);	// host: the script took the RC car from the host: the guest's goes too
+	// guest: the host's script put its camera on the host's RC car: the camera goes to the guest's own RC instead (true: handled)
+	static bool GuestRcCamera(class CVehicle *target, int16 mode, int16 sw);
+	// host: the RC car made for the guest (it is granted to it whatever the rules say)
+	static bool IsGuestRc(class CVehicle *v);
+	// host: a hit on its copy of the guest's RC car goes to the guest, which owns its health (VC)
+	static void GuestRcHit(class CVehicle *v, class CEntity *by, float damage);
+	// v is the host player's RC car and the guest's is wrecked (IS_CAR_DEAD: a mission fails on either)
+	static bool GuestRcDead(class CVehicle *v);
+	static void RcFrame(void);	// both sides, each frame
+	// the side jobs (coop_sidejob_game.cpp)
+	static bool SideTryPartner(int cmd);	// host: the owner failed this fare/patient locate of a shared job, the partner may try it
+	static void SideSwitchOwner(void);	// host: the partner passed it: the job and the script's stored car are the partner's now
+	static void TaxiDropArea(float *box);	// the taxi job's current drop-off area: x1 y1 z1 x2 y2 z2
+	// host: the taxi's fare search: around whom (owner, or every other time the partner); true: only within 90 m
+	static bool SideFareCentre(class CVector *pos);
+	// host: the running script is the interior doors' (SHIT): the guest walks through doors on its own game, never through the host's
+	// script
+	static bool DoorScript(void);
+	// coop_game.cpp
 	// host: UPDATE_BOAT_FOAM_ANIMATION on o: the guest draws the foam round its copy too (event 162; III)
 	static void BoatFoam(class CObject *o);
 	// VC, host: a vehicle nobody plays fired its gun (0 a script's Hunter gun, 1 an AI boat's pair, 2 a police heli's round at `to`):
@@ -559,12 +555,6 @@ public:
 	static void VehGunFired(class CVehicle *v, int kind, const class CVector *to);
 	static const char *missionKeys[];	// their GXT names (REGISTER_MISSION_PASSED keys: LM1 = Luigi's Girls ...)
 	static int numMissionKeys;
-	// the call's checks on the player (0 on foot, 1 drowning, 2 playing, 3 can start a mission) for whoever has it
-	static bool CellCheck(void *script, int what, class CPed *ped, bool def);
-	// SET_CHAR_ANSWERING_MOBILE: true when the guest's own player does it (not the host's ped)
-	static bool CellAnswering(void *script, class CPed *ped, bool on);
-	static void CellAudio(void *script, int slot);	// LOAD_MISSION_AUDIO in the call
-	static void CellTextFor(void *script);	// host: before each command
 };
 // CRunningScript::DoDeatharrestCheck (the plugin's stub at the exe's first IsRestartingAfterDeath call, the script in ebx): the guest
 // wasted or busted fails the mission too (coop_script_car.cpp)

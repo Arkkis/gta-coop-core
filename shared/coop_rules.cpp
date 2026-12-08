@@ -74,12 +74,11 @@ CoopEventPastLife(uint8 life, uint8 cur, uint8 lifeMin, uint32 minAt, bool alive
 
 // ---------------------------------------------------------------- 5
 uint32
-CoopVersionBase(uint32 protocol, const long *fileSizes, int nFiles, uint32 wireHash, const uint32 *layout, int nLayout)
+CoopVersionBase(const char *game, const long *fileSizes, int nFiles)
 {
-	uint32 h = 2166136261u ^ protocol;
+	uint32 h = 2166136261u;
+	for(const char *g = game; *g; g++) h = CoopFnv(h, (uint8)*g);
 	for(int i = 0; i < nFiles; i++) h = CoopFnv(h, (uint32)fileSizes[i]);
-	h = CoopFnv(h, wireHash);
-	for(int i = 0; i < nLayout; i++) h = CoopFnv(h, layout[i]);
 	return h ? h : 1;
 }
 

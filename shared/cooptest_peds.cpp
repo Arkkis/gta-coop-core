@@ -1,7 +1,12 @@
 // Test hooks about peds and the avatar: spawning, animations, entering and leaving cars, aiming and shots.
-// Included textually by cooptest.inc, inside namespace CoopTest.
+// A test build only (coop_test.h).
+#include "coop_internal.h"
+#include "coop_test_access.h"
+#include "cooptest_internal.h"
 
-static bool
+namespace CoopTest {
+
+bool
 Hook_COOP_PICKLISTSTOP(void)
 {
 	// test only (guest)
@@ -13,7 +18,7 @@ Hook_COOP_PICKLISTSTOP(void)
 	return false;
 }
 
-static bool
+bool
 Hook_OwnWorldSettled(void)
 {
 	if(!guest.guestActive && !localSettled && FindPlayerPed() && !CCutsceneMgr::IsRunning() && TheCamera.GetScreenFadeStatus() == FADE_0
@@ -35,7 +40,7 @@ Hook_OwnWorldSettled(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_DIEBEFOREENTER(void)
 {
 	// test only: the guest is shot dead in its own world just before it joins
@@ -55,7 +60,7 @@ Hook_COOP_DIEBEFOREENTER(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_KNOCKAVATAR(void)
 {
 	// test only: the engine knocks the avatar down here; 3 s on, is it still lying?
@@ -73,7 +78,7 @@ Hook_COOP_KNOCKAVATAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_AVATARLEANLOG(void)
 {
 	// test only: the avatar at the wheel leans into turns / looks back reversing
@@ -91,7 +96,7 @@ Hook_COOP_AVATARLEANLOG(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_VITALS(void)
 {
 	if(getenv("COOP_VITALS") && FindPlayerPed()){	// test only: the local player's health and death/arrest state
@@ -123,18 +128,21 @@ Hook_COOP_VITALS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SAYLINE(void)
 {
 	// test only
 	if(getenv("COOP_SAYLINE") && frames == EnvFrame("COOP_SAYLINE") && FindPlayerPed()){
 		FindPlayerPed()->Say(SOUND_PED_DAMAGE);
 		printf("[COOP] test: my player says a pain line\n");
+		// COOP_SAYLINE_SAMPLE=<n>: the line as the audio reports it (CCoop::PlayerSaid): a silent test game's audio reports none, so
+		// only this puts a line on the wire (the wire_* scenarios)
+		if(getenv("COOP_SAYLINE_SAMPLE")) CCoop::PlayerSaid(FindPlayerPed(), atoi(getenv("COOP_SAYLINE_SAMPLE")));
 	}
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_WALK(void)
 {
 	// COOP_WALK2: a second run (after a COOP_TELEPORT2)
@@ -151,7 +159,7 @@ Hook_COOP_WALK(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_RUNABOUT(void)
 {
 	// test only (benchmarks): run in a slow circle the whole time, so the other side's avatar of this player has curved motion to follow
@@ -165,7 +173,7 @@ Hook_COOP_RUNABOUT(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_OUTFIT(void)
 {
 	// test only: the outfit the script last dressed the player in is "playerp" (the main script's load/new-game flow) while a mission's
@@ -177,7 +185,7 @@ Hook_COOP_OUTFIT(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_REARM(void)
 {
 	// test only: the one-shot hooks (host walk, host enter, guest real enter/exit, warp-in) fire again from here (a second entry in one
@@ -190,7 +198,7 @@ Hook_COOP_REARM(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_PRESS(void)
 {
 	if(const char *pk = getenv("COOP_PRESS")){	// test only: "index@frame" presses that function key (index 0 = F1) for one frame
@@ -203,7 +211,7 @@ Hook_COOP_PRESS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_GIVEWEAPON(void)
 {
 	// test only: an uzi with 300 rounds and some armour
@@ -225,18 +233,18 @@ Hook_COOP_GIVEWEAPON(void)
 	return false;
 }
 
-static bool
+bool
 Hook_Steps(void)
 {
-	// test only: COOP_STEPS, before this frame's packet goes out
-	if(isHost ? coopState == COOP_LINKED : guest.guestActive){
+	// test only: COOP_STEPS, before this frame's packet goes out (COOP_SOLO: a game nobody joins, once it is placed)
+	if(getenv("COOP_SOLO") ? readyMs != 0 : isHost ? coopState == COOP_LINKED : guest.guestActive){
 		SettleTp(false);
 		Steps();
 	}
 	return false;
 }
 
-static bool
+bool
 Hook_HoldCrossHeliBullets(void)
 {
 	if(crossUntil && (int32)(NowMs() - crossUntil) < 0) CPad::GetPad(0)->NewState.Cross = 255;
@@ -269,7 +277,7 @@ Hook_HoldCrossHeliBullets(void)
 	return false;
 }
 
-static bool
+bool
 Hook_PressFire(void)
 {
 	if(fireFrames > 0){
@@ -297,7 +305,7 @@ Hook_PressFire(void)
 	return false;
 }
 
-static bool
+bool
 Hook_PressDetonate(void)
 {
 	if(detonateFrames > 0){
@@ -377,7 +385,7 @@ AimSpot(CEntity *e)	// where a shot at it goes: a ped's chest, the middle of a c
 	return c;
 }
 
-static bool
+bool
 Hook_AimLock(void)
 {
 	aimNow = nil;
@@ -421,7 +429,7 @@ Hook_AimLock(void)
 }
 
 // the frame's end, as COOP_AIM: buttons set earlier in the frame never reached the player (VC: its pads are read after)
-static bool
+bool
 Hook_AimLockKeys(void)
 {
 	CPed *me = FindPlayerPed();
@@ -451,7 +459,7 @@ AimPoint(CEntity *shooter, CVector &from, CVector &target)
 	return true;
 }
 
-static bool
+bool
 Hook_PressEnterKey(void)
 {
 	if(keyPressFrames > 0){	// test only: hold the enter-vehicle key down for a few frames
@@ -462,7 +470,7 @@ Hook_PressEnterKey(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SHOT(void)
 {
 	// test only: a frame dump of this name at frame COOP_SHOTFRAME (200)
@@ -470,7 +478,7 @@ Hook_COOP_SHOT(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TELEPORT(void)
 {
 	// test only: COOP_TELEPORT=x,y,z[,heading] at COOP_TELEPORT_AT (default 450), and a second move COOP_TELEPORT2 at COOP_TELEPORT2_AT
@@ -500,7 +508,7 @@ Hook_COOP_TELEPORT(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_GOTO(void)
 {
 	// test only: COOP_GOTO=<spot>[,dx,dy] puts the player on a named test spot, on the ground, at COOP_GOTO_AT (default "entered":
@@ -539,7 +547,7 @@ Hook_COOP_GOTO(void)
 	return false;
 }
 
-static bool
+bool
 Hook_GotoGround(void)
 {
 	// held on the spot until there is ground under it: another island's collision loads only once the player is there
@@ -572,7 +580,7 @@ Hook_GotoGround(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_FLATPROBE(void)
 {
 	// test only: ground heights on a 5 m grid around the player, to check a test spot is flat
@@ -606,7 +614,7 @@ Hook_COOP_FLATPROBE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_NPCJACK(void)
 {
 	// test only: a civilian at the guest's door jacks it (passenger or driver)
@@ -631,7 +639,7 @@ Hook_COOP_NPCJACK(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_MISSIONPEDS(void)
 {
 	// test only: the mission's peds once a second (state, objective, the car they head for and its door flags)
@@ -660,7 +668,7 @@ Hook_COOP_MISSIONPEDS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTSWING(void)
 {
 	// test only (host): COOP_TESTSWING=+ms makes COOP_SWINGOBJS (1) script objects near the host, then (4 s on: the guest has loaded its
@@ -725,7 +733,7 @@ Hook_COOP_TESTSWING(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_NODRAG(void)
 {
 	if(getenv("COOP_NODRAG") && frames == EnvFrame("COOP_NODRAG") && TestPed()){
@@ -735,7 +743,7 @@ Hook_COOP_NODRAG(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_CREATEPASS(void)
 {
 	// test only: as CREATE_CHAR_AS_PASSENGER into seat COOP_CREATEPASSSEAT (default 0, the front passenger) of the test car
@@ -764,7 +772,7 @@ Hook_COOP_CREATEPASS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_PEDGUN(void)
 {
 	// test only: the civilian pulls a gun and shoots every few frames
@@ -780,7 +788,7 @@ Hook_COOP_PEDGUN(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_PICKSPAWN(void)
 {
 	// test only: an uzi lying 6 m from the host
@@ -814,7 +822,7 @@ Hook_COOP_PICKSPAWN(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_PICKREMOVE(void)
 {
 	if(getenv("COOP_PICKREMOVE") && frames >= EnvFrame("COOP_PICKREMOVE") && !firedPickRemove && testPickup >= 0){
@@ -825,7 +833,7 @@ Hook_COOP_PICKREMOVE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_PEDLEAVE(void)
 {
 	if(getenv("COOP_PEDLEAVE") && frames >= EnvFrame("COOP_PEDLEAVE") && !firedPedLeave && TestPed() && TestCar()
@@ -837,7 +845,7 @@ Hook_COOP_PEDLEAVE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HITPED(void)
 {
 	if(getenv("COOP_HITPED") && firedHitPed && TestPed() && frames == EnvFrame("COOP_HITPED") + 40 && CPools::GetPedRef(TestPed()) >= 0){
@@ -847,7 +855,7 @@ Hook_COOP_HITPED(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_PEDTIRED(void)
 {
 	// test only: the spawned civilian pants (the full-body idle after a run), as it dies later
@@ -858,7 +866,7 @@ Hook_COOP_PEDTIRED(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HITPED_SHOOT(void)
 {
 	// test only: shoot the spawned civilian dead
@@ -882,7 +890,7 @@ Hook_COOP_HITPED_SHOOT(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SPAWNPEDS(void)
 {
 	if(getenv("COOP_SPAWNPEDS") && frames % 60 == 0 && crowdRefs[0]){	// test only: how the crowd fares (a blast's victims)
@@ -903,7 +911,7 @@ Hook_COOP_SPAWNPEDS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HURTAVATAR(void)
 {
 	if(getenv("COOP_HURTAVATAR") && frames >= EnvFrame("COOP_HURTAVATAR") && !firedHurt && proxy){	// test only: shoot the guest's avatar
@@ -914,7 +922,7 @@ Hook_COOP_HURTAVATAR(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SPAWNPED(void)
 {
 	// test only: one civilian near the host
@@ -951,7 +959,7 @@ Hook_COOP_SPAWNPED(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_NANPED(void)
 {
 	static bool nanDone;
@@ -986,7 +994,7 @@ Hook_COOP_NANPED(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HOSTEXIT(void)
 {
 	if(getenv("COOP_HOSTEXIT") && frames == EnvFrame("COOP_HOSTEXIT") && FindPlayerVehicle())	// test only: the host gets out
@@ -994,7 +1002,7 @@ Hook_COOP_HOSTEXIT(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HOSTWALK(void)
 {
 	// test only: the host walks to the nearest car like a player would; COOP_HOSTWALKSIDE=left|right: starts 2.2 m beside that door
@@ -1027,7 +1035,7 @@ Hook_COOP_HOSTWALK(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HOSTWALK_LOG(void)
 {
 	if(getenv("COOP_HOSTWALK")){
@@ -1045,7 +1053,7 @@ Hook_COOP_HOSTWALK_LOG(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HOSTENTER(void)
 {
 	if(getenv("COOP_HOSTENTER") && frames >= EnvFrame("COOP_HOSTENTER") && !firedHostEnter && host.guestCurVeh >= 0){	// test only
@@ -1063,7 +1071,7 @@ Hook_COOP_HOSTENTER(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HOSTENTER_LOG(void)
 {
 	{
@@ -1079,7 +1087,7 @@ Hook_COOP_HOSTENTER_LOG(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_HITNPC(void)
 {
 	// test only: shoot the nearest mirrored pedestrian
@@ -1105,7 +1113,7 @@ Hook_COOP_HITNPC(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_REALENTER(void)
 {
 	// test only: the engine's own walk-to-door entry
@@ -1155,7 +1163,7 @@ Hook_COOP_REALENTER(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_KEY(void)
 {
 	// test only: a press the game did not take (busy frame, landing) is pressed again, up to 5 times a second apart
@@ -1177,7 +1185,7 @@ Hook_COOP_KEY(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_REALEXIT(void)
 {
 	// test only
@@ -1376,21 +1384,21 @@ BehaveSweep(void)
 	if(!steps[step]) printf("[COOP] test: behaviour sweep done\n");
 }
 
-static bool
+bool
 Hook_AnimSweep(void)
 {
 	AnimSweep();
 	return false;
 }
 
-static bool
+bool
 Hook_BehaveSweep(void)
 {
 	BehaveSweep();
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_ANIMWATCH(void)
 {
 	if(getenv("COOP_ANIMWATCH")){
@@ -1411,7 +1419,7 @@ Hook_COOP_ANIMWATCH(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_PLAYERANIMLOG(void)
 {
 	// test only: the local player's and the avatar's anims (blend > 0.2) whenever the set changes, with seat and state
@@ -1435,7 +1443,7 @@ Hook_COOP_PLAYERANIMLOG(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_SPOOKOWNED(void)
 {
 	// test only: the driver of each car the guest owns panics as a ram makes it (CVehicle::InflictDamage: avoid-cars style, top cruise
@@ -1463,7 +1471,7 @@ TestTaskOf(CPed *p) {
 			"waiting %d", (int)p->m_nWaitState), w) : "nothing";
 }
 
-static bool
+bool
 Hook_COOP_PEDFLEE(void)
 {
 	// test only: the civilian from COOP_SPAWNPED is given a task (COOP_PEDTASK=kill: attacks the host's player, goto: walks 40 m east, else
@@ -1528,7 +1536,7 @@ Hook_COOP_PEDFLEE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_OWNPED(void)
 {
 	// test only (ownership phase 1): take the nearest mirror ped, walk it 6 m east with the engine's own objective, give it back after 6 s
@@ -1576,7 +1584,7 @@ Hook_COOP_OWNPED(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTGRENADE(void)
 {
 	// test only: the guest's player throws a grenade
@@ -1588,7 +1596,7 @@ Hook_COOP_TESTGRENADE(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTFLAME(void)
 {
 	// test only: the guest's flamethrower fire sweeps the nearest mirrored ped
@@ -1604,7 +1612,7 @@ Hook_COOP_TESTFLAME(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTFLAME_BURNING(void)
 {
 	if(getenv("COOP_TESTFLAME") && isHost && TestPed() && TestPed()->m_pFire){
@@ -1625,7 +1633,7 @@ Hook_COOP_TESTFLAME_BURNING(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTCROSS(void)
 {
 	// test only: the guest holds the cross button for 2 s (before Send)
@@ -1635,7 +1643,7 @@ Hook_COOP_TESTCROSS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTCROSS_HELD(void)
 {
 	if(getenv("COOP_TESTCROSS") && isHost){
@@ -1648,7 +1656,7 @@ Hook_COOP_TESTCROSS_HELD(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTUNDRESS(void)
 {
 	// test only: what the script's UNDRESS_CHAR / DRESS_CHAR do to the player (the first mission changes the outfit at the hideout)
@@ -1674,7 +1682,7 @@ Hook_COOP_TESTUNDRESS(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_BURNPED(void)
 {
 	if(getenv("COOP_BURNPED") && isHost && frames == EnvFrame("COOP_BURNPED") && TestPed()){	// test only: the spawned civilian catches fire
@@ -1684,7 +1692,7 @@ Hook_COOP_BURNPED(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_BURNME(void)
 {
 	// test only: this side's player catches fire
@@ -1695,7 +1703,7 @@ Hook_COOP_BURNME(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_AIM(void)
 {
 	// test only: a pistol, the target (lock-on) button held, fire every COOP_AIMFIRE frames; COOP_AIMUNTIL=<frame>: the button let go there
@@ -1735,7 +1743,7 @@ Hook_COOP_AIM(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_MANUALAIM(void)
 {
 	// test only: real manual aim. That weapon (6 M16, 7 sniper, 8 rocket launcher), facing the other player; the aim button pressed (the
@@ -1780,7 +1788,7 @@ Hook_COOP_MANUALAIM(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_LOOK(void)
 {
 	// test only: the player turns its head, sweeping left and right
@@ -1792,7 +1800,7 @@ Hook_COOP_LOOK(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_GLASSTEST(void)
 {
 	static bool glassDone;
@@ -1813,7 +1821,7 @@ Hook_COOP_GLASSTEST(void)
 		}
 		if(!glassSince) glassSince = NowMs();
 		// (VC: the map objects round a player who has just arrived come a few seconds later)
-		if(!best && (int32)(NowMs() - glassSince) < 8000) return false;
+		if(!best && (int32)(NowMs() - glassSince) < 25000) return false;
 		glassDone = true;
 		if(!best){
 			int objs = 0, near = 0;
@@ -1844,7 +1852,7 @@ Hook_COOP_GLASSTEST(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_TESTFRENZY(void)
 {
 	// test only: a 20 s pistol rampage, 3 kills; COOP_FRENZYEND=pass passes it after 5 s, else it runs out
@@ -1867,7 +1875,7 @@ Hook_COOP_TESTFRENZY(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_FRENZYLOG(void)
 {
 	if(getenv("COOP_FRENZYLOG") && FindPlayerPed() && (isHost || guest.guestActive)){
@@ -1883,19 +1891,24 @@ Hook_COOP_FRENZYLOG(void)
 	return false;
 }
 
-static bool
+bool
 Hook_COOP_PUNCH(void)
 {
 	// test only: throw a punch every 45 frames (COOP_PUNCHHOLD: the button held 30 of them, a gun's burst; COOP_PUNCHLOG: the nearest ped, said every 45)
 	bool on = getenv("COOP_PUNCH") && FindPlayerPed() && !FindPlayerPed()->InVehicle() && frames >= EnvFrame("COOP_PUNCH")
 		&& !(getenv("COOP_PUNCHUNTIL") && frames > EnvFrame("COOP_PUNCHUNTIL")) && (isHost || guest.guestActive);
 	CPed *me = FindPlayerPed(), *near = nil;
+	// COOP_PUNCHMODEL=<ped model>: only peds of that model are faced and punched (the guest's own follower, standing nearer, took the
+	// blows meant for the ped it fights, and each such hit replaced that ped as the one its followers go for)
+	int onlyModel = -1;
+	if(getenv("COOP_PUNCHMODEL") && !CModelInfo::GetModelInfo(getenv("COOP_PUNCHMODEL"), &onlyModel)) onlyModel = -1;
 	// facing the nearest ped every frame, not only while the button is down: the original exe's fist fight turned the player back to the
 	// camera between presses
 	if(on){
 		for(int i = 0; i < CPools::GetPedPool()->GetSize(); i++){
 			CPed *q = CPools::GetPedPool()->GetSlot(i);
-			if(q && q != me && q != proxy && !q->DyingOrDead() && (q->GetPosition() - me->GetPosition()).MagnitudeSqr() < 9.0f
+			if(q && q != me && q != proxy && !q->DyingOrDead() && (onlyModel < 0 || q->GetModelIndex() == onlyModel)
+				&& (q->GetPosition() - me->GetPosition()).MagnitudeSqr() < 9.0f
 				&& (!near
 					|| (q->GetPosition() - me->GetPosition()).MagnitudeSqr() < (near->GetPosition() - me->GetPosition()).MagnitudeSqr()))
 				near = q;
@@ -1913,6 +1926,8 @@ Hook_COOP_PUNCH(void)
 				TheCamera.Cams[TheCamera.ActiveCam].Beta = COOP_MOUSECAM_BETA_BEHIND(h);
 		}
 	}
+	// with COOP_PUNCHMODEL no blow while no such ped is in reach: a swing at the air hit whoever stood in front
+	if(onlyModel >= 0 && !near) on = false;
 	if(on && frames % 45 < (getenv("COOP_PUNCHHOLD") ? 30 : 3)){
 		// the blow or shot is this weapon's (the game's own number)
 		if(getenv("COOP_PUNCHWEAPON") && FindPlayerPed()->GetWeapon()->m_eWeaponType != (eWeaponType)atoi(getenv("COOP_PUNCHWEAPON"))){
@@ -1939,3 +1954,5 @@ Hook_COOP_PUNCH(void)
 	}
 	return false;
 }
+
+}	// namespace CoopTest

@@ -1,27 +1,25 @@
-#include "Cranes.h"
-#include "Garages.h"
-#include "Bike.h"
-#include "Heli.h"
-#include "glad/glad.h"	// the screen capture's GL names (shim/glad, copied from librw; the plugins stub the capture: missing.cpp)
-#ifdef __linux__
-#include <malloc.h>	// mallinfo2 for the soak's heap figure
-#endif
+// The head of the COOP_* test hooks: the test timing, the entry points of coop_test.h, the audit and the state the hook files share.
+#include "coop_internal.h"
+#include "coop_test_access.h"
+#include "cooptest_internal.h"
+
+namespace CoopTest {
 
 // Test timing. A hook's frame is a number (that CCoop::Process call), or "+N": N ms after both players are placed -- linked,
 // the guest in the host world, both past their own COOP_TELEPORT/TELEPORT2/GOTO frames (COOP_ACT_READY tells the other side).
 // The frame it falls on is remembered, so "frames == EnvFrame(..)" fires once and "frames >= .." from then on.
-static uint32 readyMs;	// 0 = not both ready yet
-static uint32 gotoSince;	// COOP_GOTO: waiting for ground at the spot
-static CVector gotoTo;
-static float gotoHeading;
-static bool gotoFixedZ;
-static char gotoName[32];
-// test runs: this game's own new game is past the skipped intro and its fade (cooptest.inc Frame). COOP_AUTO=host|join host or join
+uint32 readyMs;	// 0 = not both ready yet
+uint32 gotoSince;	// COOP_GOTO: waiting for ground at the spot
+CVector gotoTo;
+float gotoHeading;
+bool gotoFixedZ;
+char gotoName[32];
+// test runs: this game's own new game is past the skipped intro and its fade (Hook_OwnWorldSettled). COOP_AUTO=host|join host or join
 // only then, and placements and "+N" wait for it: a guest linked during the intro would have the intro's end move the player and blank
 // the HUD after the test's own actions
 bool localSettled;
 
-static int
+int
 TestFrame(const char *name, const char *v)
 {
 	if(!v) return COOP_FRAME_NEVER;
@@ -42,7 +40,7 @@ TestFrame(const char *name, const char *v)
 	return frames;
 }
 
-static int
+int
 EnvFrame(const char *name)	// TestFrame of the variable, the getenv cached by name (hooks ask every frame; getenv scans the environment)
 {
 	static struct {
@@ -74,7 +72,7 @@ LocalPlaced(void)	// test runs: past this side's own placement frames
 	}
 	return !gotoSince;	// a COOP_GOTO still waiting for ground
 }
-static bool
+bool
 AutoReady(void)	// COOP_AUTO_AFTER=<ms>: host or join that long after this game settled (the other's world runs solo first)
 {
 	static uint32 settledAt;
@@ -83,8 +81,6 @@ AutoReady(void)	// COOP_AUTO_AFTER=<ms>: host or join that long after this game 
 	const char *d = TestEnv("COOP_AUTO_AFTER");
 	return !d || (int32)(NowMs() - settledAt) >= atoi(d);
 }
-
-namespace CoopTest {
 
 // both players linked, in the world and past their own placement frames: the start of "+N" timing
 void
@@ -95,9 +91,18 @@ BothPlaced(void)
 		printf("[COOP] test: both players placed at wall %u (frame %d), %u ms after the process started\n",
 			readyMs, frames, readyMs - processStartMs);
 	}
+	// COOP_SOLO=1: a game nobody joins (the measure of what one player alone sees): its own settled world counts as entered, and its own
+	// placement as both placed, so "entered" and "+N" timing run as in a linked test
+	if(!readyMs && getenv("COOP_SOLO") && localSettled){
+		if(enteredFrame < 0) enteredFrame = frames;
+		if(LocalPlaced()){
+			readyMs = NowMs();
+			printf("[COOP] test: solo player placed at wall %u (frame %d), %u ms after the process started\n",
+				readyMs, frames, readyMs - processStartMs);
+		}
+	}
 }
 
-}
 
 // test only: report anything seated that doesn't look seated
 static void
@@ -149,7 +154,7 @@ Audit(void)
 
 // test/demo: COOP_RECORD=file.mkv pipes this window into ffmpeg at a steady 30 fps from the moment the players link; the first
 // frame's wall time is logged ("recording started"), so two recordings can be put side by side in step
-static void
+void
 RecordFrame(void)
 {
 	static FILE *pipe;
@@ -182,7 +187,7 @@ RecordFrame(void)
 	fflush(pipe);
 }
 
-static void
+void
 DumpFrame(const char *path)	// debug: COOP_SHOT=file.ppm writes the back buffer after ~3 s of frames
 {
 	GLint vp[4];
@@ -225,15 +230,15 @@ DumpFrame(const char *path)	// debug: COOP_SHOT=file.ppm writes the back buffer 
 
 // The COOP_* test switches of CCoop::Process: scenario placement, pad presses, spawns and the periodic audit logs
 // (tools/scenarios.sh drives them; see AGENTS.md "Testing without a human"). Nothing here runs without its env var.
-// Included textually by coop.cpp right before CCoop::Process, so it shares the module's statics without exporting them.
-// Each entry point is one place in the frame; the order is part of a hook's meaning (a pad press after SendDue() reaches
-// the local game but not the other side). A hook is a `static bool Hook_COOP_X(void)` and one row of `testHooks` (below
-// FrameEnd) naming its variable and its moment; `RunHooks` runs the rows of a moment in table order. BeforeReceive,
-// PostWorld, Sending and Sensor keep their one or two blocks inline.
+// The product calls in through coop_test.h only; each entry point is one place in the frame, and the order is part of a hook's
+// meaning (a pad press after SendDue() reaches the local game but not the other side). A hook is a `bool Hook_COOP_X(void)` in the
+// file of its subject, declared in cooptest_internal.h, and one row of `testHooks` (cooptest_hooks.cpp) naming its variable and its
+// moment; `RunHooks` runs the rows of a moment in table order. BeforeReceive, PostWorld, Sending and Sensor keep their one or two
+// blocks inline (below).
 
 // A weapon a test hands out, in its slot even beside a mod that swaps what GiveWeapon gives (a weapon randomizer would give the
 // test's camera, pistol and uzi away for other weapons). Returns the slot, as GiveWeapon does.
-static int
+int
 TestGiveWeapon(CPed *p, int wi, int ammo)
 {
 	eWeaponType w = (eWeaponType)wi;
@@ -251,7 +256,7 @@ TestGiveWeapon(CPed *p, int wi, int ammo)
 }
 
 // ... and in hand: a weapon mod's own switch logic may keep another slot current
-static void
+void
 TestInHand(CPlayerPed *p, int wi)
 {
 	eWeaponType w = (eWeaponType)wi;
@@ -266,33 +271,33 @@ TestInHand(CPlayerPed *p, int wi)
 	}
 }
 
-static int keyPressFrames;
-static bool enteredOnce;	// test: the enter-key press of COOP_REALENTER was taken
-static bool firedSpawnCar, firedSpawnPed, firedHitNpc, firedHurt, firedBreak;
+int keyPressFrames;
+bool enteredOnce;	// test: the enter-key press of COOP_REALENTER was taken
+bool firedSpawnCar, firedSpawnPed, firedHitNpc, firedHurt, firedBreak;
 // the test car, the second one and the test ped: pool handles (-1 none), so a deleted one reads as nil, never as a dangling pointer
-static int32 testCarRef = -1, testCar2Ref = -1, testPedRef = -1;
-static CAutomobile *
+int32 testCarRef = -1, testCar2Ref = -1, testPedRef = -1;
+CAutomobile *
 TestCar(void)
 {
 	return (CAutomobile*)SafeVehAt(testCarRef);
 }
-static CAutomobile *
+CAutomobile *
 TestCar2(void)
 {
 	return (CAutomobile*)SafeVehAt(testCar2Ref);
 }
-static CPed *
+CPed *
 TestPed(void)
 {
 	return SafePedAt(testPedRef);
 }
-static int32 crowdRefs[16];	// COOP_SPAWNPEDS: the crowd, by pool reference (deleted ones count as dead)
-static bool firedGuestWanted;
-static bool firedHitPed, firedPedEnter, firedPedLeave, firedPedGun, firedPickSpawn, firedPickRemove;
-static int32 testPickup = -1;
-static bool firedEnter, firedExit, firedWarp, firedHostEnter, firedHostWalk;
+int32 crowdRefs[16];	// COOP_SPAWNPEDS: the crowd, by pool reference (deleted ones count as dead)
+bool firedGuestWanted;
+bool firedHitPed, firedPedEnter, firedPedLeave, firedPedGun, firedPickSpawn, firedPickRemove;
+int32 testPickup = -1;
+bool firedEnter, firedExit, firedWarp, firedHostEnter, firedHostWalk;
 
-static int TestSteerFrom(const char *e, int dflt)	// test only: n, or "sine[,amp]" for a slalom
+int TestSteerFrom(const char *e, int dflt)	// test only: n, or "sine[,amp]" for a slalom
 {
 	if(!e) return dflt;
 	int amp;
@@ -300,9 +305,9 @@ static int TestSteerFrom(const char *e, int dflt)	// test only: n, or "sine[,amp
 	if(!strcmp(e, "sine")) return (int)(80.0f*Sin(NowMs()/700.0f));
 	return atoi(e);
 }
-static int TestSteer(void) { return TestSteerFrom(getenv("COOP_DRIVESTEER"), 30); }	// COOP_DRIVESTEER
+int TestSteer(void) { return TestSteerFrom(getenv("COOP_DRIVESTEER"), 30); }	// COOP_DRIVESTEER
 // test only: throttle, or with COOP_SHUTTLE=ms forward / brake / reverse / brake in turns of ms (a benchmark stays on its runway)
-static void TestDrivePedals(CPad *pad, int gas)
+void TestDrivePedals(CPad *pad, int gas)
 {
 	int ms = getenv("COOP_SHUTTLE") ? atoi(getenv("COOP_SHUTTLE")) : 0;
 	int phase = ms > 0 ? (NowMs()/ms) % 4 : 0;
@@ -310,33 +315,16 @@ static void TestDrivePedals(CPad *pad, int gas)
 	if(phase == 0) pad->NewState.Cross = gas;
 	else pad->NewState.Square = 255;	// brake, and held still it reverses
 }
-static int TestPitch(void)	// test only: COOP_DRIVEPITCH=n (stick up/down, a Dodo's pitch) from COOP_DRIVEPITCHFROM
+int TestPitch(void)	// test only: COOP_DRIVEPITCH=n (stick up/down, a Dodo's pitch) from COOP_DRIVEPITCHFROM
 {
 	return getenv("COOP_DRIVEPITCH")
 		&& frames >= (getenv("COOP_DRIVEPITCHFROM") ? EnvFrame("COOP_DRIVEPITCHFROM") : 0) ? atoi(getenv("COOP_DRIVEPITCH"))
 		: 0;
 }
 
-namespace CoopTest {
-
-// game-only parts, cooptest_game.inc (included before the testHooks table, which takes its COOP_GAME_*_HOOKS rows)
-static void RunStep(const char *verb, char *args);
-static bool GameShootPlane(CPed *me, char *args, CVector &at, float &dist);	// shoot:plane's target; false: the step ends here
-static bool GamePlaneRocketTest(CVector *at);
-static void GameShotFired(bool heli, char *args);
-static void GameTestWatch(void);	// each frame from Steps
-static void GameLoadCollisionAt(float x, float y);	// the world's collision around x,y in memory now (a probe far from the player)
-static bool GameSpotFix(const char *name, CVector &to);	// a named spot from game data; true: keep its height
-static void GameDropMissionCleanup(void);
-static int GameTestCivModel(void);	// a plain civilian model for test peds, requested
-// a garage's middle, its longer side's direction, its sides
-static void GameGarageShape(CGarage &g, CVector2D &mid, CVector2D &along, float &l1, float &l2);
-static CVehicle *GameNewVehicle(int model, uint8 createdBy);	// a land vehicle of the model's class (not a boat)
-static bool GameFlyableHeli(int model);	// a helicopter a player can enter
-
-static bool introSkipped;	// COOP_SKIPINTRO has finished this game's intro cutscene
+bool introSkipped;	// COOP_SKIPINTRO has finished this game's intro cutscene
 // a taxi spot 3.5 m from the customer (5.5, 7.5 if none) with ground and no other ped within 3 m (one on top of a ped held them
-static CVector TaxiSpotBeside(CPed *c, int tryN)
+CVector TaxiSpotBeside(CPed *c, int tryN)
 // against the car and the fare never reached the door); each retry starts at the next of 8 directions. A crowded spot only
 {
 	// if nothing else fits: the blind fallback (3 m east, unchecked) put the taxi on two peds and ended the job
@@ -371,7 +359,7 @@ static CVector TaxiSpotBeside(CPed *c, int tryN)
 	return c->GetPosition() + CVector(3.0f, 0.0f, 0.5f);
 }
 // the test's host, before it hosts too (it waits for its own world: early-frame hooks)
-static bool
+bool
 TestHost(void)
 {
 	const char *a = getenv("COOP_AUTO");
@@ -387,45 +375,45 @@ bool autoDriving;	// COOP_AUTODRIVE took the car over (the owner side leaves its
 // tools/scmdec.py prints it). Any when may end in "&$n<v" (host): the step is skipped instead once script global $n has reached v, or
 // in "&@off" (host): skipped once the mission script is at offset off or past it, or has ended.
 // "?ctl": the player can play (no cutscene, fade, widescreen or script hold); "?blip": a blip other than the other player's is up.
-// The verbs and their arguments are the rows of stepTable (below; the game's rows are COOP_GAME_STEPS in cooptest_game.inc): each
+// The verbs and their arguments are the rows of stepTable (cooptest_hooks.cpp; the game's rows are COOP_GAME_STEPS in cooptest_game.h): each
 // row is {verb, function, usage}, the function's comment says what it does, and an unknown verb prints every usage.
 // COOP_GOD=1: this side's player cannot be hurt and its car stays above 300 health (a test artefact must not fail a mission).
-static uint32 rcHoldUntil;
-static CVector rcHoldAt;
-static uint32 hornUntil, cannonUntil, lastStepMs, driveUntil, handbrakeUntil, crossUntil, heliBulletsUntil;
+uint32 rcHoldUntil;
+CVector rcHoldAt;
+uint32 hornUntil, cannonUntil, lastStepMs, driveUntil, handbrakeUntil, crossUntil, heliBulletsUntil;
 // key:triangle|left|right|lookleft|lookright|circle[:ms] (a shop menu's keys; the look keys, a pizza's throw; circle: a car's gun or a fire
 // truck's cannon)
-static uint32 triangleUntil, leftUntil, rightUntil, lookLeftUntil, lookRightUntil, circleUntil, l1Until, r1Until;
-static bool driveTo;
-static float driveToX, driveToY;
-static int driveGas;
+uint32 triangleUntil, leftUntil, rightUntil, lookLeftUntil, lookRightUntil, circleUntil, l1Until, r1Until;
+bool driveTo;
+float driveToX, driveToY;
+int driveGas;
 // fire:frames:ped: the player turns to the nearest living ped while it fires; fire:frames:avatar: to the other player's avatar
-static bool fireAtPed, fireAtAvatar;
-static int fireFrames, stepsDone, stepCue, detonateFrames;
+bool fireAtPed, fireAtAvatar;
+int fireFrames, stepsDone, stepCue, detonateFrames;
 // aimlock[:ped|avatar|car|obj|blip][:m=model][:fire][:lockon][:range=m] (either side; aimlock:off ends it): every frame this player faces the target,
 // the mouse camera looks at it and a ped target is the engine's lock-on (target button held); every instant-hit shot of this player or its
 // car's guns flies at it (CCoop::TestAimPoint in each game's shot line): no shot misses. A target that dies or goes is replaced by the next
 // of its kind (ped: living mission peds first, then any; car/obj: mission ones first), so :fire (the fire button pressed while a target is
 // locked; arm first, fists do not shoot) shoots its way through a group. Picked anew every frame: no entity is kept across frames.
-static char aimKind[12];
-static int aimModel;
-static bool aimFire, aimLockOn;
-static float aimRange = 120.0f;
-static CEntity *aimNow;	// this frame's target (set by AimLockFrame, read by the shot lines of the same frame)
-static uint32 aimSaid;	// the last target logged, as a pool slot key (logging only)
+char aimKind[12];
+int aimModel;
+bool aimFire, aimLockOn;
+float aimRange = 120.0f;
+CEntity *aimNow;	// this frame's target (set by AimLockFrame, read by the shot lines of the same frame)
+uint32 aimSaid;	// the last target logged, as a pool slot key (logging only)
 // a kill/enter step with ":wait" that found nothing is tried again each frame for 8 s (a mirror that is not there yet under lag)
-static bool stepRetry, stepRetrying;
-static uint32 stepFirstMs, stepRetryMs;	// how long a retried step keeps trying (8 s; shoot:plane:wait 25 s)
+bool stepRetry, stepRetrying;
+uint32 stepFirstMs, stepRetryMs;	// how long a retried step keeps trying (8 s; shoot:plane:wait 25 s)
 
 // A teleport holds its target in place until there is ground under it (collision may still be loading), then sets it down just above the
 // ground: a car set down into the road or across a kerb is kicked up and lands on its roof, which fails a mission.
-static CVector settleTo;
-static float settleHeading;
-static uint32 settleUntil;
-static int crewHandle[6], crewN;	// tpcrew: mission peds standing round the player (on a boat's deck) that arrive with it
-static CVector crewOff[6];
+CVector settleTo;
+float settleHeading;
+uint32 settleUntil;
+int crewHandle[6], crewN;	// tpcrew: mission peds standing round the player (on a boat's deck) that arrive with it
+CVector crewOff[6];
 
-static void
+void
 SettleTp(bool first)
 {
 	if(!settleUntil || !FindPlayerPed()) return;
@@ -468,7 +456,7 @@ SettleTp(bool first)
 	}
 }
 
-static CRunningScript *
+CRunningScript *
 MissionScript(void)
 {
 	// (VC: usj, hj, rampage... carry the flag in main space and come first in the list)
@@ -477,14 +465,14 @@ MissionScript(void)
 	return nil;
 }
 
-static void
+void
 LaunchMission(int n)
 {
 	LaunchMissionScript(n);
 }
 
-static CVehicle *
-NearestMissionCar(float range, bool far, int model = -1)
+CVehicle *
+NearestMissionCar(float range, bool far, int model)
 {
 	CVehicle *best = nil;
 	float bd = far ? 1e12f : range*range;
@@ -504,8 +492,8 @@ NearestMissionCar(float range, bool far, int model = -1)
 	return best;
 }
 
-static int
-ModelArg(const char *m)	// "m=" value: a model id, or a model name ("drugs")
+int
+ModelArg(const char *m)	// "m, or a model name ("drugs")
 {
 	if(!m) return -1;
 	if(m[0] >= '0' && m[0] <= '9') return atoi(m);
@@ -515,8 +503,8 @@ ModelArg(const char *m)	// "m=" value: a model id, or a model name ("drugs")
 }
 
 // the nearest visible script-made object (of that model id if >= 0, at least minDist away, with collision if needCol)
-static CObject *
-NearestScriptObject(const CVector &from, int model, float minDist = 0.0f, bool needCol = false)
+CObject *
+NearestScriptObject(const CVector &from, int model, float minDist, bool needCol)
 {
 	CObject *best = nil;
 	float bd = 1e12f;
@@ -535,7 +523,7 @@ NearestScriptObject(const CVector &from, int model, float minDist = 0.0f, bool n
 	return best;
 }
 
-static CPed *
+CPed *
 NearestMissionPedTo(const CVector &from, int model)	// the nearest living script-made ped (of that model, any with -1) to a point
 {
 	CPed *best = nil;
@@ -555,13 +543,13 @@ NearestMissionPedTo(const CVector &from, int model)	// the nearest living script
 	return best;
 }
 
-static char autoModes[12];
-static uint32 autoPeriod, autoNext;	// auto:<modes>[:ms] (AutoPlay)
+char autoModes[12];
+uint32 autoPeriod, autoNext;	// auto:<modes>[:ms] (AutoPlay)
 // a step that found nothing yet (a package not dropped yet) tries again every 300 ms for up to 25 s (Steps), without holding the steps
 // after it
-static char retryVerb[16], retryArgs[64];
-static uint32 retryUntil, retryAt;
-static void
+char retryVerb[16], retryArgs[64];
+uint32 retryUntil, retryAt;
+void
 RetryStep(const char *verb, const char *args)
 {
 	if(!retryUntil) retryUntil = NowMs() + 25000;
@@ -571,11 +559,9 @@ RetryStep(const char *verb, const char *args)
 }
 
 // a checkpoint job's current checkpoint, as "x,y,z": the largest coordinate blip (no sprite; the next one is drawn smaller), the nearest to from of those
-static void ListBlips(void);
-static void HudDump(uint32 n);
 // who: not the blips for the other player alone (a race for two)
-static bool
-CheckpointBlip(const CVector &from, char *out, size_t n, int who = 0, float skip = 0.0f)
+bool
+CheckpointBlip(const CVector &from, char *out, size_t n, int who, float skip)
 {
 	sRadarTrace *best = nil;
 	float bd = 1e12f;
@@ -600,7 +586,7 @@ CheckpointBlip(const CVector &from, char *out, size_t n, int who = 0, float skip
 	return true;
 }
 
-static bool
+bool
 NearestFloatingPackage(const CVector &from, CVector *out)	// the nearest floating package pickup lying on the water to a point
 {
 	float bd = 1e12f;
@@ -619,34 +605,29 @@ NearestFloatingPackage(const CVector &from, CVector *out)	// the nearest floatin
 	return found;
 }
 
-static bool pauseNewGameDue;	// COOP_PAUSENEWGAME: New Game is chosen at this frame's PostWorld
+bool pauseNewGameDue;	// COOP_PAUSENEWGAME: New Game is chosen at this frame's PostWorld
 
-#include "cooptest_steps.inc"
-#include "cooptest_cars.inc"
-#include "cooptest_peds.inc"
-#include "cooptest_script.inc"
-#include "cooptest_net.inc"
 
-static void
+void
 Frame(void)	// after the frame count and the guest fps cap, before the wanted level is zeroed and the state machine runs
 {
 	DebugFrame();
 	RunHooks(M_FRAME);
 }
 
-static void
+void
 BeforeReceive(void)	// linked or hosting, right before Receive()
 {
 	if(coopAudit) Audit();
 }
 
-static void
+void
 HostLinked(void)	// host, linked: after UpdateSensor(), before the adrenaline and the packet senders
 {
 	RunHooks(M_HOSTLINKED);
 }
 
-static void
+void
 GuestLinked(void)	// guest, linked: the end of the guest's own frame, after the mirrors were placed
 {
 	RunHooks(M_GUESTLINKED);
@@ -767,13 +748,12 @@ PostWorld(void)	// both sides, after CWorld::Process and the placing (what this 
 	}
 }
 
-static void
+void
 FrameEnd(void)	// both sides, every state: after the avatar update, before it is hidden for a cutscene
 {
 	RunHooks(M_FRAMEEND);
 }
 
-#include "cooptest_hooks.inc"
 
 void
 Sending(CoopPacket &p)	// right before the state packet goes out: overrides of what Send read from the game
@@ -828,4 +808,4 @@ Sensor(void)	// host, every linked frame: the stand-in player has the guest's st
 	}
 }
 
-} // namespace CoopTest
+}	// namespace CoopTest

@@ -139,8 +139,7 @@ SendPickups(void)
 	static uint8 out[COOP_MAX_PACKET];
 	PickHeader h;
 	memset(&h, 0, sizeof(h));
-	h.magic = COOP_PICK_MAGIC;
-	h.version = MyVersion();
+	WireHead(h.head, COOP_PICK_MAGIC);
 	h.n = n;
 	if(inRange > n){	// cut: the guest may still judge what lies nearer than the farthest one sent
 		float far2 = 0.0f;
@@ -625,8 +624,7 @@ SendFx(void)
 	static uint8 out[COOP_MAX_PACKET];
 	FxHeader h;
 	memset(&h, 0, sizeof(h));
-	h.magic = COOP_FX_MAGIC;
-	h.version = MyVersion();
+	WireHead(h.head, COOP_FX_MAGIC);
 	h.n = n;
 	h.cutRange = cutRange;
 	PacketOut w(out, sizeof(out));
@@ -811,8 +809,7 @@ SendEdits(void)
 	static uint8 out[COOP_MAX_PACKET];
 	EditHeader h;
 	memset(&h, 0, sizeof(h));
-	h.magic = COOP_EDIT_MAGIC;
-	h.version = MyVersion();
+	WireHead(h.head, COOP_EDIT_MAGIC);
 	h.n = n;
 	PacketOut w(out, sizeof(out));
 	if(w.Add(&h, sizeof(h)) && w.AddList(edits, n, sizeof(WorldEdit))) w.Send();
@@ -1136,8 +1133,7 @@ SendWorld(bool floor)
 	for(int at = 0, first = 1; at < no || first; first = 0){
 		WorldHeader h;
 		memset(&h, 0, sizeof(h));
-		h.magic = COOP_WORLD_MAGIC;
-		h.version = MyVersion();
+		WireHead(h.head, COOP_WORLD_MAGIC);
 		h.nObjs = Min(no - at, COOP_WORLD_OBJS_PER_PACKET);
 		h.round = floor && farDue && listable == no;	// a full list (the cap not hit): what the guest's own objects are checked against
 		h.roundObjs = no;
@@ -1906,8 +1902,7 @@ SendDamage(void)
 	for(int at = 0; at < n;){
 		DmgHeader h;
 		memset(&h, 0, sizeof(h));
-		h.magic = COOP_DMG_MAGIC;
-		h.version = MyVersion();
+		WireHead(h.head, COOP_DMG_MAGIC);
 		h.n = Min(n - at, COOP_DMG_PER_PACKET);
 		PacketOut w(out, sizeof(out));
 		if(!w.Add(&h, sizeof(h)) || !w.AddList(ds + at, h.n, sizeof(NpcDmg))) break;	// (more than a packet holds: this part and the rest are not sent)
@@ -1939,8 +1934,7 @@ SendOwnedDamage(void)
 	uint8 out[COOP_MAX_PACKET];
 	DmgHeader h;
 	memset(&h, 0, sizeof(h));
-	h.magic = COOP_DMG_MAGIC;
-	h.version = MyVersion();
+	WireHead(h.head, COOP_DMG_MAGIC);
 	h.n = n;
 	PacketOut w(out, sizeof(out));
 	if(w.Add(&h, sizeof(h)) && w.AddList(ds, n, sizeof(NpcDmg))) w.Send();

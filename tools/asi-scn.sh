@@ -3,11 +3,11 @@
 # (core/tools/asi-pair.sh), one pair at a time. The scenarios: core/tools/scenarios.sh (those both games run) and the game repo's own
 # tools/scenarios.sh (that game's only; it sources its tools/missions/ and the rest). The scenario text and its checks (EXPECT, REJECT, ...)
 # are core/tools/scn-lib.sh's, with the game repo's tools/scn-game.sh after it if there (Vice City: MAPC/MAPE, the III spots and names
-# turned into its own); only RUN is this script's: the RUN options it understands are -t, -d, -h, -g and -f (the flat test spot).
+# turned into its own); only RUN is this script's: the RUN options it understands are -t, -d, -h, -g, -f (the flat test spot) and -s (solo: the host's game
+# alone, nobody joins, COOP_SOLO=1 on it: the measure of what a single player sees; -g is not used).
 # Logs and verdicts: <SANDBOX>/scn/<name>.host.log, .guest.log, .out; `asi-scn.sh status` prints the last verdict of each. -j N: N pairs
 # at once (lanes of asi-pair.sh -s; the scenarios dealt round robin), each lane printing its verdicts as they come. The game repo's
-# tools/asi-na.txt lists the checks that do not apply to the original game (printed as n/a, not counted); a scenario's COOP_DENSITY (host,guest)
-# is the 4th column of its row in scn-tags.tsv.
+# tools/asi-na.txt lists the checks that do not apply to the original game (printed as n/a, not counted).
 . "$(dirname "$0")/lib/roots.sh"	# core, root, game and game.env: the sandbox, the flat spot, START_ENV
 cgame=$SANDBOX; gkey=$game; na="$root/tools/asi-na.txt"	# gkey: the scenarios' gates (VCONLY, IIIONLY) and per-game branches
 flath=$FLATH; flatg=$FLATG	# the flat spot, as asi-pair.sh -f
@@ -19,19 +19,17 @@ HIST(){ :; }; CPUS(){ :; }; SHOT(){ :; }
 # checks of things the original game cannot show: the game repo's tools/asi-na.txt, one per line, scenario<TAB>regex<TAB>reason; EXPECT, REJECT
 # and MEDIAN of scn-lib.sh ask NA (prefix of the printed check, side, the check's regex as the scenario wrote it) and skip a listed one
 NA(){ local why; why=$(R="$3" awk -F'\t' -v s="$cur" '$1 == s && $2 == ENVIRON["R"] { print $3 }' "$na"); [ -n "$why" ] && echo "  n/a  $2: $1$3 ($why)"; }
-# the density a scenario was written for (COOP_DENSITY, "host,guest"): the 4th column of its row in core/tools/scn-tags.tsv or the game repo's (street-life counts)
-DENSITY(){ awk -F'\t' -v s="$cur" '/^#/ { next } $1 == s && $4 != "" { d = $4 } END { if (d != "") print d }' "$core/tools/scn-tags.tsv" "$root/tools/scn-tags.tsv" 2> /dev/null; }
 RUN(){
 	local a=() x; for x in "$@"; do a+=("$(MAPC "$x")"); done; set -- "${a[@]}"	# the tree's own spots (VC)
-	local t=60 henv="" genv="" done_re="" flat=0 menu="" o OPTIND=1
-	while getopts t:m:b:h:g:d:f o; do case $o in d) done_re=$OPTARG;; f) flat=1;; m) [ "$OPTARG" = menu ] && menu=1;; t) t=$OPTARG;; h) henv=$OPTARG;; g) genv=$OPTARG;; esac; done
+	local t=60 henv="" genv="" done_re="" flat=0 menu="" solo="" o OPTIND=1
+	while getopts t:m:b:h:g:d:fs o; do case $o in d) done_re=$OPTARG;; f) flat=1;; s) solo=1;; m) [ "$OPTARG" = menu ] && menu=1;; t) t=$OPTARG;; h) henv=$OPTARG;; g) genv=$OPTARG;; esac; done
+	[ -n "$solo" ] && henv="COOP_SOLO=1 $henv"
 	henv="COOP_TELEPORT=$flath COOP_TELEPORT_AT=entered $henv"; genv="COOP_TELEPORT=$flatg COOP_TELEPORT_AT=entered $genv"	# the flat spot, as asi-pair.sh -f
 	[ -n "$START_ENV" ] && { henv="$START_ENV $henv"; genv="$START_ENV $genv"; }	# game.env's START_ENV (VC starts on the intro mission seated in Ken's car: both sides drop it, as the other runners do)
-	local dens; dens=$(DENSITY); [ -n "$dens" ] && henv="COOP_DENSITY=$dens $henv"	# street-life counts: the density the street-life checks were written for
 	done_re=$(printf %s "$done_re" | tr ';' '\n' | grep -v 'frame dumped' | paste -sd';')	# SHOT is nothing here: no frame is dumped, a -d waiting for one ran to -t
 	henv="$henv $ASI_HENV"; genv="$genv $ASI_GENV"	# ASI_HENV/ASI_GENV: more variables for every run's host/guest (a trace: ASI_HENV=COOP_SCRIPTTRACE=1)
-	[ "$COOP_SETFPS" = none ] && unset COOP_SETFPS; ASI_MENU=$menu "$core/tools/asi-pair.sh" ${ASI_SLOT:+-s $ASI_SLOT} -t $((t + 30)) ${done_re:+-d "$done_re"} -h "$henv" -g "$genv" COOP_SKIPINTRO=1 > /dev/null 2>&1	# +30: Wine's start and the load come out of the scenario's time
-	local pt pl; pt=$(cat "$root/$cgame/run/host$ASI_SLOT/pair-time" 2> /dev/null); pl=$(grep -aoE 'both players placed .*, ([0-9]+) ms after the process started' "$root/$cgame/run/host$ASI_SLOT/coop-asi.log" | grep -oE '[0-9]+ ms after' | cut -d' ' -f1)
+	[ "$COOP_SETFPS" = none ] && unset COOP_SETFPS; ASI_SOLO=$solo ASI_MENU=$menu "$core/tools/asi-pair.sh" ${ASI_SLOT:+-s $ASI_SLOT} -t $((t + 30)) ${done_re:+-d "$done_re"} -h "$henv" -g "$genv" COOP_SKIPINTRO=1 > /dev/null 2>&1	# +30: Wine's start and the load come out of the scenario's time
+	local pt pl; pt=$(cat "$root/$cgame/run/host$ASI_SLOT/pair-time" 2> /dev/null); pl=$(grep -aoE '(both|solo) players? placed .*, ([0-9]+) ms after the process started' "$root/$cgame/run/host$ASI_SLOT/coop-asi.log" | grep -oE '[0-9]+ ms after' | cut -d' ' -f1)
 	printf '%s\t%s\t%s\t%s\t%s\n' "$(date +%F\ %T)" "$cur" "${pt% *}" "${pt#* }" "${pl:--}" >> "$root/$cgame/scn/times.tsv"	# date, scenario, wall seconds of this RUN, done|limit, ms from the host's start to both players placed
 	cp "$root/$cgame/run/host$ASI_SLOT/coop-asi.log" "$(LOG host)"; cp "$root/$cgame/run/join$ASI_SLOT/coop-asi.log" "$(LOG guest)"
 	local nolink; declare -f scn_$cur | grep -q 'REJECT host "\\\[COOP\\\] linked"' && nolink=1	# a scenario where nothing may link (a refused join) is never placed
@@ -40,7 +38,8 @@ RUN(){
 			FAIL "$s crashed: $(grep -m1 "\[COOP\] CRASH" "$(LOG $s)" | cut -c1-200)"
 			"$core/tools/asi-sym.py" "$(grep -m1 "\[COOP\] CRASH" "$(LOG $s)")" | head -6 | sed 's/^/       /'
 		}
-		[ -z "$nolink" ] && { grep -q "both players placed" "$(LOG $s)" || FAIL "$s: the players were never placed"; }
+		if [ -n "$solo" ]; then [ $s = host ] && { grep -q "solo player placed" "$(LOG $s)" || FAIL "host: the solo player was never placed"; }
+		elif [ -z "$nolink" ]; then grep -q "both players placed" "$(LOG $s)" || FAIL "$s: the players were never placed"; fi
 	done
 	local heal; heal=$(grep -hoE "\[COOP\] (seated avatar adrift|seated avatar was in state [0-9]+, sat back down|avatar adrift on foot|player swap leaked|guest stuck landing)" "$(LOG host)" "$(LOG guest)" | sort | uniq -c)
 	[ -n "$heal" ] && [ -z "$HEALS_OK" ] && { FAIL "a heal fired:"; echo "$heal" | sed 's/^/       /'; }

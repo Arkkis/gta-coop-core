@@ -227,10 +227,6 @@ ResortAvatar(void)
 	if(!isHost) return;
 	proxy->GetMatrix().UpdateRW();	// its frame too: a ped aims at the avatar's chest bone (world space), which would stay at the old spot
 	proxy->UpdateRwFrame();
-#ifdef PED_SKIN
-	// a skinned avatar's bones (Nico) move only when drawn: off the host's screen the chest a ped aims at would stay behind
-	if(proxy->m_rwObject && IsClumpSkinned(proxy->GetClump())) proxy->UpdateRpHAnim();
-#endif
 }
 
 // How old the other player's newest state is, at most COOP_AV_AGE_MAX_MS (a state that long ago is not carried on further)
@@ -1927,9 +1923,12 @@ CCoop::BoatGunFired(CVehicle *v)
 }
 
 // The players' own lines (VC: Tommy's taunts, pain, busted lines) reach the other game as the sample said: the avatar
-// says that one where it stands. Only these: the avatar's engine makes none of its own.
-uint8 localLineSeq;
-uint16 localLine;
+// says that one where it stands. Only these: the avatar's engine makes none of its own. They travel as an optional block
+// (COOP_BLOCK_PLAYER_LINE): a build without the feature on either side links all the same, and its avatar says no lines.
+static uint8 localLineSeq;
+static uint16 localLine;
+static uint32 localLineAt;	// when it was said (0 never)
+#define COOP_LINE_RESEND_MS 2000	// a line rides every state packet this long after it was said: a lost packet loses none
 
 void
 CCoop::PlayerSaid(CEntity *e, int32 sample)
@@ -1937,8 +1936,28 @@ CCoop::PlayerSaid(CEntity *e, int32 sample)
 	if(e && e == FindPlayerPed() && sample >= 0 && sample < 0xFFFF){
 		localLine = sample;
 		localLineSeq++;
+		localLineAt = NowMs();
 		if(coopAudit) printf("[COOP] my player says line %d\n", sample);
 	}
+}
+
+int
+FillPlayerLineBlock(uint8 *out, int cap)
+{
+	BlockPlayerLine b = { localLine, localLineSeq, 0 };
+	if(!localLineAt || (int32)(NowMs() - localLineAt) > COOP_LINE_RESEND_MS || cap < (int)sizeof(b)) return 0;
+	memcpy(out, &b, sizeof(b));
+	return sizeof(b);
+}
+
+void
+ApplyPlayerLineBlock(const uint8 *data, int len)
+{
+	BlockPlayerLine b;
+	CoopBlockCopy(&b, sizeof(b), data, len);
+	coopLink.lineIn = b.line;
+	coopLink.lineSeqIn = b.seq;
+	coopLink.lineInHave = true;
 }
 
 void
@@ -1949,12 +1968,14 @@ ReplayAvatarLine(void)
 		coopLink.avatarLine = -1;
 		return;
 	}
-	if(coopLink.lineKnown && remote.lineSeq != coopLink.lineSeen){
-		coopLink.avatarLine = remote.line;
+	if(!coopLink.lineInHave) return;	// no line said lately (the block comes only then), or a build without the feature
+	// a block comes only for a while after its line was said: the first one of a link is a new line too
+	if(!coopLink.lineKnown || coopLink.lineSeqIn != coopLink.lineSeen){
+		coopLink.avatarLine = coopLink.lineIn;
 		coopLink.avatarLineAt = NowMs();
-		printf("[COOP] the other player says line %d\n", remote.line);	// always on (rare: a line every few seconds at most)
+		printf("[COOP] the other player says line %d\n", coopLink.lineIn);	// always on (rare: a line every few seconds at most)
 	}
-	coopLink.lineSeen = remote.lineSeq;
+	coopLink.lineSeen = coopLink.lineSeqIn;
 	coopLink.lineKnown = true;
 }
 

@@ -1,9 +1,10 @@
 #!/bin/bash
-# core/tools/asi-build.sh [release|selftest] -- the co-op plugin of the game repo this core sits in (core/tools/lib/roots.sh): the core
+# core/tools/asi-build.sh [release|selftest|sample] -- the co-op plugin of the game repo this core sits in (core/tools/lib/roots.sh): the core
 # (core/src/), the shared co-op files (core/shared/) and the game's own (shared/<game>/, <game>/), cross-built as a 32-bit MSVC-ABI DLL
 # with clang-cl and the MSVC SDK in /opt/msvc (MSVC_ROOT): <BUILD>/<DLL>.asi of game.env (build/coop3.asi, build-vc/coopvc.asi).
 # `selftest` also builds core/test/host.cpp, a stand-in for the game, and runs it under Wine: it loads the patch layer and checks a
 # detour and a jump took (no game needed). A first argument iii|vc (the old ASI_GAME) is accepted when it names the repo's game.
+# `sample` builds only the sample extra (core/sample/coopsample.c against core/shared/coop_plugin.h alone) into <BUILD>/coopsample.asi.
 # ASI_OBJDIR=<dir> (core/tools/asi-objcmp.sh): only compile every object, one .obj per source, into <dir>; no link, no output in <BUILD>.
 # ASI_CCEXTRA="<flags>" is added to every compile (objcmp: /Brepro).
 set -e
@@ -16,17 +17,28 @@ v=$(ls "$msvc/vc/tools/msvc" | sort -V | tail -1); k=$(ls "$msvc/kits/10/include
 inc=(/imsvc "$msvc/vc/tools/msvc/$v/include" /imsvc "$msvc/kits/10/include/$k/ucrt" /imsvc "$msvc/kits/10/include/$k/um" /imsvc "$msvc/kits/10/include/$k/shared")
 lib=("/libpath:$msvc/vc/tools/msvc/$v/lib/x86" "/libpath:$msvc/kits/10/lib/$k/ucrt/x86" "/libpath:$msvc/kits/10/lib/$k/um/x86")
 cc=(clang-cl --target=i686-pc-windows-msvc /nologo /O2 /Oy- /MT /EHsc /W3 /GS- -fuse-ld=lld "${inc[@]}" ${ASI_CCEXTRA:-})
+if [ "$1" = sample ]; then	# the sample extra (core/sample/coopsample.c, docs/PLUGINS.md; test only, never shipped): against coop_plugin.h alone
+  out="$root/$BUILD"; mkdir -p "$out/sample-inc"; cp "$core/shared/coop_plugin.h" "$out/sample-inc/"; cd "$out"
+  "${cc[@]}" /TC /LD /D_CRT_SECURE_NO_WARNINGS /I "$out/sample-inc" "$core/sample/coopsample.c" /Fe:coopsample.asi /link "${lib[@]}" /nologo
+  echo "BUILD OK (${out#$root/}/coopsample.asi, $(stat -c %s coopsample.asi) bytes)"; exit 0
+fi
 dll=$DLL; out="$root/$BUILD$rel"; [ -z "${ASI_OBJDIR:-}" ] || out=$ASI_OBJDIR	# each game its own output
 mkdir -p "$out"; cd "$out"
-X="$core/shared"; G="$root/shared/$game"	# the shared co-op files and this game's own (coop_game.h, coop_game.cpp, *_game.inc)
-shared=("$X/coop_transport.cpp" "$X/coop_channel.cpp" "$X/coop_os.cpp" "$X/coop_rules.cpp")
+X="$core/shared"; G="$root/shared/$game"	# the shared co-op files and this game's own (coop_game.h, coop_game.cpp, coop_*_game.cpp, cooptest_game.cpp)
+shared=("$X/coop_transport.cpp" "$X/coop_channel.cpp" "$X/coop_os.cpp" "$X/coop_rules.cpp" "$X/coop_plugins.cpp")
 objs=()	# shared files take the prefix header, so they compile apart from the tree's own
 for f in "${shared[@]}"; do o="$(basename "$f" .cpp).obj"; "${cc[@]}" /c $TH /FI "$core/shim/prefix.h" /I "$core/shim" /I "$G" /I "$X" "$f" /Fo:"$o"; objs+=("$o"); done
 # the engine-facing ones, against this game's own engine headers ($game/engine, committed: tools/asi-headers.py and asi-opcodes.py write them from plugin-sdk)
 mkdir -p gen; cmake "-DHEADERS=$X/coop_packets.h,$X/coop_channel.h,$G/coop_game.h" "-DOUT=$out/gen/coop_wire.h" -P "$core/tools/wirehash.cmake" > /dev/null
 eng=(/std:c++17 -w -Wno-c++11-narrowing $TH "/DCOOP_VERSION=\"$(cat "$root/VERSION")\"" /D_CRT_SECURE_NO_WARNINGS /FI "$core/shim/prefix.h" /I "$core/shim" /I "$root/$game/engine" /I "$out/gen" /I "$G" /I "$X")
 pids=()
-for f in coop coop_anim coop_audit coop_avatar coop_avatar_model coop_content coop_doors coop_game coop_logs coop_mirror coop_net coop_npclist coop_ownership coop_profile coop_remote_state coop_script coop_script_car coop_sidejob coop_standin coop_vehgun coop_world coopupnp; do s="$X/$f.cpp"; [ -e "$s" ] || s="$G/$f.cpp"; "${cc[@]}" /c "${eng[@]}" "$s" /Fo:"$f.obj" & pids+=($!); objs+=("$f.obj"); done
+# the shared ones, then every .cpp of the game's shared/<game>/ (coop_game.cpp, coop_<area>_game.cpp: each compiled on its own); the test
+# hooks (core/shared/cooptest*.cpp, the game's cooptest_game.cpp) only with COOP_TESTHOOKS: a release object holds no test code (coop_test.h)
+src=("$X"/coop{,_anim,_audit,_avatar,_avatar_model,_content,_doors,_logs,_mirror,_net,_npclist,_ownership,_profile,_remote_state,_script,_script_car,_sidejob,_standin,_vehgun,_world,upnp}.cpp)
+for s in "$G"/*.cpp; do case "$(basename "$s")" in cooptest*) ;; *) src+=("$s");; esac; done
+[ -z "$TH" ] || { src+=("$X"/cooptest*.cpp); for s in "$G"/cooptest*.cpp; do [ ! -e "$s" ] || src+=("$s"); done; }
+for s in "${src[@]}"; do
+  f=$(basename "$s" .cpp); "${cc[@]}" /c "${eng[@]}" "$s" /Fo:"$f.obj" & pids+=($!); objs+=("$f.obj"); done
 bad=0; for p in "${pids[@]}"; do wait "$p" || bad=1; done; [ $bad = 0 ] || { echo "BUILD FAILED: a shared file did not compile" >&2; exit 1; }	# set -e does not see a background job
 dllf=(/std:c++17 -Wno-invalid-offsetof /D_CRT_SECURE_NO_WARNINGS $TH /I "$core/shim" /I "$G" /I "$X" /I "$core/src" /I "$root/$game/engine")
 if [ -n "${ASI_OBJDIR:-}" ]; then	# objects only: the core's and the game directory's files one by one (names prefixed: core_, game_)

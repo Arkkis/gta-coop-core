@@ -1,5 +1,11 @@
 // The hook table: every COOP_* test hook is one row of testHooks (its variable, its moment, its function), every COOP_STEPS verb one row
-// of stepTable. Included textually by cooptest.inc after every hook function, inside namespace CoopTest.
+// of stepTable. The rows' functions are declared in cooptest_internal.h (the game's in its cooptest_game.h).
+#include "coop_internal.h"
+#include "coop_test_access.h"
+#include "cooptest_internal.h"
+#include "cooptest_game.h"	// the game's rows (COOP_GAME_STEPS, COOP_GAME_*_HOOKS) and their functions' declarations
+
+namespace CoopTest {
 
 // Every test hook is one row: the COOP_* variable that alone switches it on (nil: it runs every frame of its moment and decides by itself),
 // the moment of the frame it runs at, and its function (true: the rest of that moment's hooks are skipped this frame; none does yet).
@@ -7,9 +13,9 @@
 // every frame of its moment. The variables are read once; a hook deleted by mistake fails the build here; a hook at the wrong
 // moment is one word to move.
 struct TestHook { const char *env; int moment; bool (*fn)(void); };
-#include "cooptest_game.inc"
+COOP_GAME_TEST_KEYS(COOP_REQUIRE_TEST_KEY)	// its row macros (coop_contract.h)
 
-// COOP_STEPS verbs: one row per verb, {verb, function, usage}. The game's rows (COOP_GAME_STEPS, cooptest_game.inc) come first, then the
+// COOP_STEPS verbs: one row per verb, {verb, function, usage}. The game's rows (COOP_GAME_STEPS, cooptest_game.h) come first, then the
 // shared ones: the first row with the verb wins, as the if-chain this replaced did. A row's function gets the verb it was asked by (one
 // function may serve several verbs) and the player's ped. Usage: the verb's arguments, one line; the function's comment tells the rest.
 typedef void (*StepFn)(CPed *me, const char *verb, char *args);
@@ -119,7 +125,7 @@ static const StepRow stepTable[] = {
 	{ "seatfire", Step_seatfire, "seatfire (host)" },
 };
 
-static void
+void
 RunStep(const char *verb, char *args)
 {
 	CPed *me = FindPlayerPed();
@@ -137,7 +143,7 @@ static const TestHook testHooks[] = {
 	{ nil, M_FRAME, Hook_Soak },
 	{ "COOP_HITGUESTCAR", M_FRAME, Hook_COOP_HITGUESTCAR },
 	{ "COOP_PICKLISTSTOP", M_FRAME, Hook_COOP_PICKLISTSTOP },
-	{ nil, M_FRAME, Hook_COOP_DENSITY },
+	{ nil, M_FRAME, Hook_COOP_POPLOG },
 	{ "COOP_SKIPINTRO", M_FRAME, Hook_COOP_SKIPINTRO },
 	{ nil, M_FRAME, Hook_OwnWorldSettled },
 	{ "COOP_DIEBEFOREENTER", M_FRAME, Hook_COOP_DIEBEFOREENTER },
@@ -372,7 +378,7 @@ static const TestHook testHooks[] = {
 	{ nil, M_FRAMEEND, Hook_AimLockKeys },
 };
 
-static void
+void
 RunHooks(int moment)
 {
 	static bool init, on[ARRAY_SIZE(testHooks)];
@@ -383,3 +389,5 @@ RunHooks(int moment)
 	for(size_t i = 0; i < ARRAY_SIZE(testHooks); i++)
 		if(testHooks[i].moment == moment && on[i] && testHooks[i].fn()) return;
 }
+
+}	// namespace CoopTest

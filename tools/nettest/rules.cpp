@@ -85,30 +85,23 @@ TestKills(void)
 	return true;
 }
 
-// 5. version_mismatch, join_key, join_key_wrong
+// 5. version_mismatch, join_key, join_key_wrong: the version is what must match for any link (the game, its data files, the key); the
+// protocol is agreed in the handshake (wire.cpp)
 static bool
 TestVersion(void)
 {
 	long sizes[2] = { 1234, 567890 };
-	uint32 layout[3] = { 1384, 24, 60 };
-	uint32 b = CoopVersionBase(7, sizes, 2, 0xABCDEF, layout, 3);
-	CHECK(b == CoopVersionBase(7, sizes, 2, 0xABCDEF, layout, 3), "the same build hashes alike");
+	uint32 b = CoopVersionBase("VC", sizes, 2);
+	CHECK(b == CoopVersionBase("VC", sizes, 2), "the same build hashes alike");
 	CHECK(CoopVersionMix(b, "", 0) == CoopVersionMix(b, "", 0), "two games of one build match (no key)");
 	CHECK(CoopVersionMix(b, "abc", 0) == CoopVersionMix(b, "abc", 0), "join_key: the same key matches");
 	CHECK(CoopVersionMix(b, "abc", 0) != CoopVersionMix(b, "xyz", 0), "join_key_wrong: another key matched");
 	CHECK(CoopVersionMix(b, "abc", 0) != CoopVersionMix(b, "", 0), "a key against none matched");
 	CHECK(CoopVersionMix(b, "", 1) != CoopVersionMix(b, "", 0), "version_mismatch: COOP_FAKEVERSION=1 matched");
 	long other[2] = { 1234, 567891 };
-	CHECK(CoopVersionBase(7, other, 2, 0xABCDEF, layout, 3) != b, "another main.scm matched");
-	CHECK(CoopVersionBase(8, sizes, 2, 0xABCDEF, layout, 3) != b, "another protocol matched");
-	CHECK(CoopVersionBase(7, sizes, 2, 0xABCDEE, layout, 3) != b, "another wire layout matched");
-	uint32 l2[3] = { 1384, 24, 64 };
-	CHECK(CoopVersionBase(7, sizes, 2, 0xABCDEF, l2, 3) != b, "another struct size matched");
+	CHECK(CoopVersionBase("VC", other, 2) != b, "another main.scm matched");
+	CHECK(CoopVersionBase("III", sizes, 2) != b, "another game matched (the same data file sizes)");
 	for(uint32 k = 0; k < 1000; k++){ char key[16]; snprintf(key, sizeof(key), "k%u", k); CHECK(CoopVersionMix(k * 2654435761u, key, k & 3) & 1, "a version is odd (never 0)"); }
-	uint8 pkt[8] = { 0x31, 0x50, 0x4F, 0x43, 0x78, 0x56, 0x34, 0x12 };
-	uint32 v = 0;
-	for(int n = 4; n < 8; n++) CHECK(!CoopPacketVersion(pkt, n, &v), "a %d-byte packet read as carrying a version", n);
-	CHECK(CoopPacketVersion(pkt, 8, &v) && v == 0x12345678, "an 8-byte packet's version: %08x", v);
 	return true;
 }
 

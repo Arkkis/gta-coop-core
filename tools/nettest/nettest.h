@@ -4,5 +4,6 @@
 extern int failures;
 #define CHECK(c, ...) do { if(!(c)){ failures++; printf("    FAIL: "); printf(__VA_ARGS__); printf("\n"); return false; } } while(0)
 struct NetTest { const char *name; bool (*fn)(void); };
-extern const NetTest rulesTests[], linkTests[];	// rules.cpp (shared/coop_rules.cpp), link.cpp (the clock, the silence check, UPnP)
-extern const int rulesTestCount, linkTestCount;
+// rules.cpp (shared/coop_rules.cpp), link.cpp (the clock, the silence check, UPnP), wire.cpp (the handshake, the head, the blocks), plugins.cpp (the extras' registry)
+extern const NetTest rulesTests[], linkTests[], wireTests[], pluginTests[];
+extern const int rulesTestCount, linkTestCount, wireTestCount, pluginTestCount;

@@ -464,6 +464,11 @@ struct CoopLink {	// both sides, reset at every link start (ResetLink)
 	uint8 boatShotsSeen; bool boatShotsKnown;	// ReplayBoatShots: the other player's Predator rounds counted so far
 	// ReplayAvatarLine: the other player's lines counted so far, and the new one its avatar is to say (-1 none), since
 	uint8 lineSeen; bool lineKnown; int32 avatarLine = -1; uint32 avatarLineAt;
+	// ApplyPlayerLineBlock: the other player's last line and its count as its block has them (lineInHave: a block came this link; none
+	// without the feature on both sides, or before the other player first spoke)
+	uint16 lineIn;
+	uint8 lineSeqIn;
+	bool lineInHave;
 	bool avatarHiddenForCutscene; uint32 afterCutsceneAt;	// the avatar hidden for a cutscene, and AfterCutsceneCheck due
 	uint8 ammoSlotOut;	// FillGuestVitals: the weapon slot the next state packet carries (CoopPacket.ammoSlot)
 	uint32 lastSend;	// SendDue: when the last state packet went

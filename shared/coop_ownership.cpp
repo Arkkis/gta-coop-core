@@ -21,7 +21,6 @@ static void SendTasks(void);
 static bool OwnCooling(int32 id, bool isVeh);
 static void OwnRelease(CoopHost::OwnedEnt *o, const char *why);	// host: back to the host (logged, 2 s cooldown)
 static void ValidateOwned(void);
-static bool GameWaitStateReady(int ws);	// a wait state's anims are loaded here (VC: a sunbather's come with the beach models)
 
 // ---------------------------------------------------------------- ownership (`.claude/skills/coop-ownership`)
 // The guest simulates a ped or car it asks for (RequestOwn: optimistic, from that frame; the host confirms with owner 1 in its list or
@@ -441,8 +440,7 @@ SendTasks(void)
 	static uint8 out[sizeof(TaskHeader) + sizeof(ts)];
 	TaskHeader h;
 	memset(&h, 0, sizeof(h));
-	h.magic = COOP_TASK_MAGIC;
-	h.version = MyVersion();
+	WireHead(h.head, COOP_TASK_MAGIC);
 	h.n = n;
 	memcpy(out, &h, sizeof(h));
 	memcpy(out + sizeof(h), ts, n*sizeof(PedTask));
@@ -1093,8 +1091,7 @@ SendOwned(void)
 	static uint8 out[COOP_MAX_PACKET];
 	NpcHeader h;
 	memset(&h, 0, sizeof(h));
-	h.magic = COOP_OWN_MAGIC;
-	h.version = MyVersion();
+	WireHead(h.head, COOP_OWN_MAGIC);
 	h.sentMs = NowMs();
 	h.nPeds = np;
 	h.nVehs = nv;
@@ -1456,5 +1453,3 @@ CCoop::HostTakesBack(CEntity *victim, CEntity *by, const char *how)
 		}
 	return true;
 }
-
-#include "coop_ownership_game.inc"

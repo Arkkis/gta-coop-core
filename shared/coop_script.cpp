@@ -11,22 +11,9 @@
 #include "crossplatform.h"
 
 static uint32 TextId(uint32 start, const wchar *t);
-static CObject* CutObj(int32 id);
-static void CutMapAdd(int32 id, CObject *o);
 static void ApplyCut(const CutEv &e);
 static bool ScriptBlur(int t);
-static void GameCutsceneHead(const CutEv &e, char *name, bool loaded);	// coop_script_game.inc
-static void GameRcEvent(const CutEv &e);
-static bool PlaceAtContact(int n);
-static void GameSendMisc(MiscHeader &h, uint8 *out);
-static bool GameMiscPart(int part, const uint8 *body, int n);
-static void GameFillMiscGame(MiscGame &gm);
-static void GameScriptLinkLost(void);	// guest: what the host's script set on this screen and pad and only it would unset
-// nil past the last row; where: the island a one-off starts on
-static const char *GameChecklistRow(int row, int *done, int *total, const char **where);
 static uint8 hostChecklist[32];	// the guest's copy of the host's checklist (MiscGame.checklist)
-static void GameApplyMiscGame(const MiscGame &gm);
-static void GameGuestMiscFrame(void);
 static void GuestGameState(const MiscGame &gm);
 
 static uint32
@@ -169,8 +156,7 @@ static void
 FillTextHeader(TextHeader &h)
 {
 	memset(&h, 0, sizeof(h));
-	h.magic = COOP_TEXT_MAGIC;
-	h.version = MyVersion();
+	WireHead(h.head, COOP_TEXT_MAGIC);
 	bool guestJob = CCoop::GuestSideInBank();	// the guest's taxi job is the second one: its timer and counter are in the second context
 	if(guestJob) CCoop::SwapSideContexts();
 	auto &t = COOP_ONSCN_CLOCK;	// (VC splits III's one entry into clocks and counters; the first of each)
@@ -575,8 +561,7 @@ SendCut(void)
 	int n = 0;
 	CutHeader h;
 	memset(&h, 0, sizeof(h));
-	h.magic = COOP_CUT_MAGIC;
-	h.version = MyVersion();
+	WireHead(h.head, COOP_CUT_MAGIC);
 	h.pad = cutSession;
 	// resend until the guest says it applied it (a stalled frame or a lost packet must not lose a model request);
 	// a guest that has applied nothing yet is just joining: it only gets the live cutscene and the recent effects
@@ -609,7 +594,7 @@ SendCut(void)
 	}
 }
 
-static CObject*
+CObject*
 CutObj(int32 id)
 {
 	for(int i = 0; i < (int)ARRAY_SIZE(cutMap); i++) if(cutMap[i].obj && cutMap[i].id == id && ObjAlive(cutMap[i].obj, cutMap[i].objRef))
@@ -617,7 +602,7 @@ CutObj(int32 id)
 	return nil;
 }
 
-static void
+void
 CutMapAdd(int32 id, CObject *o)
 {
 	for(int i = 0; i < (int)ARRAY_SIZE(cutMap); i++) if(!cutMap[i].obj){
@@ -1683,7 +1668,7 @@ static uint32 garageDoorGoalAt[NUM_GARAGES];	// when the goal came: the host's d
 static int32 guestBlips[NUMRADARBLIPS];
 static int numGuestBlips;
 bool guestLodHeld;
-// the debug dump (cooptest.inc)
+// the debug dump (cooptest_script.cpp)
 bool
 GuestBlipFromHost(int32 h)
 {
@@ -1783,7 +1768,7 @@ MiscPartKey(int part, const uint8 *body, int n, int entrySize, uint32 &key)
 	return true;
 }
 
-static void
+void
 SendMiscPart(MiscHeader &h, uint8 *out, int part, int n, int entrySize)	// the entries already sit in out past the header
 {
 	uint32 now = NowMs(), key = 0;
@@ -1807,8 +1792,7 @@ static void
 FillMiscHeader(MiscHeader &h)
 {
 	memset(&h, 0, sizeof(h));
-	h.magic = COOP_MISC_MAGIC;
-	h.version = MyVersion();
+	WireHead(h.head, COOP_MISC_MAGIC);
 	h.hostMs = CTimer::GetTimeInMilliseconds();
 	h.timeScale = CTimer::GetTimeScale();
 	h.lodScale = CRenderer::ms_lodDistScale;
@@ -2818,8 +2802,6 @@ GuestMiscFrame(void)
 	DrawHostScriptDraws();
 	MoveGarageDoors();
 }
-
-#include "coop_script_game.inc"
 
 int
 CCoop::ChecklistRows(void)

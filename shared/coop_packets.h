@@ -1,8 +1,9 @@
 // The co-op wire: every packet layout, magic, rate and per-packet count, the link states and the act bits. Plain structs, no engine:
 // the game's coop_game.h, included before this by coop_internal.h, supplies the three per-game sizes below. The text between a
-// "WIRE BEGIN" and a "WIRE END" line (comments and whitespace stripped) is hashed at build time into COOP_WIRE_HASH (tools/wirehash.cmake ->
-// coop_wire.h) and mixed into MyVersion: any change to a layout, a same-size one too, is a version by itself. Keep every wire
-// struct, flag enum and size constant inside a WIRE region; COOP_PROTOCOL (coop_game.h) is for rule changes the layout does not show.
+// "WIRE BEGIN" and a "WIRE END" line (comments and whitespace stripped) is the protocol's fixed layout: the build hashes it into
+// COOP_WIRE_HASH (tools/wirehash.cmake -> coop_wire.h), and coop_net.cpp refuses to compile until COOP_PROTOCOL_WIRE (coop_game.h)
+// names that hash, so a changed layout, a same-size one too, raises COOP_PROTOCOL by hand. Keep every fixed wire struct, flag enum and
+// size constant inside a WIRE region; data a build may go without is a tagged block (the end of this file, docs/WIRE.md).
 #pragma once
 #include <stddef.h>
 #include "coop_channel.h"	// CoopEvent (the state packet ends with them) and the integer typedefs
@@ -137,8 +138,7 @@ struct WorldPick
 
 struct PickHeader
 {
-	uint32 magic;
-	uint32 version;
+	CoopWireHead head;
 	uint16 n;
 	// the list is the nearest COOP_PICK_PER_PACKET of more: metres to the farthest one sent (0 = every pickup in range is in it); what the
 	// guest has nearer than that and the list lacks is gone
@@ -159,8 +159,7 @@ struct WorldFx
 
 struct FxHeader
 {
-	uint32 magic;
-	uint32 version;
+	CoopWireHead head;
 	uint16 n;
 	uint16 cutRange;	// as PickHeader: the nearest COOP_FX_PER_PACKET of more, metres to the farthest sent (0 = uncut)
 };
@@ -176,16 +175,14 @@ struct WorldEdit
 
 struct EditHeader
 {
-	uint32 magic;
-	uint32 version;
+	CoopWireHead head;
 	uint16 n;
 	uint16 pad;
 };
 
 struct WorldHeader
 {
-	uint32 magic;
-	uint32 version;
+	CoopWireHead head;
 	uint16 nObjs;
 	uint16 nFires;
 	// a full round (every script object the host has, 1 Hz): how many it holds; the guest hides its own objects the host no longer has
@@ -200,8 +197,7 @@ struct WorldHeader
 
 struct DmgHeader
 {
-	uint32 magic;
-	uint32 version;
+	CoopWireHead head;
 	uint16 n;
 	uint16 pad;
 };
@@ -321,7 +317,7 @@ static_assert(sizeof(NpcCrew) == 60, "NpcCrew has padding");
 // the new owner's engine takes the task up through the engine's own setters. Entities are named the same way on both sides (kind/ref).
 #define COOP_TASK_MAGIC 0x54534B31
 #define COOP_TASKS_PER_PACKET 8
-struct TaskHeader { uint32 magic; uint32 version; uint16 n, pad; };
+struct TaskHeader { CoopWireHead head; uint16 n, pad; };
 struct PedTask
 {
 	int32 id;	// the ped, by the host's handle
@@ -342,8 +338,7 @@ static_assert(sizeof(PedTask) == 60, "PedTask has padding");
 
 struct NpcHeader
 {
-	uint32 magic;
-	uint32 version;
+	CoopWireHead head;
 	uint16 nPeds, nVehs;
 	// names of the story characters in 4 of the 21 special-character model slots (Vice City; III had four): the list goes round the slots,
 	// 4 at a time
@@ -366,9 +361,8 @@ struct CoopPushed { int32 id1; float mat[9]; float pos[3], sp[3], tn[3]; };
 
 struct CoopPacket
 {
-	uint32 magic;
-	uint32 version;
-	uint32 hello;	// 1 = handshake, 0 = state
+	CoopWireHead head;	// head.hello: 1 while the sender is not linked yet (a hello: nothing in it is adopted), 0 linked
+	CoopHandshake shake;	// read before the rest (Receive): a build of another protocol may lay the rest out otherwise
 	float x, y, z;
 	float heading;
 	float speed;
@@ -405,7 +399,7 @@ struct CoopPacket
 	// state, not buttons: how many times the sender's own copy of its car gun has fired (a change = one shot for the host to make)
 	uint8 gunShots;
 	uint8 cannonOn;			// ... and whether its fire truck cannon sprays
-	// pad5[0]: the test steps' cue for the guest (cooptest.inc)
+	// pad5[0]: the test steps' cue for the guest (cooptest.cpp, Sending)
 	// hostWanted: the host's own wanted level (the guest's police rule leaves the cops nearer to a wanted host to it)
 	uint8 pad5[1], hostWanted;
 	// the turret/cannon angles of the car the sender sits in, thousandths of a radian: the gunner's angle however it turned it (stick,
@@ -427,8 +421,7 @@ struct CoopPacket
 	uint8 radio;		// radio station of the car the sender sits in, 0xFF on foot (the driver's choice reaches the other side's copy)
 	// hidden: bit 0 the script made the sender's player invisible (SET_PLAYER_VISIBLE 0): so is its avatar; bits 1-7 the power of its last
 	// throw x100 (0 none yet)
-	// the player line (its sample) the sender's player last said, and how many it has said: the avatar says each new one where it stands
-	uint8 lineSeq, hidden; uint16 line;
+	uint8 hidden, hiddenPad[3];
 	// host: when this game of its started (CCoop::Init); a new value while linked = the host loaded or restarted, the guest enters again
 	uint32 session;
 	// the other side's session as this side last saw it: a guest still on the host's old one sends the old world (its event queue, handles)
@@ -524,6 +517,19 @@ enum {
 };
 // WIRE END
 
+// a received state packet of n bytes: the length of its fixed part up to its last event, its blocks filling the rest exactly; -1 when it
+// is shorter than that, counts more events than a packet carries (they would overrun the CoopPacket it is copied into) or its blocks do
+// not fill the rest (a length past the end)
+inline int
+CoopStateSize(const uint8 *buf, int n)
+{
+	if(n < COOP_PACKET_SIZE(0)) return -1;
+	uint8 numEvents = buf[offsetof(CoopPacket, numEvents)];
+	if(numEvents > COOP_EVENTS_PER_PACKET || n < COOP_PACKET_SIZE(numEvents)) return -1;
+	int size = COOP_PACKET_SIZE(numEvents);
+	return CoopBlocksEach(buf + size, n - size, NULL, NULL) < 0 ? -1 : size;
+}
+
 // ---------------------------------------------------------------- breakable map objects
 // Lamp posts, hydrants, bins, fences: real CObjects made from map dummies near a player. The host simulates them; it sends the
 // ones that are not as the map placed them (moved, uprooted, damaged model, smashed), keyed by model and map position. The
@@ -544,7 +550,7 @@ struct BrkEntry {
 // the last two: windows (CGlass)
 enum { BRK_MOVING = 1, BRK_DAMAGED = 2, BRK_HIDDEN = 4, BRK_NOCOL = 8, BRK_CRACKED = 16, BRK_BROKEN = 32 };
 
-struct BrkHeader { uint32 magic, version; uint16 n, pad; };
+struct BrkHeader { CoopWireHead head; uint16 n, pad; };
 
 // str: the ~a~ insert of PRINT_STRING_IN_STRING
 // kind 0 small, 1 big (style = BIGMessages slot), 2 help
@@ -567,7 +573,8 @@ struct TextEntry {
 
 // + len bytes; ack 1: host to guest, offset = bytes received in order
 struct LogHeader {
-	uint32 magic, version, id;
+	CoopWireHead head;
+	uint32 id;
 	uint8 file, nfiles, ack, pad;
 	uint32 total, offset;
 	uint16 len, pad2;
@@ -576,7 +583,8 @@ struct LogHeader {
 
 struct TextHeader {
 	// pad: bits 0-3 this part, 4-7 the parts of the list (0 or 1: one packet), 8-15 the list's round
-	uint32 magic, version; uint16 n, pad;
+	CoopWireHead head;
+	uint16 n, pad;
 	// the mission's on-screen timer and counter: script variable offsets, their values and labels (the guest writes the values
 	// into its own, idle script space at the same offsets and lets COnscreenTimer draw and tick them)
 	uint32 timerOff, counterOff;
@@ -603,7 +611,7 @@ struct CutEv {
 };
 
 // base: the last event the host counts as before this packet's first (what it skips on purpose lies between them)
-struct CutHeader { uint32 magic, version; uint16 n, pad; uint32 base; };
+struct CutHeader { CoopWireHead head; uint16 n, pad; uint32 base; };
 
 // ---------------------------------------------------------------- garages, cranes, radar blips, clock, time scale
 // The guest runs no script, so none of this exists there: the host lists it and the guest builds and animates a copy.
@@ -637,7 +645,8 @@ enum {	// MiscHeader.part
 // dropped (reordered). part 255 = the header alone (sent when its fade, tint or time scale changes)
 // lodScale: the host's draw distance (CRenderer::ms_lodDistScale), the guest's while linked
 struct MiscHeader {
-	uint32 magic, version, hostMs;
+	CoopWireHead head;
+	uint32 hostMs;
 	float timeScale;
 	uint8 part, n, numCranes, fadeDir;
 	float fade, fadeTime;
@@ -832,3 +841,23 @@ enum {
 };
 #define COOP_TASK_NO_LIMIT 0xFFFF	// PedTask.left/waitLeft: no timer
 // WIRE END
+
+// ---------------------------------------------------------------- tagged blocks: optional data after the state packet's events
+// Outside the WIRE regions on purpose: a block, its tag and its feature bit come and go without a new protocol, because a receiver
+// skips a tag it does not know and a sender puts a block in only when both sides have its feature (WireCommon). The rules that keep
+// that true (docs/WIRE.md): a tag and a feature bit are never reused for other data; a block's struct only grows at its end, its new
+// fields reading 0 from an older sender (CoopBlockCopy); a block is at most COOP_BLOCK_MAX bytes. Tags below COOP_BLOCK_TAG_PLUGIN and
+// feature bits below COOP_FEAT_PLUGIN_SHIFT are the core's, the rest other plugins' (CoopRegisterBlock).
+enum {	// the core's block tags
+	COOP_BLOCK_PLAYER_LINE = 1
+};
+enum {	// the core's feature bits (CoopHandshake.features)
+	COOP_FEAT_PLAYER_LINE = 1	// the player line block: the other player's avatar says the lines its player says
+};
+// COOP_BLOCK_PLAYER_LINE: the player line (its sample) the sender's player last said, and how many it has said; the avatar says each new
+// one where it stands. In every state packet for 2 s after a new line (COOP_LINE_RESEND_MS), while both have the feature: a lost packet
+// loses no line, and a quiet player costs nothing
+struct BlockPlayerLine {
+	uint16 line;
+	uint8 seq, pad;
+};

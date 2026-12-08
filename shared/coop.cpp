@@ -1,4 +1,4 @@
-// Co-op core: link state machine, the frame (CCoop::Process), menu hold, HUD, joining, the test hooks (cooptest.inc).
+// Co-op core: link state machine, the frame (CCoop::Process), menu hold, HUD, joining, the calls into the test hooks (coop_test.h).
 #include "coop_internal.h"
 #ifdef __linux__
 #include <stdarg.h>
@@ -64,8 +64,6 @@ static char entryText[COOP_HOST_NAME];		// address being typed for F10
 #define COOP_LAST_FKEY 12
 // the key codes scanned for a typed address's first edit (ASCII)
 #define COOP_TYPED_KEYS 128
-// a test frame that never comes (COOP_* hooks naming a frame the run has not reached)
-#define COOP_FRAME_NEVER 0x3FFFFFFF
 // BesideHost (a host in a car): the nearest pavement node within PAVEMENT_M of a spot BEHIND_M behind the car, taken when over MIN_M from it
 #define COOP_BESIDE_PAVEMENT_M 30.0f
 #define COOP_BESIDE_BEHIND_M 8.0f
@@ -279,10 +277,6 @@ CCoop::MenuStart(int mode)
 	menuPending = mode;
 	FrontEndMenuManager.DoSettingsBeforeStartingAGame();
 }
-
-float CCoop::coopDensity = COOP_DENSITY;	// coop_game.h
-// vanilla's street life around each player with the pool at 84/140 (solo, together and apart measured alike)
-float CCoop::PedDensity(void) { return IsLinked() ? coopDensity : CIniFile::PedNumberMultiplier; }
 
 bool CCoop::HoldMode(void) { return menuMode != 0 && !holdReleased; }
 
@@ -815,29 +809,10 @@ StartJoin(const char *text, uint32 now)
 		JoinFailed("COULD NOT OPEN A CONNECTION.");
 }
 
-#ifdef COOP_TESTHOOKS
-#include "cooptest.inc"
+// aimlock (test builds): an instant-hit shot's target, from the game's shot line
 bool CCoop::TestAimPoint(CEntity *shooter, CVector &from, CVector &target) {
 	return CoopTest::AimPoint(shooter, from, target);
 }
-#else
-bool LocalPlaced(void) { return true; }
-static bool AutoReady(void) { return true; }
-static void RecordFrame(void) {}
-namespace CoopTest {	// a shipped game (CMake COOP_TESTHOOKS=OFF, tools/installer/build.sh): no test switch is compiled in
-bool autoDriving;
-void BothPlaced(void) {}
-void Frame(void) {}
-void BeforeReceive(void) {}
-void HostLinked(void) {}
-void GuestLinked(void) {}
-void FrameEnd(void) {}
-void PostWorld(void) {}
-void Sending(CoopPacket &) {}
-void Sensor(void) {}
-}
-bool CCoop::TestAimPoint(CEntity *, CVector &, CVector &) { return false; }
-#endif
 
 // host, linked, log: a script drives the host's car: where to, once a second (and once, what stands within 6 m when it starts)
 static void
@@ -1070,7 +1045,7 @@ FramePrelude(void)
 		lastCall = t;
 	}
 	++frames;
-	RecordFrame();
+	CoopTest::RecordFrame();
 	NetStats(MyName(), rttMs, NetTypeName);
 	cutCenterOn = isHost && CCutsceneMgr::IsRunning();
 	if(cutCenterOn) cutCenter = TheCamera.GetPosition();
@@ -1240,10 +1215,10 @@ ReadyFrame(CPad *pad, uint32 now)
 		rehostAt = 0;
 		autoRehost = true;
 	}
-	bool wantHost = FJust(pad, COOP_KEY_HOST) || wantOnline || mm == 1 || (autoMode && !strcmp(autoMode, "host") && AutoReady() && !rehostWait)
+	bool wantHost = FJust(pad, COOP_KEY_HOST) || wantOnline || mm == 1 || (autoMode && !strcmp(autoMode, "host") && CoopTest::AutoReady() && !rehostWait)
 		|| autoRehost;
 	bool wantJoin = FJust(pad, COOP_KEY_JOIN) || (mm == 3 && !menuTried)
-		|| (autoMode && (!strcmp(autoMode, "join") || !strcmp(autoMode, "joinentry")) && AutoReady()) || autoRejoin;
+		|| (autoMode && (!strcmp(autoMode, "join") || !strcmp(autoMode, "joinentry")) && CoopTest::AutoReady()) || autoRejoin;
 	// an automatic rejoin goes to the remembered address, no box
 	if(autoRejoin){
 		autoMode = "join";
@@ -1442,9 +1417,29 @@ AvatarCutsceneVisibility(void)
 	}
 }
 
+// ---------------------------------------------------------------- what the extras' registry asks of co-op (coop_plugins.h)
+int
+PluginRole(void)
+{
+	if(coopState == COOP_HOSTING) return COOP_ROLE_HOST;
+	if(coopState == COOP_JOINING) return COOP_ROLE_GUEST;
+	if(coopState == COOP_LINKED) return isHost ? COOP_ROLE_HOST : COOP_ROLE_GUEST;
+	return COOP_ROLE_NONE;
+}
+bool PluginLinked(void) { return coopState == COOP_LINKED; }
+int32 PluginLocalPed(void) { return FindPlayerPed() ? CPools::GetPedRef(FindPlayerPed()) : -1; }
+int32 PluginOtherPed(void) { return proxy ? proxyRef : -1; }
+
+// the extras' first frame point, when co-op's own frame ends (whichever return it takes)
+struct AfterReceivePoint {
+	~AfterReceivePoint() { CoopPluginsFrame(COOP_POINT_AFTER_RECEIVE); }
+};
+
 void
 CCoop::Process(void)
 {
+	CoopPluginsStart();	// the extras register before co-op's first frame can host or join
+	AfterReceivePoint point;
 	FramePrelude();
 	FramerateLock();
 	CoopTest::Frame();
@@ -1518,6 +1513,7 @@ CCoop::PostWorld(void)
 	if(!isHost && guest.guestActive) ValidateMirrors();
 	if(!isHost) OwnCarWarpHold();
 	if(!isHost) KineRestore();
+	CoopPluginsFrame(COOP_POINT_POST_WORLD);
 	PlaceGuestCar();
 	ApplyOwned();
 	ApplyContacts();
@@ -1528,6 +1524,7 @@ CCoop::PostWorld(void)
 	StuckPedWatch();
 	if(isHost) ExpireProjectileGhosts();
 	CoopTest::PostWorld();
+	CoopPluginsFrame(COOP_POINT_BEFORE_SEND);
 	uint32 now = NowMs();
 	SendDue(now);
 	OwnFrame();

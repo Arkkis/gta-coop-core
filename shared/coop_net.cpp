@@ -37,10 +37,20 @@ static_assert(sizeof(MiscHeader) + sizeof(MiscGame) <= COOP_MAX_PACKET
 
 static void Send(uint32 hello);
 
+// the wire's fixed layout is the protocol's: a changed WIRE region without a new protocol number would link two builds that read each
+// other's packets wrong
+static_assert(COOP_WIRE_HASH == COOP_PROTOCOL_WIRE, "the wire's fixed layout changed (a WIRE region of coop_packets.h, coop_channel.h or "
+	"coop_game.h): raise COOP_PROTOCOL in coop_game.h (and COOP_PROTOCOL_MIN with it, unless this build still reads the old layout) and set "
+	"COOP_PROTOCOL_WIRE to the COOP_WIRE_HASH of the build's gen/coop_wire.h (docs/WIRE.md)");
+static_assert(COOP_PROTOCOL_MIN <= COOP_PROTOCOL, "COOP_PROTOCOL_MIN is the oldest protocol this build speaks");
+static_assert(offsetof(CoopPacket, shake) == sizeof(CoopWireHead), "the handshake follows the head (Receive reads it before the rest)");
+
+// what must be the same in both games for any link: the game, its data files and the session key. The protocol and the features are
+// agreed in the handshake (Receive), not hashed: a build that only adds optional data still links with the one before
 uint32
 MyVersion(void)
 {
-	// protocol, data files and wire layout: fixed for the process. The session key is mixed in per call (it changes with the join address)
+	// fixed for the process. The session key is mixed in per call (it changes with the join address)
 	static uint32 base;
 	if(!base){
 		// the rest of the data warns only (SendContent): a data mod must not lock the players out
@@ -53,19 +63,211 @@ MyVersion(void)
 				printf("[COOP] version: %s not found from the working directory (the data-file part of the version check is empty)\n",
 					files[i]);
 		}
-		// and the wire layout: the build hashes the text of every WIRE region of the headers (coop_wire.h), so fields reordered
-		// or re-typed and flags renumbered change the version by themselves; the sizes below catch a header edited outside a region
-		static const uint32 layout[] = {
-			sizeof(CoopPacket), sizeof(NpcHeader), sizeof(NpcPed), sizeof(NpcVeh), sizeof(DmgHeader), sizeof(NpcDmg),
-			sizeof(WorldHeader), sizeof(WorldObj), sizeof(WorldFire), sizeof(BrkHeader), sizeof(BrkEntry), sizeof(EditHeader),
-			sizeof(WorldEdit), sizeof(CutHeader), sizeof(CutEv), sizeof(MiscHeader), sizeof(MiscGarage),
-			sizeof(MiscBlip), sizeof(MiscSphere), sizeof(MiscDraw), sizeof(MiscGame), sizeof(FxHeader), sizeof(WorldFx),
-			sizeof(PickHeader), sizeof(WorldPick), sizeof(TextHeader), sizeof(TextEntry), sizeof(LogHeader), sizeof(CoopEvent),
-		};
-		base = CoopVersionBase(COOP_PROTOCOL, sizes, 2, COOP_WIRE_HASH, layout, (int)ARRAY_SIZE(layout));
+		base = CoopVersionBase(COOP_GAME_NAME, sizes, 2);
 	}
 	// the session key: a peer without the same one reads as a version mismatch and is dropped before it is adopted (COOP_FAKEVERSION: test only)
 	return CoopVersionMix(base, CCoop::key, fakeVersion);
+}
+
+// ---------------------------------------------------------------- the wire: what this side advertises, what both have, the blocks
+// The handshake (docs/WIRE.md): every state packet carries the sender's protocol, the oldest it still speaks and its features; a packet
+// from a build that cannot talk with this one is refused as a version mismatch, otherwise both use the older protocol and the
+// features both have. Optional data rides as tagged blocks after the state packet's events, each behind a feature bit.
+struct WireAdvert {
+	uint16 protocol, protocolMin;
+	uint32 features;
+};
+// the other side's handshake as last agreed (Receive, from its state packets): not in coopLink, which a peer's restart resets after it
+static struct {
+	bool known;
+	uint16 protocol, protocolMin;	// the other side's
+	uint16 common;	// the protocol both speak
+	uint32 features;	// the other side's
+} peerWire;
+
+// a block type, the core's own or another plugin's (CoopRegisterBlock): its tag, the feature that puts it in, what fills and applies it
+struct WireBlockType {
+	uint8 tag;
+	uint32 feature;
+	const char *name;
+	int (*fill)(uint8 *out, int cap, void *ctx);	// this state packet's payload, at most cap bytes; returns its length (0: none this time)
+	void (*apply)(const uint8 *data, int len, void *ctx);	// the other side's payload (CoopBlockCopy into the block's struct)
+	void *ctx;	// given back to fill and apply (an extra's id: coop_plugins.cpp)
+};
+static int FillLineBlock(uint8 *out, int cap, void *) { return FillPlayerLineBlock(out, cap); }
+static void ApplyLineBlock(const uint8 *data, int len, void *) { ApplyPlayerLineBlock(data, len); }
+#define COOP_WIRE_BLOCK_TYPES 32
+static WireBlockType blockTypes[COOP_WIRE_BLOCK_TYPES] = {
+	{ COOP_BLOCK_PLAYER_LINE, COOP_FEAT_PLAYER_LINE, "player line", FillLineBlock, ApplyLineBlock, nil },
+};
+static int numBlockTypes = 1;
+// a range of optional event kinds another plugin applies (CoopRegisterEvents)
+struct WireEventRange {
+	int first, count;
+	uint32 feature;
+	void (*apply)(const CoopEvent &e, void *ctx);
+	void *ctx;
+};
+#define COOP_WIRE_EVENT_RANGES 8
+static WireEventRange eventRanges[COOP_WIRE_EVENT_RANGES];
+static int numEventRanges;
+static uint32 pluginFeatures;	// the feature bits other plugins registered
+
+static WireAdvert
+MyWire(void)
+{
+	WireAdvert w = { COOP_PROTOCOL, COOP_PROTOCOL_MIN, COOP_FEAT_PLAYER_LINE | pluginFeatures };
+	CoopTest::Advertise(w.protocol, w.protocolMin, w.features);
+	return w;
+}
+
+void
+WireHead(CoopWireHead &head, uint32 magic)
+{
+	head.magic = magic;
+	head.version = MyVersion();
+	head.sender = isHost ? COOP_PLAYER_HOST : COOP_PLAYER_GUEST;
+	head.hello = 0;
+	head.protocol = MyWire().protocol;
+}
+
+uint32 WireCommon(void) { return peerWire.known ? MyWire().features & peerWire.features : 0; }
+uint16 WireProtocol(void) { return peerWire.known ? peerWire.common : 0; }
+
+// a feature bit of the plugins' range, one bit
+static bool
+PluginFeatureOK(uint32 feature)
+{
+	return feature && !(feature & (feature - 1)) && feature >= (1u << COOP_FEAT_PLUGIN_SHIFT);
+}
+
+bool
+CoopRegisterFeature(uint32 feature, const char *name)
+{
+	if(!PluginFeatureOK(feature) || (pluginFeatures & feature)){
+		printf("[COOP] wire: feature %08x of %s refused: one free bit from %d\n", feature, name, COOP_FEAT_PLUGIN_SHIFT);
+		return false;
+	}
+	pluginFeatures |= feature;
+	printf("[COOP] wire: feature %08x of %s registered\n", feature, name);
+	return true;
+}
+
+bool
+CoopRegisterBlock(uint8 tag, uint32 feature, const char *name, int (*fill)(uint8 *out, int cap, void *ctx),
+	void (*apply)(const uint8 *data, int len, void *ctx), void *ctx)
+{
+	bool taken = false;
+	for(int i = 0; i < numBlockTypes; i++) taken |= blockTypes[i].tag == tag;
+	if(tag < COOP_BLOCK_TAG_PLUGIN || taken || !PluginFeatureOK(feature) || !fill || !apply || numBlockTypes == COOP_WIRE_BLOCK_TYPES){
+		printf("[COOP] wire: block %s (tag %d, feature %08x) refused: a free tag from %d, one feature bit from %d, room for %d types\n",
+			name, tag, feature, COOP_BLOCK_TAG_PLUGIN, COOP_FEAT_PLUGIN_SHIFT, COOP_WIRE_BLOCK_TYPES);
+		return false;
+	}
+	blockTypes[numBlockTypes++] = { tag, feature, name, fill, apply, ctx };
+	pluginFeatures |= feature;
+	printf("[COOP] wire: block %s registered (tag %d, feature %08x)\n", name, tag, feature);
+	return true;
+}
+
+bool
+CoopRegisterEvents(int first, int count, uint32 feature, void (*apply)(const CoopEvent &e, void *ctx), void *ctx)
+{
+	bool overlap = false;
+	for(int i = 0; i < numEventRanges; i++)
+		overlap |= first < eventRanges[i].first + eventRanges[i].count && eventRanges[i].first < first + count;
+	if(first < COOP_EV_PLUGIN || count < 1 || first + count > 256 || overlap || !PluginFeatureOK(feature) || !apply
+		|| numEventRanges == COOP_WIRE_EVENT_RANGES){
+		printf("[COOP] wire: event kinds %d..%d refused: free kinds from %d, one feature bit from %d\n", first, first + count - 1,
+			COOP_EV_PLUGIN, COOP_FEAT_PLUGIN_SHIFT);
+		return false;
+	}
+	eventRanges[numEventRanges++] = { first, count, feature, apply, ctx };
+	pluginFeatures |= feature;
+	printf("[COOP] wire: event kinds %d..%d registered (feature %08x)\n", first, first + count - 1, feature);
+	return true;
+}
+
+// an event of an optional kind: its plugin's handler applies it; one this build does not know is skipped (a newer build's)
+static void
+ApplyOptionalEvent(const CoopEvent &e)
+{
+	for(int i = 0; i < numEventRanges; i++)
+		if(e.kind >= eventRanges[i].first && e.kind < eventRanges[i].first + eventRanges[i].count){
+			eventRanges[i].apply(e, eventRanges[i].ctx);
+			return;
+		}
+	static uint32 said;
+	if(CoopEvery(said, 10000)) printf("[COOP] wire: event %u of optional kind %d unknown here: skipped\n", e.seq, e.kind);
+}
+
+// the blocks of this state packet after its events: each type whose feature both sides have
+static int
+FillBlocks(uint8 *buf, int cap)
+{
+	uint32 common = WireCommon();
+	int len = 0;
+	for(int i = 0; i < numBlockTypes; i++){
+		const WireBlockType &b = blockTypes[i];
+		if(!(common & b.feature)) continue;
+		uint8 data[COOP_BLOCK_MAX];
+		int bytes = b.fill(data, sizeof(data), b.ctx);
+		if(bytes > 0 && !CoopBlockAdd(buf, cap, &len, b.tag, data, Min(bytes, (int)sizeof(data)))){
+			static uint32 said;
+			if(CoopEvery(said, 10000)) printf("[COOP] wire: no room for block %s (%d bytes) in the state packet\n", b.name, bytes);
+		}
+	}
+	return len;
+}
+
+static void
+ApplyBlock(uint8 tag, const uint8 *data, int len, void *)
+{
+	for(int i = 0; i < numBlockTypes; i++)
+		if(blockTypes[i].tag == tag){
+			blockTypes[i].apply(data, len, blockTypes[i].ctx);
+			return;
+		}
+	static uint32 said;	// a newer build's block: skipped
+	if(CoopEvery(said, 10000)) printf("[COOP] wire: block tag %d unknown here: skipped\n", tag);
+}
+
+// the on-screen half of every refusal (the version, the session key, the protocol), at most every 10 s; true: log it now too
+static bool
+SayVersionMismatch(void)
+{
+	static uint32 lastWarn;
+	if(!CoopEvery(lastWarn, 10000)) return false;
+	Say(CCoop::key[0] ? "CO-OP VERSION OR KEY MISMATCH. BOTH PLAYERS NEED THE SAME VERSION, GAME FILES AND KEY. THIS GAME IS " COOP_VERSION "."
+		: "CO-OP VERSION MISMATCH. BOTH PLAYERS NEED THE SAME VERSION AND GAME FILES. THIS GAME IS " COOP_VERSION ".");
+	return true;
+}
+
+// a state packet's handshake: true when this build and the sender's can talk (then what they agreed is kept for the lists and the
+// blocks); a refusal is said as a version mismatch
+static bool
+AgreeWire(const CoopWireHead &head, const CoopHandshake &shake)
+{
+	WireAdvert me = MyWire();
+	uint16 common;
+	if(!CoopProtocolAgree(me.protocol, me.protocolMin, head.protocol, shake.protocolMin, &common)){
+		peerWire.known = false;
+		if(SayVersionMismatch())
+			printf("[COOP] VERSION MISMATCH: protocol theirs %u (speaks from %u), mine %u (speaks from %u) (version " COOP_VERSION ")\n",
+				head.protocol, shake.protocolMin, me.protocol, me.protocolMin);
+		return false;
+	}
+	bool changed = !peerWire.known || peerWire.protocol != head.protocol || peerWire.protocolMin != shake.protocolMin
+		|| peerWire.features != shake.features;
+	peerWire.known = true;
+	peerWire.protocol = head.protocol;
+	peerWire.protocolMin = shake.protocolMin;
+	peerWire.common = common;
+	peerWire.features = shake.features;
+	if(changed || coopState != COOP_LINKED)
+		printf("[COOP] wire: protocol %u here (from %u), %u there (from %u): talking %u; features here %08x, there %08x, both %08x\n",
+			me.protocol, me.protocolMin, head.protocol, shake.protocolMin, common, me.features, shake.features, me.features & shake.features);
+	return true;
 }
 
 // ---------------------------------------------------------------- the event channel (coop_internal.h: CoopEvent)
@@ -163,7 +365,9 @@ ApplyEvent(const CoopEvent &e)
 	case EV_MODS:
 		ApplyMods(e.game);
 		break;
-	default: printf("[COOP] event %u of unknown kind %d\n", e.seq, e.kind);
+	default:
+		if(e.kind >= COOP_EV_OPTIONAL) ApplyOptionalEvent(e);
+		else printf("[COOP] event %u of unknown kind %d\n", e.seq, e.kind);
 	}
 	host.oldLifeEvent = false;
 }
@@ -503,8 +707,6 @@ FillActions(CoopPacket &p)
 	p.moveSpeed = FindPlayerPed() ? (uint8)Min(255.0f, FindPlayerPed()->m_fMoveSpeed*COOP_STEPS_PER_S) : 0;
 	p.boatShots = localBoatShots;
 	p.vehRockets = localVehRockets;
-	p.lineSeq = localLineSeq;
-	p.line = localLine;
 	p.hidden = (CCoop::playerHidden ? HID_SCRIPT : 0) | (CCoop::throwPower << HID_THROW_SHIFT);
 	p.aimYaw = p.aimPitch = p.lookYaw = 0.0f;
 	memset(p.shotAt, 0, sizeof(p.shotAt));
@@ -568,10 +770,12 @@ Send(uint32 hello)
 	// zeroed whole: a field a branch leaves unset would go out as stack contents and spoil the zero packing
 	memset(&p, 0, sizeof(p));
 	CVector pos = FindPlayerCoors();
-	p.magic = COOP_MAGIC;
-	p.version = MyVersion();
+	WireHead(p.head, COOP_MAGIC);
+	p.head.hello = (uint8)hello;
+	WireAdvert me = MyWire();
+	p.shake.protocolMin = me.protocolMin;
+	p.shake.features = me.features;
 	p.ackGuestVeh = isHost ? host.guestCurVeh : -1;
-	p.hello = hello;
 	p.x = pos.x;
 	p.y = pos.y;
 	p.z = pos.z;
@@ -604,7 +808,7 @@ Send(uint32 hello)
 	FillGuestVitals(p);
 	FillSeatClaim(p);
 	FillActions(p);
-	if(BothInWorld() && LocalPlaced()) p.act |= COOP_ACT_READY;
+	if(BothInWorld() && CoopTest::LocalPlaced()) p.act |= COOP_ACT_READY;
 	p.evictVeh = host.evictVeh;
 	p.evictSeq = host.evictSeq;
 	p.eventAck = ev.ackIn;
@@ -614,7 +818,12 @@ Send(uint32 hello)
 	if(!isHost) FillProjectiles(p.proj);
 	FillClockWeather(p);
 	CoopTest::Sending(p);
-	Out(&p, COOP_PACKET_SIZE(p.numEvents));
+	// the fixed part up to its last event, then the blocks both sides have the features of (a hello carries none: nothing is agreed yet)
+	uint8 out[COOP_MAX_PACKET];
+	int len = COOP_PACKET_SIZE(p.numEvents);
+	memcpy(out, &p, len);
+	if(!hello) len += FillBlocks(out + len, (int)sizeof(out) - len);
+	Out(out, len);
 }
 
 // Packets by type: the header each one starts with (a shorter packet is dropped before the handler reads it) and the handler. The
@@ -868,7 +1077,8 @@ HandleStatePacket(const uint8 *buf, int n)
 {
 	CoopPacket p;
 	memset(&p, 0, sizeof(p));
-	memcpy(&p, buf, n);
+	int size = CoopStateSize(buf, n);	// checked by Receive; the blocks follow
+	memcpy(&p, buf, size);
 	// a NaN or a far-off float in it
 	if(!SanitizePacket(p)){
 		dbgBadSize++;
@@ -882,14 +1092,14 @@ HandleStatePacket(const uint8 *buf, int n)
 		ResetLink();
 	}
 	// older than one already taken: reordered on the way. Its events come again (resent until acked)
-	if(!p.hello && coopLink.havePingIn && !CoopNewer(p.pingMs, coopLink.lastPingIn)){
+	if(!p.head.hello && coopLink.havePingIn && !CoopNewer(p.pingMs, coopLink.lastPingIn)){
 		static uint32 said;
 		if(coopAudit && CoopEvery(said, 2000)){
 			printf("[COOP] state packet %d ms older than the last: dropped\n", (int32)(coopLink.lastPingIn - p.pingMs));
 		}
 		return;
 	}
-	if(!p.hello){
+	if(!p.head.hello){
 		coopLink.lastPingIn = p.pingMs;
 		coopLink.havePingIn = true;
 	}
@@ -931,7 +1141,7 @@ HandleStatePacket(const uint8 *buf, int n)
 	}
 	// the guest has not seen this host's new session yet (a load, a new game): its events, requests, pushed cars and car handles are of the
 	// old world (replayed after a load, old hits would land on whatever peds hold those handles now, and pickups taken, crimes)
-	bool oldWorld = isHost && !p.hello && p.peerSession != hostSession;
+	bool oldWorld = isHost && !p.head.hello && p.peerSession != hostSession;
 	if(oldWorld){
 		static uint32 said;
 		if(CoopEvery(said, 1000)){
@@ -947,14 +1157,17 @@ HandleStatePacket(const uint8 *buf, int n)
 	}
 	if(isHost && !oldWorld) ApplyProjectiles(p.proj);
 	// its events are not acknowledged either: the guest drops them when it sees the new session
-	if(!oldWorld) ReceiveEvents(p, !isHost && !(guest.guestActive && !p.hello));
+	if(!oldWorld) ReceiveEvents(p, !isHost && !(guest.guestActive && !p.head.hello));
 	if(isHost && !oldWorld) OwnRequests(p);
 	if(isHost && p.guestBusted != host.guestBustedSeen){
 		host.guestBustedSeen = p.guestBusted;
 		if(p.guestBusted) GuestArrestedThere();
 	}
-	if(!isHost && guest.guestActive && !p.hello) GuestTakesHostState(p);
-	if(!p.hello) AdoptRemoteState(p, oldWorld);
+	if(!isHost && guest.guestActive && !p.head.hello) GuestTakesHostState(p);
+	if(!p.head.hello){
+		AdoptRemoteState(p, oldWorld);
+		CoopBlocksEach(buf + size, n - size, ApplyBlock, nil);
+	}
 }
 
 void
@@ -970,8 +1183,12 @@ Receive(void)
 			dbgBadSize++;
 			continue;
 		}
-		uint32 magic;
-		memcpy(&magic, buf, 4);
+		CoopWireHead head;
+		if(!CoopReadHead(buf, n, &head)){
+			dbgBadSize++;
+			continue;
+		}
+		uint32 magic = head.magic;
 		const PacketType *type = nil;
 		for(int i = 0; i < (int)ARRAY_SIZE(packetTypes); i++) if(packetTypes[i].magic == magic) type = &packetTypes[i];
 		if(magic != COOP_MAGIC && !type){
@@ -987,26 +1204,37 @@ Receive(void)
 			dbgBadPeer++;
 			continue;
 		}
-		uint32 theirVersion;
-		if(!CoopPacketVersion(buf, n, &theirVersion)){
-			dbgBadSize++;
+		if(head.version != MyVersion()){	// another game, other game files or another key: refuse instead of showing a subtly wrong world
+			if(SayVersionMismatch())
+				printf("[COOP] VERSION MISMATCH: theirs %08x, mine %08x (version " COOP_VERSION ")\n", head.version, MyVersion());
 			continue;
 		}
-		if(theirVersion != MyVersion()){	// different protocol or game files: refuse instead of showing a subtly wrong world
-			static uint32 lastWarn;
-			if(CoopEvery(lastWarn, 10000)){
-				printf("[COOP] VERSION MISMATCH: theirs %08x, mine %08x (version " COOP_VERSION ")\n", theirVersion, MyVersion());
-				Say(CCoop::key[0] ? "CO-OP VERSION OR KEY MISMATCH. BOTH PLAYERS NEED THE SAME VERSION, GAME FILES AND KEY. THIS GAME IS " COOP_VERSION "."
-					: "CO-OP VERSION MISMATCH. BOTH PLAYERS NEED THE SAME VERSION AND GAME FILES. THIS GAME IS " COOP_VERSION ".");
+		// the other side's role: a host takes only its guest's packets, a guest only its host's (more players: the ids it expects)
+		if(!CoopFromPeer(head, isHost)){
+			dbgBadPeer++;
+			continue;
+		}
+		if(type){
+			// a list is laid out as its sender's protocol has it: read only once a state packet of that sender agreed on it (a list
+			// before that links nothing; the next one comes at its rate)
+			if(coopState != COOP_LINKED || !peerWire.known || head.protocol != peerWire.protocol) continue;
+			if(n < type->headerSize){
+				dbgBadSize++;
+				continue;
 			}
-			continue;
 		}
-		// the state packet is exactly COOP_PACKET_SIZE(numEvents) long, numEvents at most COOP_EVENTS_PER_PACKET: a larger count would
-		// overrun the CoopPacket on the stack and read events past the array
-		if(type ? n < type->headerSize : (n < COOP_PACKET_SIZE(0) || ((CoopPacket*)buf)->numEvents > COOP_EVENTS_PER_PACKET
-			|| n != COOP_PACKET_SIZE(((CoopPacket*)buf)->numEvents))){
-			dbgBadSize++;
-			continue;
+		else{
+			// the handshake first (its layout never changes): another protocol may lay out the rest otherwise
+			CoopHandshake shake;
+			if(!CoopReadHandshake(buf, n, &shake)){
+				dbgBadSize++;
+				continue;
+			}
+			if(!AgreeWire(head, shake)) continue;
+			if(CoopStateSize(buf, n) < 0){
+				dbgBadSize++;
+				continue;
+			}
 		}
 		if(!HavePeer() && coopState == COOP_HOSTING) AdoptPeer(from);
 		if(otherAddr){

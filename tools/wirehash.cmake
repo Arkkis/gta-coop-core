@@ -1,7 +1,8 @@
 # cmake -P tools/wirehash.cmake -DHEADERS=a.h,b.h -DOUT=coop_wire.h
 # Hashes the text between every "// WIRE BEGIN" and "// WIRE END" line of the headers, comments and whitespace stripped,
-# into #define COOP_WIRE_HASH: a changed packet layout (fields reordered or re-typed, a flag renumbered) changes the
-# co-op version by itself (MyVersion in coop_net.cpp). The file is rewritten only when the hash changes.
+# into #define COOP_WIRE_HASH: a changed packet layout (fields reordered or re-typed, a flag renumbered) fails the build
+# against the game's pin COOP_PROTOCOL_WIRE (coop_net.cpp) until COOP_PROTOCOL is raised (docs/WIRE.md). The file is rewritten
+# only when the hash changes.
 cmake_policy(SET CMP0012 NEW)	# while(TRUE) is a boolean: without it the container's cmake 3.30 (the Windows cross-build) read it as a variable, found no region and failed
 set(text "")
 string(REPLACE "," ";" HEADERS "${HEADERS}")
