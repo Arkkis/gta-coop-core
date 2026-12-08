@@ -77,8 +77,7 @@ table is where they are handed out; first come, never reused.
 | extra | uses | still missing |
 |---|---|---|
 | autosave after a mission | a frame point (the extra watches `CStats::MissionsPassed` itself, as the plugin's `MissionPassedWatch`), `role()` (the host saves) | nothing |
-| noclip, rear-mirror key | `COOP_POINT_POST_WORLD` (the pose after the world step), its own keys | nothing (local only) |
-| other player's car radio on foot | `otherPed()` (its car is the avatar's), a hook on the radio's car lookup of its own | nothing |
+| rear-mirror key | `COOP_POINT_POST_WORLD` (the pose after the world step), its own keys | nothing (local only) |
 | package and stunt hints | a block or event (host -> guest: the areas), `role()` | a draw point: the hint areas are drawn on the radar, inside a draw co-op's plugin already hooks |
 | skins / player models | `localPed()`, `otherPed()`, an event (the skin's name, <= 28 bytes) | the avatar is re-dressed by co-op (`DressAvatar`): a way to name the avatar's model; the original exe has no skinned player models |
 | partner in cutscenes | `otherPed()`, `role()` | a cutscene notification and a way to add a body to the guest's replayed cutscene: co-op's cutscene replay patches the cutscene manager's sites |
