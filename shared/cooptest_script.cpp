@@ -1129,7 +1129,10 @@ Hook_COOP_TESTCUT(void)
 			CCutsceneMgr::ms_cutsceneLoadStatus = 1;
 			CCoop::CutEvent(CUT_START_CUTSCENE);
 		}
-		if(frames == f0 + 400){
+		// COOP_TESTCUTEND: its end (400 frames on by default); a relink takes the 5 s link timeout and more, so a test of the open
+		// cutscene's replay to a rejoining guest needs a later end than 400 frames at 60 fps
+		int end = getenv("COOP_TESTCUTEND") ? EnvFrame("COOP_TESTCUTEND") : f0 + 400;
+		if(frames == end){
 			CCutsceneMgr::DeleteCutsceneData();
 			CCoop::CutEvent(CUT_CLEAR_CUTSCENE);
 		}

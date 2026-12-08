@@ -180,12 +180,12 @@ scn_guest_profile_running(){	# the guest picks up an uzi: its profile on disk ha
 	EXPECT guest "guest profile saved: .* 1 weapons with 300 ammo, armour 50" 2	# when it changed, and when the link dropped
 }
 scn_mission_select(){	# the CO-OP page's mission select: Drive Misty For Me (III) / The Party (VC) picked and started on the host; the guest gets its cutscene; the page grabbed
-	if [ "$gkey" = vc ]; then
-		RUN -t 60 -d "guest:cutscene replay [0-9]+: type 1 LAW_1A;host:frame dumped#3" -h "COOP_MENUMISSION=0@+2000 COOP_MISSIONLOG=1 COOP_PAUSEMENU=+12000 COOP_MENUCOOP=1 $(SHOT host +13000,30,3)" -g "COOP_AUDIT=1"
+	if [ "$gkey" = vc ]; then	# the plugin sends a script's 8-character names in lower case (vc/script.cpp), as the exe's files are named
+		RUN -t 60 -d "guest:cutscene replay [0-9]+: type 1 law_1a;host:frame dumped#3" -h "COOP_MENUMISSION=0@+2000 COOP_MISSIONLOG=1 COOP_PAUSEMENU=+12000 COOP_MENUCOOP=1 $(SHOT host +13000,30,3)" -g "COOP_AUDIT=1"
 		EXPECT host "test: menu mission 0 \\(LAW_1\\) picked"
 		EXPECT host "mission 3 launched"
 		EXPECT host "mission script lawyer1 at"
-		EXPECT guest "cutscene replay [0-9]+: type 1 LAW_1A"
+		EXPECT guest "cutscene replay [0-9]+: type 1 law_1a"
 		return
 	fi
 	RUN -t 60 -d "guest:cutscene replay [0-9]+: type 1 L3_DM;host:frame dumped#3" -h "COOP_MENUMISSION=2@+2000 COOP_MISSIONLOG=1 COOP_PAUSEMENU=+12000 COOP_MENUCOOP=1 $(SHOT host +13000,30,3)" -g "COOP_AUDIT=1"
@@ -1499,7 +1499,7 @@ scn_link_drop(){	# the host's socket closes: both sides time out, the host hosts
 	EXPECT guest "guest entered host world" 2
 }
 scn_late_join_cutscene(){	# the guest drops out while the host's cutscene runs and comes back into it: the open cutscene's setup is replayed again
-	RUN -t 70 -d "guest:\[COOP\] linked#2;guest:cutscene replay [0-9]+: type 1 jb#2;guest:test: guest cutscene loaded 1 running 1" -h "COOP_TESTCUT=+2000 COOP_DROPLINK=+4500 COOP_AUDIT=1" -g "COOP_TESTCUT=+2000 COOP_AUDIT=1"
+	RUN -t 70 -d "guest:\[COOP\] linked#2;guest:cutscene replay [0-9]+: type 1 jb#2;guest:test: guest cutscene loaded 1 running 1" -h "COOP_TESTCUT=+2000 COOP_TESTCUTEND=+20000 COOP_DROPLINK=+4500 COOP_AUDIT=1" -g "COOP_TESTCUT=+2000 COOP_AUDIT=1"
 	EXPECT guest "\[COOP\] linked" 2
 	EXPECT guest "cutscene replay [0-9]+: type 1 jb" 2
 	EXPECT guest "test: guest cutscene loaded 1 running 1"
@@ -1521,7 +1521,7 @@ scn_disconnect(){	# the guest picks CO-OP > DISCONNECT in its pause menu: the li
 }
 
 scn_menu_start(){	# a new game from the main menu's CO-OP HOST / JOIN: the host holds the script until the guest is in
-	RUN -m menu -t 90 -d "guest:guest entered host world" -h "COOP_SKIPINTRO=1 COOP_QUIET=1" -g "COOP_SKIPINTRO=1 COOP_QUIET=1"
+	RUN -m menu -t 90 -d "guest:guest entered host world;guest:test: both players placed;host:test: both players placed" -h "COOP_SKIPINTRO=1 COOP_QUIET=1" -g "COOP_SKIPINTRO=1 COOP_QUIET=1"
 	EXPECT host "menu: CO-OP > HOST from the main menu"	# the plugins: picked on the CO-OP page they put in the exe's menu
 	EXPECT guest "menu: CO-OP > JOIN from the main menu"
 	EXPECT host "\[COOP\] hosting"

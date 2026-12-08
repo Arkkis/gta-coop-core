@@ -31,7 +31,7 @@ the VC scenarios of its area with `core/tools/scn-repeat.sh` on a frozen plugin 
   own event type range and its own wire block (through D), its state kept outside co-op. A sample extra plugin proves it. Opus.
 - [x] **F. More than two players.** Decided 2026-12-08 (the user): stay at 2. No rewrite; slice D gives the wire a player id
   field so a later change need not break links again.
-- [ ] **G. `core/` as a git submodule** (`tools/core-submodule.sh`). Needs the work committed first: at the user's commit.
+- [x] **G. `core/` as a git submodule** (done 2026-12-08: `tools/core-submodule.sh` in each game repo, then `tools/core-dev.sh link`: git records the submodule commit, the working copy stays the symlink to the sibling checkout; `tools/core-dev.sh pin` before committing a game repo).
 
 ## Log
 - 2026-12-08 slice A: `iii/parity.cpp` git-mv'd to `iii/sync.cpp` (`GameParityHooks` is `GameSyncHooks`); moved in from `hooks.cpp`: flamethrower (`ShotHook`), contacts (`ContactOff`, `SimpleContactStub`, `ListContactStub`), kills (`KillHook`), windows (`GlassBefore/After`, `Glass{Coll,Soft,Bullet,Blast}Hook`) with their installs. Proof: asi-objcmp cmp iii and iii release: only `GameOptionalEngineHooks` (calls the renamed installer) and `GameParityHooks` -> `GameSyncHooks` differ, no other body; lock-build iii/vc debug+release rc 0; nettest 38/0; style-check no new (baseline re-keyed to the new path, same findings).

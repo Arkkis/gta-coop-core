@@ -2301,7 +2301,9 @@ ApplyHitToVehicle(const EvHit &h)
 static void
 ApplyHitToPed(const EvHit &h, CPed *p)
 {
-	if(p != proxy && p != host.sensor && !p->IsPlayer()){
+	// a blow that lands on one of the guest's own followers (it stands beside the guest's enemy) leaves the enemy as the fight's target:
+	// LeaderTarget sends no follower after one of its own
+	if(p != proxy && p != host.sensor && !p->IsPlayer() && (!host.sensor || p->m_leader != host.sensor)){
 		host.link.fightPed = h.target;
 		host.link.fightAt = NowMs();
 	}

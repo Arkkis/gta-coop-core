@@ -29,7 +29,3 @@
 #define fileno _fileno
 #define strcasecmp _stricmp
 #define strncasecmp _strnicmp
-
-// the VC pillion's crosshair (shared/vc/coop_game.h; asi/vc/sync.cpp draws it and frames its own camera so the rider sits below it): near the middle
-#define COOP_PILLION_CHAIR_X 0.5f
-#define COOP_PILLION_CHAIR_Y 0.45f

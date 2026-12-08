@@ -89,7 +89,7 @@ CCoop::AvatarHit(CPed *victim, CEntity *by, int weapon, float damage, int piece,
 	// here every tick
 	if(weapon == COOP_WEAPON_DROWNING || weapon == COOP_WEAPON_FALL) return true;
 	// the guest's attacker: its followers go for it
-	if(isHost && by && by->IsPed() && !fromPlayer && !((CPed*)by)->IsPlayer()){
+	if(isHost && by && by->IsPed() && !fromPlayer && !((CPed*)by)->IsPlayer() && (!host.sensor || ((CPed*)by)->m_leader != host.sensor)){
 		host.link.fightPed = CPools::GetPedRef((CPed*)by);
 		host.link.fightAt = NowMs();
 	}
