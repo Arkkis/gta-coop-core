@@ -1,0 +1,60 @@
+# source file (glob, relative to the game repo: core/ is this repo) -> the scenario areas a change there can break (core/tools/scn-select.py)
+# areas: net avatar shots cars peds world script jobs ui mods; "all": every area; "core": only the core tier (it always runs anyway)
+# {g}: the game directory (iii|vc) of the game repo. The FIRST matching row wins, so the order is the rule: a specific row goes before the glob that would also take its file
+# (scn-select.py file_areas). A file split out of a bigger one carries the areas of the code moved into it (the union of the old files' rows): a narrower row means a change there selects fewer scenarios.
+core/shared/coop_transport.*	net
+core/shared/coop_channel.*	net
+core/shared/coop_rules.*	net peds script jobs world cars
+core/shared/coop_packets.h	all
+core/shared/coop_net.cpp	net avatar cars
+core/shared/coop_logs.cpp	net
+core/shared/coop_content.cpp	net mods
+core/shared/coop_os.*	net
+core/shared/coopupnp.*	net
+core/shared/coop.cpp	all
+core/shared/coop.h	all
+core/shared/coop_internal.h	all
+core/shared/coop_state.h	all
+core/shared/coop_contract.h	all
+core/shared/coop_types.h	all
+core/shared/engine_base.h	all
+core/shared/engine_inline.h	all
+core/shared/coop_missing.inc	all
+core/shared/coop_avatar.cpp	avatar shots cars
+core/shared/coop_avatar_model.cpp	avatar script
+core/shared/coop_remote_state.cpp	avatar cars shots
+core/shared/coop_vehgun.cpp	avatar cars shots
+core/shared/coop_script_car.cpp	peds cars script jobs
+core/shared/coop_mirror.cpp	peds cars world
+core/shared/coop_doors.cpp	peds cars world
+core/shared/coop_anim.cpp	avatar peds
+core/shared/coop_npclist.cpp	peds cars world
+core/shared/coop_ownership.cpp	peds cars world avatar shots
+core/shared/coop_audit.cpp	peds cars world avatar
+core/shared/coop_world.cpp	world shots
+core/shared/coop_script.cpp	script jobs
+core/shared/coop_script_cmds_*.inc	script jobs
+core/shared/coop_profile.cpp	script jobs
+core/shared/coop_standin.cpp	net avatar cars peds shots script jobs
+core/shared/coop_sidejob.cpp	peds shots script jobs
+core/shared/cooptest*.inc	core
+shared/{g}/coop_mirror_game.inc	peds cars world
+shared/{g}/coop_script_game.inc	script jobs
+shared/{g}/coop_sidejob_game.inc	script jobs
+shared/{g}/cooptest_game.inc	core
+shared/{g}/*	all
+{g}/hooks.cpp	shots cars avatar world peds
+{g}/veh.cpp	cars jobs
+{g}/script.cpp	script jobs
+{g}/cutscene.cpp	script
+{g}/ui.cpp	ui net
+{g}/*	all
+{g}/engine/*	all
+{g}/addr/*	all
+core/src/coreui.cpp	ui net
+core/src/*	all
+core/shim/*	all
+core/tools/scn-lib.sh	core
+core/tools/asi-scn.sh	core
+core/tools/asi-pair.sh	core
+core/tools/asi-run.sh	core

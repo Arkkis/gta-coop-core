@@ -1,0 +1,182 @@
+// The avatar's model and the player's outfit: which model each player wears, claimed and filled for the avatar, and the player of a
+// mission's cutscene in the outfit of whoever started it.
+#include "coop_internal.h"
+#include "Directory.h"
+#include "CdStream.h"
+
+// test switch, read once (release reads none: TestEnv)
+static const bool avatarTaken = TestEnv("COOP_AVATARTAKEN") != nil;	// as if a mod had the avatar's usual model id
+
+// The player's model: MI_PLAYER is a special model the script's outfits swap by name. `outfit` is the one the script last asked for
+// (or the model another mod loaded, TrackPlayerModel); the other player's avatar wears the outfit its packets name.
+static char outfit[24] = "player";
+
+static bool
+HaveSpecial(const char *name)
+{
+	uint32 pos, size;
+	return CStreaming::ms_pExtraObjectsDir->FindItem(name, pos, size);
+}
+
+// MI_PLAYER is not the outfit the script asked for (another mod loaded another model)
+bool CCoop::PlayerWearsOtherModel(void) {
+	return CGeneral::faststrcmp(CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName(), outfit) != 0;
+}
+bool CCoop::SetPlayerOutfit(const char *name) {
+	if(!CGeneral::faststricmp(outfit, name)) return false;
+	strncpy(outfit, name, sizeof(outfit) - 1);
+	return true;
+}
+const char *LocalOutfit(void) { return outfit; }
+// The outfit is the model the player wears, not only what a script asked for. Another mod can load the player another
+// outfit itself (a player randomizer: each game would show both players in its own pick)
+void
+TrackPlayerModel(void)
+{
+	CBaseModelInfo *mi = CModelInfo::GetModelInfo(COOP_MODEL_PLAYER);
+	const char *name = mi ? mi->GetModelName() : nil;
+	if(!name || !name[0] || !CGeneral::faststricmp(name, outfit) || !HaveSpecial(name)) return;
+	printf("[COOP] player model %s, outfit was %s: the other player sees this one\n", name, outfit);
+	int i = 0;
+	for(; name[i] && i < (int)sizeof(outfit) - 1; i++) outfit[i] = tolower(name[i]);
+	outfit[i] = '\0';
+}
+// a mission's outfit change: the guest's packets say so a round trip later
+static const char *RemoteOutfit(void) {
+	if(isHost && host.link.guestOutfitAt && (int32)(NowMs() - host.link.guestOutfitAt) < 1500) return host.link.guestOutfit;
+	return remote.outfit[0] ? remote.outfit : "player";
+}
+
+int coopAvatarModel = COOP_AVATAR_ID;	// COOP_MODEL_COOPAVATAR
+// The avatar's ped model, claimed once every data file is read: the game's usual id, or, when a mod's data files define a model
+// there, the highest free one. Its model is filled by RequestSpecialModel. False when every model slot is taken: the avatar
+// then wears the player's model.
+bool
+ClaimAvatarModel(void)
+{
+	// the model info claimed (process-wide: checked against the slot at every call
+	static CBaseModelInfo *mine;
+	if(mine && CModelInfo::GetModelInfo(coopAvatarModel) == mine) return true;
+	int id = COOP_AVATAR_ID;
+	bool taken = CModelInfo::GetModelInfo(id) || avatarTaken;	// test only: as if a mod had the usual id
+	if(taken) for(id = MODELINFOSIZE-1; id > 0 && CModelInfo::GetModelInfo(id); id--);
+	if(id == 0){	// the search found no free slot (model 0 is the game's own)
+		static bool said;
+		if(!said){
+			said = true;
+			printf("[COOP] avatar model: id %d is taken and no model slot is free: the avatar wears the player's model\n", COOP_AVATAR_ID);
+		}
+		return false;
+	}
+	CPedModelInfo *mi = CModelInfo::AddPedModel(id);
+	mi->SetModelName("coopav");
+	mine = mi;
+	coopAvatarModel = id;
+	if(taken) printf("[COOP] avatar model: id %d is taken, %d used\n", COOP_AVATAR_ID, id);
+	return true;
+}
+
+int
+AvatarModel(void)
+{
+	const char *want = RemoteOutfit();
+	if(!CGeneral::faststricmp(want, outfit)) return COOP_MODEL_PLAYER;	// one model: both players in one outfit
+	// no such outfit here (III's plain "player" is MI_PLAYER's own): the player's own model
+	if(!HaveSpecial(want)) return COOP_MODEL_PLAYER;
+	if(!ClaimAvatarModel()) return COOP_MODEL_PLAYER;
+	CPedModelInfo *mi = (CPedModelInfo*)CModelInfo::GetModelInfo(COOP_MODEL_COOPAVATAR);
+	if(CGeneral::faststrcmp(mi->GetModelName(), want)){
+		printf("[COOP] avatar model: %s -> %s\n", mi->GetModelName(), want);
+		CCoop::AvatarUndress(COOP_MODEL_COOPAVATAR);
+		PurgeModelUsers(COOP_MODEL_COOPAVATAR);
+		CPedModelInfo *pm = (CPedModelInfo*)CModelInfo::GetModelInfo(COOP_MODEL_PLAYER);
+		mi->m_animGroup = pm->m_animGroup;
+		mi->m_pedType = pm->m_pedType;
+		mi->m_pedStatType = pm->m_pedStatType;
+		mi->m_carsCanDrive = pm->m_carsCanDrive;
+		if(!mi->GetColModel()) mi->SetColModel(pm->GetColModel());	// peds share one (CTempColModels::ms_colModelPed1)
+		CStreaming::RequestSpecialModel(COOP_MODEL_COOPAVATAR, want, STREAMFLAGS_DONT_REMOVE | STREAMFLAGS_DEPENDENCY);
+	}
+	return COOP_MODEL_COOPAVATAR;
+}
+
+bool IsAvatarModel(int mi) { return mi == COOP_MODEL_PLAYER || mi == COOP_MODEL_COOPAVATAR; }
+
+static bool
+ModelReady(int m)	// loaded now (a special model the streaming may have dropped is asked for and waited for)
+{
+	if(m != COOP_MODEL_PLAYER && !CStreaming::HasModelLoaded(m)){
+		CStreaming::RequestModel(m, STREAMFLAGS_DONT_REMOVE | STREAMFLAGS_DEPENDENCY);
+		CTimer::Stop();
+		CStreaming::LoadAllRequestedModels(false);
+		CTimer::Update();
+	}
+	return CModelInfo::GetModelInfo(m)->GetRwObject() != nil;
+}
+
+// The player in a mission's cutscene is whoever picked the mission up, in that player's outfit, on both games: the starter's own game
+// uses MI_PLAYER, the other game the avatar's model (the starter's outfit).
+int
+CCoop::CutscenePlayerModel(int modelId, bool byGuest)
+{
+	if(modelId != COOP_MODEL_PLAYER || coopState != COOP_LINKED || !haveRemote) return modelId;
+	// the hero leads, whose he is: the host's, shown in the host's outfit on both screens (VC's scenes mostly use CSPLAY, kept as it is)
+	if(GameCutHeroLeads()){
+		int m = isHost ? COOP_MODEL_PLAYER : AvatarModel();
+		if(!ModelReady(m)) m = COOP_MODEL_PLAYER;
+		printf("[COOP] cutscene player: the hero leads, model %d (%s)\n", m, CModelInfo::GetModelInfo(m)->GetModelName());
+		return m;
+	}
+	if(byGuest == IsGuest()){
+		printf("[COOP] cutscene player: the %s started the mission, its own model (%s)\n",
+			byGuest ? "guest" : "host", CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName());
+		return COOP_MODEL_PLAYER;
+	}
+	int m = AvatarModel();
+	if(!ModelReady(m)){
+		printf("[COOP] cutscene player: the other player's model %s did not load, own used\n", CModelInfo::GetModelInfo(m)->GetModelName());
+		m = COOP_MODEL_PLAYER;
+	}
+	printf("[COOP] cutscene player wears the %s's outfit: model %d (%s)\n",
+		byGuest ? "guest" : "host", m, CModelInfo::GetModelInfo(m)->GetModelName());
+	return m;
+}
+
+// both: the avatar's model requested when it has none, put back after an undress, re-dressed when the player's outfit or skin changed
+void
+DressAvatar(void)
+{
+	TrackPlayerModel();
+	int avModel = proxy ? AvatarModel() : COOP_MODEL_PLAYER;
+	RwObject *skin = CModelInfo::GetModelInfo(avModel)->GetRwObject();
+	// its model is gone and nothing else asks for it back
+	if(proxy && !proxy->m_rwObject && !skin && !CStreaming::HasModelLoaded(avModel)){
+		static uint32 lastAsk;
+		if(CoopEvery(lastAsk, 1000)){
+			printf("[COOP] avatar has no model: requesting %d (%s), undressed %d, cutscene %d\n",
+				avModel, CModelInfo::GetModelInfo(avModel)->GetModelName(), (int)avatarUndressed, (int)CCutsceneMgr::IsRunning());
+		}
+		CStreaming::RequestModel(avModel, STREAMFLAGS_DONT_REMOVE | STREAMFLAGS_DEPENDENCY);
+	}
+	if(proxy && avatarUndressed && skin){
+		avatarUndressed = false;
+		if(!proxy->m_rwObject){
+			proxy->m_modelIndex = -1;
+			proxy->SetModelIndex(avModel);
+		}
+		if(!proxy->bInVehicle) CWorld::Add(proxy);
+		else{
+			if(!proxy->m_movingListNode) proxy->AddToMovingList();
+			GiveSitAnim(proxy);	// re-dressed in its seat (an outfit change while seated): the new clump has no sit pose
+		}
+	}
+	// the script changed the player's outfit (both sides replay it) or a player its skin: dress the avatar alike
+	if(proxy && proxy->m_rwObject && skin && !proxy->bInVehicle
+		&& (proxy->GetModelIndex() != avModel
+			|| RpAtomicGetGeometry(GetFirstAtomic((RpClump*)proxy->m_rwObject)) != RpAtomicGetGeometry(GetFirstAtomic((RpClump*)skin)))){
+		proxy->DeleteRwObject();
+		proxy->m_modelIndex = -1;
+		proxy->SetModelIndex(avModel);
+		printf("[COOP] avatar re-dressed as %s\n", CModelInfo::GetModelInfo(avModel)->GetModelName());
+	}
+}

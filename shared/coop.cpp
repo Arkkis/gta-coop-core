@@ -1,0 +1,1546 @@
+// Co-op core: link state machine, the frame (CCoop::Process), menu hold, HUD, joining, the test hooks (cooptest.inc).
+#include "coop_internal.h"
+#ifdef __linux__
+#include <stdarg.h>
+#endif
+#include "CarAI.h"
+#include "PathFind.h"
+#include "GenericGameStorage.h"
+#include "Bridge.h"
+#include "Phones.h"
+#include "Restart.h"
+#include "AnimBlendAssocGroup.h"
+
+static void LeaveHold(void);
+// the HUD text the co-op screens draw: proportional, left-justified, no backdrop (the caller sets alignment and style)
+static void HudFontPlain(void){
+	CFont::SetRightJustifyOff();
+	CFont::SetJustifyOff();
+	CFont::SetBackgroundOff();
+	CFont::SetPropOn();
+}
+static void GuestEnter(void);
+static const char* LocalAddress(void);
+static void UpdateFriendBlip(void);
+static void StartJoin(const char *text, uint32 now);
+CoopHost host;
+CoopGuest guest;
+CoopLink coopLink;
+uint32 processStartMs = NowMs();	// static initialisation: the start-up cost of a test run (log started, both players placed)
+
+// ---- the globals this file defines, by who writes them (the rest of each subsystem's state is its own file's)
+// the link: coop.cpp's state machine
+int coopState = COOP_LOCKED;
+bool autoRehost, autoRejoin;
+// the host hosting again after its guest left keeps its router mapping (a removal on its thread and a new mapping would race)
+static bool rehostOnline;
+// ... and waits until then: hosting at once would take the old guest's packets before the guest timed out itself, with only the host's
+// link reset (its events restart at 1 under the guest's ack and are ignored there)
+static uint32 rehostAt;
+static bool userLeft;	// DISCONNECT picked: the link-loss path below runs at once, without the rejoin or rehost a lost link gets
+uint32 hostSession;	// this game's start (ms), set by coop_standin.cpp
+bool isHost;
+int frames;	// CCoop::Process calls
+// the menu and the join box: coop.cpp; menuPending is set by the front end (the plugin's ui.cpp)
+bool coopAudit = getenv("COOP_AUDIT") != nil;
+// test switches, read once (release reads none: TestEnv); the code they change stays where it runs in the frame
+static const bool hitBuildingsLog = LogEnv("COOP_HITBUILDINGS") != nil;	// the host car's touches log buildings too
+static const bool drawLog = LogEnv("COOP_DRAWLOG") != nil;	// how many frames had script draws, once a second
+static const char *const quietEnv = TestEnv("COOP_QUIET");	// a runner's quiet mode (COOP_QUIET=0 turns it back off)
+static const char *const setFps = TestEnv("COOP_SETFPS");	// the runner's frame rate, not the lock
+static const bool keepWanted = TestEnv("COOP_KEEPWANTED") != nil;	// a quiet run keeps its wanted level
+static const bool forceReady = TestEnv("COOP_FORCE") != nil;	// co-op ready before the first mission passed
+static const char *const typedAddress = TestEnv("COOP_TYPE");	// typed into the address box, entered by itself
+static const char *const autoLink = TestEnv("COOP_AUTO");	// host|hostonline|join|joinentry by itself
+char CCoop::key[32];
+static bool entryHidden;		// the box holds the saved address, shown as a label until the player edits it
+static char entryText[COOP_HOST_NAME];		// address being typed for F10
+// the F keys: the default actions' numbers as FJust counts them (host, join, online; CCoop::keys is indexed from the first), and the last F
+// key number (a key above it is a character's code)
+#define COOP_ADDR_FILE "coop.txt"	// the address F10 joins, remembered from the last time
+#define COOP_KEY_HOST 8
+#define COOP_KEY_JOIN 9
+#define COOP_KEY_ONLINE 10
+#define COOP_LAST_FKEY 12
+// the key codes scanned for a typed address's first edit (ASCII)
+#define COOP_TYPED_KEYS 128
+// a test frame that never comes (COOP_* hooks naming a frame the run has not reached)
+#define COOP_FRAME_NEVER 0x3FFFFFFF
+// BesideHost (a host in a car): the nearest pavement node within PAVEMENT_M of a spot BEHIND_M behind the car, taken when over MIN_M from it
+#define COOP_BESIDE_PAVEMENT_M 30.0f
+#define COOP_BESIDE_BEHIND_M 8.0f
+#define COOP_BESIDE_MIN_M 5.0f
+// main-menu co-op start: a new game that holds the story right after the player exists until the friend has linked
+int menuPending, menuMode;	// 1 host, 2 host online, 3 join
+static int menuKey;	// a pause-menu choice standing in for an F key this frame
+uint8 CCoop::keys[4] = { 9, 10, 11, 'V' };
+int8 CCoop::fpsSetting = 1;	// 60 fps unless the settings file says otherwise
+int CCoop::frameCap;
+bool holdReleased, menuTried;
+CRunningScript *heldScript;
+// the script commands' replay (coop_script.cpp and the games' script code write them)
+bool CCoop::scriptHoldsPlayer;
+bool CCoop::playerHidden;
+bool CCoop::guestDetonates;
+void *CCoop::guestLocateScript;
+bool CCoop::missionByGuest;
+void *CCoop::runningScript;
+int CCoop::scriptCmd, CCoop::lastLaunch;
+unsigned CCoop::scriptCmdIp;
+bool CCoop::exitKeyHeldAtWarp;
+bool CCoop::guestOnlyHold;
+// the other player's state: written by coop_net.cpp's Receive (haveRemote also by coop.cpp's link loss)
+CoopPacket remote;
+uint32 remoteAtMs;
+bool haveRemote;
+bool remoteReady;
+int otherClaim = -1;		// vehicle handle the other player sits in or approaches
+bool otherClaimDriver;	// ...and whether that is the driver seat
+uint32 otherClaimTime;
+float rttMs;	// smoothed round trip
+// the avatar: coop_avatar.cpp (avatarUndressed and proxy also by the mirror and stand-in files)
+CCivilianPed *proxy;
+int32 proxyRef;	// its handle, made with it: a freed slot made again holds another ped (ValidateMirrors)
+bool avatarUndressed;	// out of the world while the player model reloads
+int proxyWeapon = -1;
+// test runs: the frame the guest entered the host world (host: linked with it); "entered" = 30 frames later
+int enteredFrame = -1;
+
+// a new link, or the guest restarted: nothing compared with the last peer's state carries over (guest.link goes at GuestEnter)
+void
+ResetLink(void)
+{
+	memset(&coopLink, 0, sizeof(coopLink));
+	coopLink.linkedAt = NowMs();
+	coopLink.avatarLine = -1;
+	coopLink.claimSent = SeatClaimSeen();
+	memset(&host.link, 0, sizeof(host.link));
+	host.link.guestClaimSeen = SeatClaimSeen();
+	ClearAvatarStates();
+}
+
+const char *
+CCoop::KeyName(int which)
+{
+	static char b[4][4];
+	int k = keys[which];
+	if(k <= COOP_LAST_FKEY) snprintf(b[which], sizeof(b[which]), "F%d", k);
+	else snprintf(b[which], sizeof(b[which]), "%c", k);
+	return b[which];
+}
+// n: the action's default F key as GetFJustDown counts it (8 host, 9 join, 10 online), which the pause menu's choices stand in as
+static bool
+FJust(CPad *pad, int n)
+{
+	int k = CCoop::keys[n - COOP_KEY_HOST];
+	return (k <= COOP_LAST_FKEY ? pad->GetFJustDown(k - 1) : CPad::NewKeyState.VK_KEYS[k] && !CPad::OldKeyState.VK_KEYS[k]) || menuKey == n;
+}
+// F9, F10 or the online key went down this frame
+static bool
+AnyCoopKey(CPad *pad)
+{
+	return FJust(pad, COOP_KEY_HOST) || FJust(pad, COOP_KEY_JOIN) || FJust(pad, COOP_KEY_ONLINE);
+}
+// a character of a join address: host[:port][/key] (a digit, one of . : - /, or a capital: the typed keys are upper case)
+static bool
+AddrChar(int c)
+{
+	return (c >= '0' && c <= '9') || c == '.' || c == ':' || c == '-' || c == '/' || (c >= 'A' && c <= 'Z');
+}
+void
+CCoop::Disconnect(void)
+{
+	printf("[COOP] menu: disconnect (state %d)\n", coopState);
+	if(coopState == COOP_LINKED){
+		userLeft = true;
+		return;
+	}
+	if(coopState == COOP_HOSTING || coopState == COOP_JOINING || coopState == COOP_ENTERING){
+		bool hosting = coopState == COOP_HOSTING;
+		CloseSocket();
+		haveRemote = false;
+		CoopUpnpStop();
+		autoRejoin = autoRehost = false;
+		rehostAt = 0;
+		coopState = COOP_READY;
+		Say(hosting ? "STOPPED HOSTING." : "DISCONNECTED.");
+		return;
+	}
+	Say("NOT CONNECTED.");
+}
+void CCoop::MenuKey(int fkey) {
+	menuKey = fkey;
+	printf("[COOP] menu: as F%d\n", fkey + 1);
+}
+const char *
+CCoop::StatusText(void)
+{
+	static char buf[64];
+	if(coopState == COOP_LOCKED) snprintf(buf, sizeof(buf), "LOCKED UNTIL THE FIRST MISSION");
+	else if(coopState == COOP_READY) snprintf(buf, sizeof(buf), "NOT LINKED, VERSION " COOP_VERSION);
+	else if(coopState == COOP_HOSTING) snprintf(buf, sizeof(buf), "HOSTING, WAITING");
+	else if(coopState == COOP_JOINING || coopState == COOP_ENTERING) snprintf(buf, sizeof(buf), "JOINING");
+	else snprintf(buf, sizeof(buf), "%s, %.0f MS, %d FPS", isHost ? "HOST" : "GUEST", rttMs, frameCap ? frameCap : RsGlobal.maxFPS);
+	return buf;
+}
+static void LeaveHold(void)
+{
+	holdReleased = true;
+	if(heldScript){
+		heldScript->m_nWakeTime = 0;
+		heldScript = nil;
+	}
+}
+
+
+void
+Say(const char *text)
+{
+	static wchar buf[512];	// sized for the content warning's list of files
+	char cut[512];
+	snprintf(cut, sizeof(cut), "%s", text);
+	AsciiToUnicode(cut, buf);
+	CMessages::AddMessageJumpQ(buf, strlen(cut) > 120 ? 10000 : 5000, 0);
+}
+
+
+bool
+IsProxyEntity(CEntity *e)
+{
+	return CCoop::IsProxy(e);
+}
+
+bool
+CCoop::IsGuestCar(CVehicle *v)
+{
+	return isHost && v && v == GuestCar();
+}
+
+// host: the car the guest sits in (the host's copy of it), nil when it sits in none
+CVehicle *
+GuestCar(void)
+{
+	return host.guestCurVeh >= 0 ? CPools::GetVehicle(host.guestCurVeh) : nil;
+}
+
+// guest: a mirror blowing up on its own screen is a wreck the host does not have (a wreck takes no hits and the host's script never sees it
+// die). A mirror's wreck comes from the host's list; one this game owns or drives is its own.
+bool
+CCoop::BlowUpBlocked(CVehicle *v, void *caller)
+{
+	if(!IsGuest() || !guest.guestActive) return false;
+	MirrorVeh *m = FindMirrorVeh(v);
+	if(!m || m->owned || Predicting(v)) return false;
+	static uint32 last;
+	if(CoopEvery(last, 1000)){
+		printf("[COOP] mirror car %d (model %d) was about to blow up HERE, the host's is %s: blocked (from +0x%lx, health %.0f, damaged by %s, can be damaged %d)\n",
+			m->id, v->GetModelIndex(), v->GetStatus() == STATUS_WRECKED ? "wrecked already" : "intact",
+			(unsigned long)((uintptr_t)caller - CoopCodeBase()), v->m_fHealth, v->m_pDamageEntity ? "something" : "nothing",
+			(int)v->bCanBeDamaged);
+	}
+	return true;
+}
+
+bool
+CCoop::IsMirror(CEntity *e)
+{
+	if(!e) return false;
+	if(isHost) return FindOwnedVeh(e) != nil;	// a car the guest simulates (ownership): placed here, no AI
+	MirrorVeh *m = FindMirrorVeh(e);
+	return guest.guestActive && m && !m->owned;	// an owned mirror is this guest's own to simulate
+}
+
+bool
+CCoop::IsMirrorPed(CEntity *e)
+{
+	if(!e) return false;
+	if(isHost) return FindOwnedPed(e) != nil;
+	MirrorPed *m = FindMirrorPed(e);
+	return guest.guestActive && m && !m->owned;
+}
+
+bool
+CCoop::IsAvatarHarmless(CEntity *attacker)
+{
+	// a mirrored ped only looks like it shoots; a ped the guest owns (a cop chasing it) shoots and hits for real here, or its cops could
+	// not hurt the guest
+	if(guest.guestActive && attacker){
+		MirrorPed *m = FindMirrorPed(attacker);
+		if(m && !m->owned) return true;
+	}
+	// the host's copy of a ped the guest owns: its shots are shown (ShowPedShots), the guest's game decides them
+	if(isHost && attacker && FindOwnedPed(attacker)) return true;
+	return IsProxy(attacker) && !host.applyingHit;
+}
+
+void
+CCoop::MenuStart(int mode)
+{
+	menuPending = mode;
+	FrontEndMenuManager.DoSettingsBeforeStartingAGame();
+}
+
+float CCoop::coopDensity = COOP_DENSITY;	// coop_game.h
+// vanilla's street life around each player with the pool at 84/140 (solo, together and apart measured alike)
+float CCoop::PedDensity(void) { return IsLinked() ? coopDensity : CIniFile::PedNumberMultiplier; }
+
+bool CCoop::HoldMode(void) { return menuMode != 0 && !holdReleased; }
+
+bool
+CCoop::HoldScript(void *script)
+{
+	if(!HoldMode()) return false;
+	heldScript = (CRunningScript*)script;
+	return true;
+}
+
+bool
+CCoop::IsQuiet(void)
+{
+	if(HoldMode()) return true;	// nobody spawns while we wait for the friend
+	// the environment's COOP_QUIET, read once: it does not change in a process
+	static int q = -1;
+	if(q < 0) q = quietEnv != nil && strcmp(quietEnv, "0") != 0;
+	return q != 0;
+}
+
+static bool cmpSeen, cmpRaw;
+
+bool CCoop::IsHostLinked(void) { return isHost && coopState == COOP_LINKED && host.sensor && haveRemote; }
+
+void CCoop::CompareBegin(void) {
+	cmpSeen = false;
+	cmpRaw = false;
+}
+
+void CCoop::NoteCompare(bool raw) {
+	cmpSeen = true;
+	cmpRaw = raw;
+}
+
+bool CCoop::GuestCheckFailed(void) { return cmpSeen && !cmpRaw; }
+
+bool CCoop::GuestCheckPassed(void) { return cmpSeen && cmpRaw; }
+
+bool
+CCoop::SensorSwap(bool on)
+{
+	if(!on){
+		PlayerPop();
+		if(coopAudit && cmpRaw){	// every frame while a script waits on the guest: say it once a second, with the count
+			static uint32 lastSaid;
+			static int held;
+			held++;
+			if(CoopEvery(lastSaid, 1000)){
+				printf("[COOP] script check satisfied by the guest (%d times)\n", held);
+				held = 0;
+			}
+		}
+		return true;
+	}
+	if(!IsHostLinked()) return false;
+	PlayerPush(host.sensor, PS_PED);
+	return true;
+}
+
+bool
+CCoop::IsGuest(void)
+{
+	return guest.guestActive && coopState == COOP_LINKED;
+}
+
+// linked, and both players are in the world: the host has the guest's state, the guest has entered the host's world
+bool
+BothInWorld(void)
+{
+	return coopState == COOP_LINKED && (isHost ? haveRemote : guest.guestActive);
+}
+
+// a spot beside the host, clear of its model: arriving inside it makes the camera clip through the host and flash
+CVector
+BesideHost(void)
+{
+	float h = remote.heading;
+	// the host sits in a car: beside it is in the car's way (a script driving it would throw the guest), so the nearest pavement 5-30 m off
+	if(remote.vehModel >= 0){
+		CVector car(remote.x, remote.y, remote.z);
+		int n = ThePaths.FindNodeClosestToCoors(car + CVector(Cos(h), Sin(h), 0.0f)*-COOP_BESIDE_BEHIND_M, PATH_PED, COOP_BESIDE_PAVEMENT_M);
+		if(n >= 0){
+			CVector p = ThePaths.m_pathNodes[n].GetPosition();
+			if((CVector2D(p) - CVector2D(car)).MagnitudeSqr() > COOP_BESIDE_MIN_M*COOP_BESIDE_MIN_M){
+				printf("[COOP] the host sits in a car: the guest goes to the pavement %.0f m off\n",
+					(CVector2D(p) - CVector2D(car)).Magnitude());
+				return p + CVector(0.0f, 0.0f, 1.0f);
+			}
+		}
+	}
+	return CVector(remote.x + Cos(h)*3.0f + Sin(h)*1.0f, remote.y + Sin(h)*3.0f - Cos(h)*1.0f, remote.z + 0.8f);
+}
+// the ped is set down beside the host (the ground around it loaded first); returns the spot
+CVector
+TeleportBesideHost(CPed *p)
+{
+	CVector to = BesideHost();
+	CStreaming::LoadScene(to);
+	p->Teleport(to);
+	return to;
+}
+
+// guest, entering: the local story's blips, cutscene, intro and camera dropped, the player's controls given back
+static void
+DropLocalStory(void)
+{
+	// the guest's own story ran before it linked and left its script blips (every garage / safehouse icon): the host's list is the only truth now
+	for(int i = 0; i < NUMRADARBLIPS; i++)
+		if(CRadar::ms_RadarTrace[i].m_bInUse)
+			CRadar::ClearBlip((CRadar::ms_RadarTrace[i].m_BlipIndex << 16) | i);
+	if(CCutsceneMgr::IsRunning())
+		CCutsceneMgr::FinishCutscene();
+	if(CCutsceneMgr::HasLoaded())	// the local story's cutscene data would be left behind: the script that clears it no longer runs
+		CCutsceneMgr::DeleteCutsceneData();
+	// the local intro's clear never comes once the script stops: the camera would stay under its control (black screen)
+	if(CCutsceneMgr::IsRunning()) CCutsceneMgr::ForceStop();
+	// else the island/level never updates again (CCollision::Update bails out) and the new area stays empty
+	CCutsceneMgr::StopCutsceneProcessing();
+	TheCamera.Restore();
+	TheCamera.RestoreWithJumpCut();
+	if(CGame::playingIntro){	// what the script does when the intro ends
+		CGame::playingIntro = false;
+		DMAudio.ChangeMusicMode(MUSICMODE_GAME);
+		GameIntroEnded();
+	}
+	TheCamera.SetWideScreenOff();
+	TheCamera.SetFadeColour(0, 0, 0);
+	TheCamera.Fade(0.0f, FADE_IN);
+	CPad::GetPad(0)->DisablePlayerControls = PLAYERCONTROL_ENABLED;
+	CWorld::Players[0].MakePlayerSafe(false);
+}
+
+// guest, entering: the script hides and freezes the player during the intro (and leaves it proof and ignored by the police): all undone
+static void
+UnfreezeOwnPlayer(CPed *me)
+{
+	me->bIsVisible = true;
+	me->bUsesCollision = true;
+	me->bIsStatic = false;
+	((CPlayerPed*)me)->m_bCanBeDamaged = true;	// the stopped script had left the player invulnerable and proof against everything
+	me->bBulletProof = me->bMeleeProof = me->bExplosionProof = me->bFireProof = me->bCollisionProof = false;
+	// nor ignored by the police: the cops the guest owns arrest by its player's wanted level, and a police-ignore its own stopped
+	// script had set (the intro does) leaves them blind to it for good
+	if(CWanted *w = ((CPlayerPed*)me)->m_pWanted){
+		w->m_bIgnoredByCops = w->m_bIgnoredByEveryone = false;
+	}
+}
+
+// guest, entering: this game's own mission (it joined from inside one): its peds and cars go below, so it is dropped here, or it runs on with dead handles
+static void
+DropOwnMissionScript(void)
+{
+	int dropped = 0;
+	for(CRunningScript *s = CTheScripts::pActiveScripts; s;){
+		CRunningScript *nx = s->GetNext();
+		if(CoopMissionIp(s->m_nIp)){
+			printf("[COOP] joining: this game's own mission script %.8s dropped\n", s->m_abScriptName);
+			s->RemoveScriptFromList(&CTheScripts::pActiveScripts);
+			s->AddScriptToList(&CTheScripts::pIdleScripts);
+			dropped++;
+		}
+		s = nx;
+	}
+	if(dropped || CTheScripts::bAlreadyRunningAMissionScript){
+		CTheScripts::MissionCleanUp.Process();
+		CTheScripts::bAlreadyRunningAMissionScript = false;
+		if(CTheScripts::OnAMissionFlag) *(int32*)&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag] = 0;
+	}
+}
+
+// guest, entering: a passenger of its own world's car (the intro's, its dropped script drove it): only a car the guest drives goes to the host
+// (PlaceGuestCar), so the host never saw this one: out of it, on foot beside the host
+static void
+EjectOwnCarPassenger(CPed *me)
+{
+	if(me && me->bInVehicle && me->m_pMyVehicle && me->m_pMyVehicle->pDriver != me){
+		CVehicle *own = me->m_pMyVehicle;
+		printf("[COOP] the guest enters the host's world as a passenger of its own game's %s: out of it, the car is gone\n",
+			CModelInfo::GetModelInfo(own->GetModelIndex())->GetModelName());
+		SeatRemove(own, me);
+		me->bUsesCollision = true;
+		me->SetPedState(COOP_PED_IDLE);
+		me->SetMoveSpeed(0.0f, 0.0f, 0.0f);
+		me->RemoveInCarAnims();
+		if(me->m_pVehicleAnim) me->m_pVehicleAnim->blendDelta = -1000.0f;
+		me->m_pVehicleAnim = nil;
+		CAnimManager::BlendAnimation(me->GetClump(), me->m_animGroup, COOP_ANIM_IDLE, 100.0f);
+	}
+}
+
+// guest, entering: its own world's vehicles gone (not the one it drives, trains, planes), the mirror tables and its own fires cleared
+static void
+ClearOwnWorld(void)
+{
+	ForEachVehicle([&](CVehicle *v){
+		// trains and planes are this game's own copies (they run on the shared clock)
+		if(v != FindPlayerVehicle() && !v->IsTrain() && !v->IsPlane()) DeleteVehicle(v);
+	});
+	memset((void*)guest.mirrorPeds, 0, sizeof(guest.mirrorPeds));
+	memset((void*)guest.mirrorVehs, 0, sizeof(guest.mirrorVehs));
+	// the guest's own script made its own fires; only the host's count (its props stay: cranes, garages and the like point at them)
+	for(int i = 0; i < NUM_FIRES; i++)
+		if(gFireManager.m_aFires[i].m_bIsOngoing && !gFireManager.m_aFires[i].m_pEntity) gFireManager.m_aFires[i].Extinguish();
+	memset((void*)guest.mirrorObjs, 0, sizeof(guest.mirrorObjs));
+	memset(guest.mirrorFires, 0, sizeof(guest.mirrorFires));
+}
+
+// guest, entering: dead, dying or busted in its own world (or mid the wasted fade): the engine would finish that death at the host's hospital once placed here
+static void
+ReviveIfDead(CPed *me)
+{
+	if(me && (me->DyingOrDead() || me->m_nPedState == COOP_PED_ARRESTED || CWorld::Players[0].m_WBState != WBSTATE_PLAYING)){
+		printf("[COOP] the guest enters the host's world %s (state %d, WB %d): alive again beside the host\n",
+			me->DyingOrDead() ? "dead" : me->m_nPedState == COOP_PED_ARRESTED ? "busted" : "between death and restart",
+			me->m_nPedState, CWorld::Players[0].m_WBState);
+		CWorld::Players[0].m_WBState = WBSTATE_PLAYING;
+		CGameLogic::RestorePlayerStuffDuringResurrection((CPlayerPed*)me, haveRemote ? BesideHost() : me->GetPosition(), 0.0f);
+	}
+}
+
+// guest, entering: set down beside the host, at rest
+static void
+PlaceBesideHost(CPed *me)
+{
+	if(haveRemote && me){
+		CVector to = TeleportBesideHost(me);
+		me->SetMoveSpeed(0.0f, 0.0f, 0.0f);	// a guest set down from a seat or a fall kept its speed and could take fall damage on arrival
+		printf("[COOP] guest placed %.1f m from the host\n", (to - CVector(remote.x, remote.y, remote.z)).Magnitude2D());
+	}
+}
+
+// guest, entering: the per-link state reset, the guest active from this frame, the shared wallet's count started
+static void
+ResetGuestLink(void)
+{
+	guest.lastCtrlLock = -1;
+	guest.desyncSince = 0;
+	guest.lastWB = WBSTATE_PLAYING;
+	guest.carDmgVeh = -2;	// the host's car-damage total: the first one seen is a baseline
+	memset(&guest.link, 0, sizeof(guest.link));
+	GameResetGuestLink();
+	guest.guestActive = true;
+	enteredFrame = frames;
+	// shared wallet: start counting local changes from here, the balance arrives with the next packet
+	guest.moneyShown = CWorld::Players[0].m_nMoney;
+	guest.moneyDelta = 0;
+	guest.moneyEpoch = NowMs() | 1;	// a new count: the host adopts it instead of applying the difference to the old one
+}
+
+// guest: leave the local story behind and join the host's world
+static void
+GuestEnter(void)
+{
+	DropLocalStory();
+	CPed *me = FindPlayerPed();
+	if(me) UnfreezeOwnPlayer(me);	// the script hides and freezes the player during the intro
+	DropOwnMissionScript();
+	// the host's script replays its own never-tired, jail-free and free-health flags here: this game's go back at link loss
+	if(!guest.ownFlagsKept){
+		CPlayerInfo &pi = CWorld::Players[CWorld::PlayerInFocus];
+		guest.ownSprint = pi.m_bInfiniteSprint;
+		guest.ownJailFree = pi.m_bGetOutOfJailFree;
+		guest.ownHospitalFree = pi.m_bGetOutOfHospitalFree;
+		guest.ownFlagsKept = true;
+	}
+	ForEachPed([&](CPed *p){
+		if(p != me && p != proxy) CPopulation::RemovePed(p);
+	});
+	EjectOwnCarPassenger(me);
+	ClearOwnWorld();
+	ReviveIfDead(me);
+	PlaceBesideHost(me);
+	LoadGuestProfile();
+	ResetGuestLink();
+	printf("[COOP] guest entered host world\n");
+}
+
+
+// first private IPv4 address of this machine: what a friend on the same network types into coop.txt
+static const char*
+LocalAddress(void)
+{
+	static char addr[64];
+	if(addr[0]) return addr;
+	strcpy(addr, "?");
+	uint32_t ips[16];
+	int n = CoopLocalIPv4(ips, 16);
+	for(int i = 0; i < n; i++){
+		char buf[64];
+		in_addr a;
+		a.s_addr = ips[i];
+		inet_ntop(AF_INET, &a, buf, sizeof(buf));
+		int b2 = !strncmp(buf, "172.", 4) ? atoi(buf + 4) : -1;
+		// the private ranges (172.16/12, not every 172.)
+		if(!strncmp(buf, "192.168.", 8) || !strncmp(buf, "10.", 3) || (b2 >= 16 && b2 <= 31)){
+			strcpy(addr, buf);
+			break;
+		}
+		if(addr[0] == '?') strcpy(addr, buf);
+	}
+	return addr;
+}
+
+// a line of text in the bottom left while setting up the link
+void
+CCoop::DrawHud(void)
+{
+	// this game's coopState last frame and when it became READY (process-wide like coopState: the HUD of this game, not of a link)
+	static int lastState = -1;
+	static uint32 readyAt;
+	if(lastState != coopState && coopState == COOP_READY) readyAt = NowMs();
+	lastState = coopState;
+	if(FrontEndMenuManager.m_bMenuActive || CCutsceneMgr::IsRunning()) return;
+	if(HoldMode() && !(coopState == COOP_LINKED && guest.guestActive)){	// waiting screen: the world behind it is not ready
+		CSprite2d::DrawRect(CRect(0.0f, 0.0f, SCREEN_WIDTH, SCREEN_HEIGHT), CRGBA(0, 0, 0, 255));
+		char l1[160], l2[160], l3[160];
+		l3[0] = 0;
+		if(menuMode == 3){
+			snprintf(l1, sizeof(l1), "CO-OP: JOINING A FRIEND'S NEW GAME");
+			if(coopState == COOP_ENTERING) snprintf(l2, sizeof(l2), "HOST ADDRESS: %s_", entryHidden ? "(SAVED, HIDDEN)" : entryText);
+			else if(coopState == COOP_JOINING) snprintf(l2, sizeof(l2), "CONNECTING...");
+			else snprintf(l2, sizeof(l2), "...");
+			snprintf(l3, sizeof(l3), "ENTER = CONNECT   ESC = PLAY ALONE   CTRL+V = PASTE");
+		}else{
+			const char *up = CoopUpnpStatus();
+			snprintf(l1, sizeof(l1), "CO-OP: WAITING FOR YOUR FRIEND TO JOIN");
+			if(up[0]) snprintf(l2, sizeof(l2), "LAN %s   %s%s", LocalAddress(), up, CCoop::key[0] ? "   KEY SET" : "");
+			else snprintf(l2, sizeof(l2), "ADDRESS %s%s", LocalAddress(), CCoop::key[0] ? "   KEY SET (FRIEND ADDS /KEY)" : "");
+			snprintf(l3, sizeof(l3), "ENTER = START WITHOUT THEM");
+		}
+		static wchar wb[160];
+		HudFontPlain();
+		CFont::SetCentreOn();
+		CFont::SetCentreSize(SCREEN_WIDTH);
+		CFont::SetFontStyle(COOP_HUD_FONT);
+		CFont::SetColor(CRGBA(255, 255, 255, 235));
+		const char *lines[3] = { l1, l2, l3 };
+		float ys[3] = { 0.40f, 0.50f, 0.60f };
+		float sc[3] = { 1.0f, 0.8f, 0.6f };
+		for(int i = 0; i < 3; i++){
+			if(!lines[i][0]) continue;
+			AsciiToUnicode(lines[i], wb);
+			CFont::SetScale(SCREEN_SCALE_X(sc[i]*0.7f), SCREEN_SCALE_Y(sc[i]));
+			CFont::PrintString(SCREEN_WIDTH/2, SCREEN_HEIGHT*ys[i], wb);
+		}
+		CFont::SetCentreOff();
+		return;
+	}
+	char text[160];
+	switch(coopState){
+	case COOP_READY:
+		if((!readyAt || (int32)(NowMs() - readyAt) > 40000)) return;	// don't nag forever
+		snprintf(text, sizeof(text), "CO-OP READY: %s HOST   %s JOIN   %s HOST ONLINE (OPENS A ROUTER PORT)", CCoop::KeyName(0),
+			CCoop::KeyName(1), CCoop::KeyName(2));
+		break;
+	case COOP_ENTERING:
+		snprintf(text, sizeof(text), "JOIN ADDRESS: %s_    ENTER = JOIN   ESC = CANCEL   CTRL+V = PASTE", entryHidden ? "(SAVED, HIDDEN)" : entryText);
+		break;
+	case COOP_HOSTING:{
+		const char *up = CoopUpnpStatus();
+		if(up[0]) snprintf(text, sizeof(text), "HOSTING: LAN %s | %s%s", LocalAddress(), up, CCoop::key[0] ? " | KEY SET" : "");
+		else
+			snprintf(text, sizeof(text), "HOSTING CO-OP: FRIEND ON YOUR NETWORK JOINS %s%s   (%s = ONLINE)", LocalAddress(),
+				CCoop::key[0] ? " (KEY SET: THEY ADD /KEY)" : "", CCoop::KeyName(2));
+		break;
+	}
+	case COOP_JOINING:
+		snprintf(text, sizeof(text), "JOINING CO-OP HOST...   (%s = TYPE ANOTHER ADDRESS)", CCoop::KeyName(1));
+		break;
+	default:
+		return;
+	}
+	static wchar buf[160];
+	AsciiToUnicode(text, buf);
+	HudFontPlain();
+	CFont::SetScale(SCREEN_SCALE_X(0.5f), SCREEN_SCALE_Y(0.9f));
+	CFont::SetCentreOff();
+	CFont::SetFontStyle(COOP_HUD_FONT);
+	CFont::SetColor(CRGBA(0, 0, 0, 200));
+	CFont::PrintString(SCREEN_SCALE_X(15.0f) + 1.5f, SCREEN_HEIGHT - SCREEN_SCALE_Y(30.0f) + 1.5f, buf);
+	CFont::SetColor(CRGBA(255, 255, 255, 235));
+	CFont::PrintString(SCREEN_SCALE_X(15.0f), SCREEN_HEIGHT - SCREEN_SCALE_Y(30.0f), buf);
+}
+
+// the other player on the radar: their avatar on foot, the vehicle they are in otherwise
+int friendBlip = -1;
+
+// The other player on the radar: an entity blip of its own colour (COOP_FRIEND_TRACE, a raw RGBA no script uses) that the engine places and
+// keeps on the radar's edge, drawn as the player arrow turned to that player's heading (CCoop::RadarTrace, from the radar's dot draw):
+// a direction arrow, not a dot
+#define COOP_FRIEND_TRACE 0x38C8FFFFu
+static int friendKind, friendHandle = -1;
+static bool friendArrowTold;	// the first arrow drawn for this blip was logged
+
+static void
+UpdateFriendBlip(void)
+{
+	int &kind = friendKind, &handle = friendHandle;
+	int &blip = friendBlip;
+	int wantKind = 0, wantHandle = -1;
+	if(coopState == COOP_LINKED && (!isHost ? guest.guestActive : true)){
+		CVehicle *tv = nil;
+		if(isHost){
+			tv = GuestCar();
+		}else if(haveRemote && remote.vehModel >= 0 && otherClaim >= 0){
+			MirrorVeh *mv = FindMirrorVehById(otherClaim);
+			if(mv) tv = mv->veh;
+		}
+		if(tv){
+			wantKind = BLIP_CAR;
+			wantHandle = CPools::GetVehicleRef(tv);
+		}
+		else if(proxy && !proxy->bInVehicle){
+			wantKind = BLIP_CHAR;
+			wantHandle = CPools::GetPedRef(proxy);
+		}
+	}
+	if(wantKind == kind && wantHandle == handle) return;
+	if(blip >= 0){
+		CRadar::ClearBlip(blip);
+		if(coopAudit) printf("[COOP] friend blip %d cleared\n", blip);
+		blip = -1;
+	}
+	kind = wantKind;
+	handle = wantHandle;
+	if(wantKind){
+		blip = CRadar::SetEntityBlip((eBlipType)wantKind, wantHandle, 0, BLIP_DISPLAY_BLIP_ONLY);
+		friendArrowTold = false;
+		if(blip >= 0){
+			CRadar::ChangeBlipColour(blip, COOP_FRIEND_TRACE);
+			CRadar::ChangeBlipBrightness(blip, 1);
+		}
+		if(coopAudit) printf("[COOP] friend blip %d: %s %d\n", blip, wantKind == BLIP_CAR ? "car" : "person", wantHandle);
+	}
+}
+
+// a radar dot about to be drawn: the other player's (its blip's colour) is drawn as an arrow turned to its heading instead (true: drawn)
+bool
+CCoop::RadarTrace(float x, float y, uint8 r, uint8 g, uint8 b)
+{
+	if(friendBlip < 0 || r != (uint8)(COOP_FRIEND_TRACE >> 24) || g != (uint8)(COOP_FRIEND_TRACE >> 16)
+		|| b != (uint8)(COOP_FRIEND_TRACE >> 8))
+		return false;
+	CEntity *e = friendKind == BLIP_CAR ? (CEntity*)CPools::GetVehicle(friendHandle) : friendKind == BLIP_CHAR
+		? (CEntity*)CPools::GetPed(friendHandle) : nil;
+	if(!e) return false;
+	CVector f = e->GetForward();
+	float heading = atan2f(-f.x, f.y);
+	CVector c = TheCamera.GetForward();
+	// as the engine turns the player's own arrow
+	float angle = COOP_RADAR_NORTH_UP() ? heading - PI : heading - (PI + atan2f(-c.x, c.y));
+	float sx = SCREEN_SCALE_X(8.0f), sy = SCREEN_SCALE_Y(8.0f);
+	float px[4], py[4];
+	for(int i = 0; i < 4; i++){
+		float a = i * HALFPI + angle - PI / 4.0f;
+		px[i] = x + sinf(a) * sx;
+		py[i] = y + cosf(a) * sy;
+	}
+	CRadar::CentreSprite.Draw(px[3], py[3], px[2], py[2], px[0], py[0], px[1], py[1], CRGBA(r, g, b, 255));
+	if(!friendArrowTold){
+		friendArrowTold = true;
+		printf("[COOP] radar: the other player drawn as an arrow at %.0f,%.0f turned %.0f degrees\n", x, y, RADTODEG(angle));
+	}
+	return true;
+}
+
+
+bool
+CCoop::IsProxy(CEntity *e)
+{
+	return e && e == proxy;
+}
+
+bool
+CCoop::IsLinked(void)
+{
+	return coopState == COOP_LINKED;
+}
+
+
+void
+CCoop::LogPlayerObjective(int objective, void *from)
+{
+	uintptr base = CoopCodeBase();
+	CPed *me = FindPlayerPed();
+	printf("[COOP] player %s from +0x%lx (state %d, objective %d, in vehicle %d, exit key %d) at wall %u\n",
+		objective < 0 ? "SetExitCar" : objective == OBJECTIVE_LEAVE_CAR ? "objective LEAVE_CAR"
+			: objective == OBJECTIVE_ENTER_CAR_AS_DRIVER ? "objective ENTER_AS_DRIVER" : "objective ENTER_AS_PASSENGER",
+		(unsigned long)((uintptr)from - base), me ? me->m_nPedState : -1, me ? me->m_objective : -1, me ? (int)me->bInVehicle : -1,
+		(int)CPad::GetPad(0)->GetExitVehicle(), NowMs());
+}
+
+static void
+JoinFailed(const char *msg)
+{
+	Say(msg);
+	menuTried = false;
+	coopState = COOP_READY;
+}
+
+static void
+// "host[:port][/key]": the key is the host's the settings file [CoOp] Key (mixed into the version: without it nothing links)
+StartJoin(const char *text, uint32 now)
+{
+	char addr[COOP_HOST_NAME];
+	snprintf(addr, sizeof(addr), "%s", text);
+	if(char *k = strchr(addr, '/')){
+		*k++ = 0;
+		snprintf(CCoop::key, sizeof(CCoop::key), "%s", k);
+		printf("[COOP] session key taken from the address\n");
+	}
+	int r = ResolvePeer(addr);
+	if(r == 0){
+		JoinFailed("COULD NOT FIND THAT ADDRESS.");
+		return;
+	}
+	if(r == 2){	// a name: looked up on a thread, ResolvePoll in Process joins when it is in
+		coopState = COOP_JOINING;
+		isHost = false;
+		printf("[COOP] joining %s (looking the name up)\n", addr);
+		return;
+	}
+	if(Join(now)){
+		coopState = COOP_JOINING;
+		isHost = false;
+		Say("JOINING CO-OP HOST.");
+		printf("[COOP] joining %s\n", addr);
+	}else
+		JoinFailed("COULD NOT OPEN A CONNECTION.");
+}
+
+#ifdef COOP_TESTHOOKS
+#include "cooptest.inc"
+bool CCoop::TestAimPoint(CEntity *shooter, CVector &from, CVector &target) {
+	return CoopTest::AimPoint(shooter, from, target);
+}
+#else
+bool LocalPlaced(void) { return true; }
+static bool AutoReady(void) { return true; }
+static void RecordFrame(void) {}
+namespace CoopTest {	// a shipped game (CMake COOP_TESTHOOKS=OFF, tools/installer/build.sh): no test switch is compiled in
+bool autoDriving;
+void BothPlaced(void) {}
+void Frame(void) {}
+void BeforeReceive(void) {}
+void HostLinked(void) {}
+void GuestLinked(void) {}
+void FrameEnd(void) {}
+void PostWorld(void) {}
+void Sending(CoopPacket &) {}
+void Sensor(void) {}
+}
+bool CCoop::TestAimPoint(CEntity *, CVector &, CVector &) { return false; }
+#endif
+
+// host, linked, log: a script drives the host's car: where to, once a second (and once, what stands within 6 m when it starts)
+static void
+LogScriptDrivenHostCar(uint32 now)
+{
+	if(CVehicle *hv = FindPlayerVehicle()) if(hv->AutoPilot.m_nCarMission != MISSION_NONE){
+		static uint32 said;
+		static bool listed;
+		if(!listed){	// once, the moment a script starts driving it: what stands within 6 m
+			listed = true;
+			CVector c = hv->GetPosition();
+			ForEachVehicle([&](CVehicle *o){
+				if(o != hv && (o->GetPosition() - c).Magnitude() < 6.0f)
+					printf("[COOP]   near the host's car: car %s at %.1f %.1f %.1f, collision %d, status %d, mirror/guest %d\n",
+						CModelInfo::GetModelInfo(o->GetModelIndex())->GetModelName(),
+						o->GetPosition().x,
+						o->GetPosition().y,
+						o->GetPosition().z,
+						(int)o->bUsesCollision,
+						o->GetStatus(),
+						(int)CCoop::IsGuestCar(o));
+			});
+			ForEachPed([&](CPed *o){
+				if(!o->bInVehicle && (o->GetPosition() - c).Magnitude() < 6.0f)
+					printf("[COOP]   near the host's car: ped %s at %.1f %.1f %.1f, collision %d, avatar %d, stand-in %d\n",
+						CModelInfo::GetModelInfo(o->GetModelIndex())->GetModelName(),
+						o->GetPosition().x,
+						o->GetPosition().y,
+						o->GetPosition().z,
+						(int)o->bUsesCollision,
+						o == proxy,
+						o == host.sensor);
+			});
+			for(int i = 0; i < CPools::GetObjectPool()->GetSize(); i++){
+				CObject *o = CPools::GetObjectPool()->GetSlot(i);
+				if(o && (o->GetPosition() - c).Magnitude() < 6.0f)
+					printf("[COOP]   near the host's car: object %s at %.1f %.1f %.1f, collision %d\n",
+						CModelInfo::GetModelInfo(o->GetModelIndex())->GetModelName(),
+						o->GetPosition().x,
+						o->GetPosition().y,
+						o->GetPosition().z,
+						(int)o->bUsesCollision);
+			}
+		}
+		if(CoopEveryAt(now, said, 1000)){
+			printf("[COOP] the host's car (%s) driven by mission %d at %.1f %.1f z %.2f heading %.0f, speed %.1f m/s, toward %.1f %.1f, status %d\n",
+				CModelInfo::GetModelInfo(hv->GetModelIndex())->GetModelName(), hv->AutoPilot.m_nCarMission, hv->GetPosition().x,
+				hv->GetPosition().y, hv->GetPosition().z, RADTODEG(hv->GetForward().Heading()), hv->m_vecMoveSpeed.Magnitude()*COOP_STEPS_PER_S,
+				hv->AutoPilot.m_vecDestinationCoors.x, hv->AutoPilot.m_vecDestinationCoors.y, hv->GetStatus());
+		}
+	}
+}
+
+// host, linked, log: what the host's car touches, once per thing (a script-driven car can get stuck on something the guest's side put there)
+static void
+LogHostCarContacts(uint32 now)
+{
+	if(CVehicle *hv = FindPlayerVehicle()){
+		// lastHit is compared only, with its handle: a freed slot made again holds another entity at the same address
+		static CEntity *lastHit;
+		static int32 lastSaidRef;
+		static uint32 lastAt;
+		for(int i = 0; i < hv->m_nCollisionRecords; i++){
+			CEntity *e = hv->m_aCollisionRecords[i];
+			uint8 kind;
+			int32 ref = ColRef(e, &kind);
+			if(!e || (e->IsBuilding() && !hitBuildingsLog) || (e == lastHit && ref == lastSaidRef && (lastAt && (int32)(now - lastAt) < 2000)))
+				continue;
+			lastHit = e;
+			lastSaidRef = ref;
+			lastAt = now;
+			const char *what = e == proxy ? "the guest's avatar" : (e->IsVehicle()
+				&& CCoop::IsGuestCar((CVehicle*)e)) ? "the guest's car" : e->IsPed() ? "a ped" : e->IsVehicle() ? "a car" : e->IsObject()
+					? "an object" : "something";
+			printf("[COOP] the host's car (%s, mission %d, %.1f m/s) touches %s %s at %.1f %.1f %.1f\n",
+				CModelInfo::GetModelInfo(hv->GetModelIndex())->GetModelName(), hv->AutoPilot.m_nCarMission,
+				hv->m_vecMoveSpeed.Magnitude()*COOP_STEPS_PER_S, what, CModelInfo::GetModelInfo(e->GetModelIndex())->GetModelName(),
+				e->GetPosition().x, e->GetPosition().y, e->GetPosition().z);
+		}
+	}
+}
+
+// host, linked, audit: the guest's horn going on or off
+static void
+AuditGuestHorn(void)
+{
+	bool horn = haveRemote && (remote.act & COOP_ACT_HORN);
+	if(coopAudit && horn != host.link.guestHornOn){
+		host.link.guestHornOn = horn;
+		printf("[COOP] guest horn %s (in vehicle %d)\n", host.link.guestHornOn ? "on" : "off", host.guestCurVeh);
+	}
+}
+
+// host, linked: the guest's adrenaline: the shared world slows as for the player (CPlayerPed::ProcessControl), the time scale goes out in the misc
+// packet
+static void
+GuestAdrenalineSlow(void)
+{
+	// this game set the 1/3 time scale for the guest's adrenaline: kept across links like the engine's time scale it stands for (a
+	// link lost while slowed puts it back at the next one)
+	static bool slowed;
+	bool on = host.guestAdrenalineUntil && (int32)(host.guestAdrenalineUntil - NowMs()) > 0;
+	if(on) CTimer::SetTimeScale(1.0f/3);
+	else if(slowed && !(FindPlayerPed() && FindPlayerPed()->m_bAdrenalineActive)) CTimer::SetTimeScale(1.0f);
+	slowed = on;
+}
+
+// host: one of the periodic lists: its clock in host.link, its period and its send
+struct TimedSend {
+	uint32 *clock;	// host.link's time of the last full send (0: never)
+	int32 periodMs;	// a full send this often
+	bool between;	// also called each frame in between, with false: the parts that changed go at once
+	void (*send)(bool full);
+};
+
+// host, linked: the periodic lists in this order, each a full send at its own period from its last one
+static void
+HostTimedSends(uint32 now)
+{
+	const TimedSend sends[] = {
+		{&host.link.lastCutSend, COOP_CUT_MS, false, [](bool){ SendCut(); }},
+		{&host.link.lastMiscSend, COOP_MISC_MS, true, SendMisc},	// in between: the parts whose key changed
+		{&host.link.lastTextSend, COOP_TEXT_MS, false, [](bool){ SendText(); }},
+		{&host.link.lastPickSend, COOP_PICK_MS, false, [](bool){ SendPickups(); }},
+		{&host.link.lastFxSend, COOP_FX_MS, false, [](bool){ SendFx(); }},
+		{&host.link.lastEditSend, COOP_EDIT_MS, false, [](bool){ SendEdits(); }},
+		{&host.link.lastDmgSend, COOP_DMG_MS, false, [](bool){ SendDamage(); }},
+		{&host.link.lastWorldSend, COOP_WORLD_MS, true, SendWorld},	// in between: the objects and fires that changed
+		{&host.link.lastBrkSend, COOP_BRK_MS, false, [](bool){ SendBreakables(); }},
+	};
+	for(const TimedSend &s : sends){
+		bool due = !*s.clock || CoopElapsed(now, *s.clock) >= s.periodMs;
+		if(due) *s.clock = now;
+		if(due || s.between) s.send(due);
+	}
+}
+
+// host, linked, each frame: the guest's car and stand-in, then the periodic lists (the state packet and the NPC list go out in PostWorld)
+static void
+HostLinkedFrame(uint32 now)
+{
+	// the script hid the player for a cutscene and something other than the scene's end showed it again: both stay hidden from each other
+	if(CCoop::playerHidden && !CCutsceneMgr::IsRunning() && FindPlayerPed() && FindPlayerPed()->bIsVisible){
+		printf("[COOP] the host's player is shown again (not by the script: a cutscene's end): both players visible\n");
+		CCoop::ScriptHidPlayer(false);
+	}
+	CCoop::RcFrame();
+	PendingSeatFrame();
+	CCoop::Side2Frame();
+	LogScriptDrivenHostCar(now);
+	LogHostCarContacts(now);
+	AuditGuestHorn();
+	HostGuestVehicle();
+	DeckWatch();
+	UpdateSensor();
+	CoopTest::HostLinked();
+	GuestAdrenalineSlow();
+	HostTimedSends(now);
+}
+
+// guest, linked, each frame: enter the host world, its locks, then the blocks above in the order they ran inside Process
+static void
+GuestLinkedFrame(void)
+{
+	if(!guest.guestActive && haveRemote && FindPlayerPed() && !CCutsceneMgr::IsRunning() && !CGame::playingIntro) GuestEnter();
+	if(guest.guestActive){
+		GuestMiscFrame();
+		GuestProfileFrame();
+	}
+	// its garage visits on the host: the control lock while the door is shut (the price comes out of the shared wallet there)
+	if(guest.guestActive && haveRemote){
+		CPad *pad = CPad::GetPad(0);
+		if(remote.guestPadMask & PLAYERCONTROL_GARAGE) pad->SetDisablePlayerControls(PLAYERCONTROL_GARAGE);
+		else pad->SetEnablePlayerControls(PLAYERCONTROL_GARAGE);
+	}
+	GuestDeathAndArrest();
+	GuestRespawn();
+	GuestFollowHost();
+	GuestCarContacts();
+	GlideMirrors();
+	if(guest.guestActive){
+		GlideWorldObjects();
+		ExpireMirrors();
+	}
+	if(guest.guestActive) KineSave();
+	if(guest.guestActive) ExpireWorld();
+	if(guest.guestActive) ExpireFx();
+	GuestOwnCar();
+	CCoop::RcFrame();
+	MirrorStatus();
+	CoopTest::GuestLinked();
+}
+
+// guest: a new game or a loaded save is not the guest's to start while linked: the pause menu's confirm pages for
+// both send it back to the pause menu, with a word to disconnect first. The pages before them (the slot list) take another key press,
+// so a page opened this frame is caught before it can be confirmed
+static void
+GuestMenuGuard(void)
+{
+	if(isHost || !CCoop::IsLinked() || !FrontEndMenuManager.m_bMenuActive) return;
+	int page = FrontEndMenuManager.m_nCurrScreen;
+	if(page != MENUPAGE_NEW_GAME_RELOAD && page != MENUPAGE_CHOOSE_LOAD_SLOT && page != MENUPAGE_LOAD_SLOT_CONFIRM) return;
+	FrontEndMenuManager.m_nCurrScreen = MENUPAGE_PAUSE_MENU;
+	FrontEndMenuManager.m_nCurrOption = 0;
+	printf("[COOP] guest menu: %s refused while linked, back to the pause menu\n",
+		page == MENUPAGE_NEW_GAME_RELOAD ? "new game" : "load game");
+	Say("DISCONNECT FROM THE HOST BEFORE STARTING A NEW GAME OR LOADING A SAVE.");
+}
+
+// both: the frame's bookkeeping before the link states: menu guard, the guest's draw distance put back, the frame-gap line, counters,
+// the host's cutscene centre and the script draws of the last frame
+static void
+FramePrelude(void)
+{
+	GuestMenuGuard();
+	GameFrameStart();
+	// the draw distance is the host's while linked (ApplyMisc): the guest gets its own back after the link
+	if(guestLodHeld && !CCoop::IsGuest()){
+		CRenderer::ms_lodDistScale = FrontEndMenuManager.m_PrefsLOD;
+		guestLodHeld = false;
+		printf("[COOP] draw distance back to my own %.2f\n", CRenderer::ms_lodDistScale);
+	}
+	if(isHost) SwapLeakCheck();
+	MissionStartFrame();
+	// this process's last frame (the frame-gap line spans links and games
+	static uint32 lastCall;
+	{
+		uint32 t = NowMs();
+		if(lastCall && CoopElapsed(t, lastCall) > 500) printf("[COOP] frame gap %u ms\n", t - lastCall);
+		lastCall = t;
+	}
+	++frames;
+	RecordFrame();
+	NetStats(MyName(), rttMs, NetTypeName);
+	cutCenterOn = isHost && CCutsceneMgr::IsRunning();
+	if(cutCenterOn) cutCenter = TheCamera.GetPosition();
+	if(isHost && drawLog){
+		static int framesWith, framesAll;
+		static uint32 said;
+		framesAll++;
+		if(numDrawNow) framesWith++;
+		if(CoopEvery(said, 1000)){
+			printf("[COOP] draw log: %d of %d frames had script draws (last frame %d)\n", framesWith, framesAll, numDrawNow);
+			framesWith = framesAll = 0;
+		}
+	}
+	// what the script drew in the last frame
+	if(isHost){
+		memcpy(drawSent, drawNow, numDrawNow*sizeof(MiscDraw));
+		numDrawSent = numDrawNow;
+		numDrawNow = 0;
+	}
+}
+
+// both: one framerate for both: the host's setting (30 or 60), the guest follows while linked (the engine's physics and animation differ
+// between rates). The main loop takes it from FrameCap(): the menu's own frame limiter and the engine's cap are left as the player set them
+// (forcing them would write the forced limiter into the settings file and undo a change made in the menu each frame)
+static void
+FramerateLock(void)
+{
+	int want = 0;
+	if(!setFps){
+		if(isHost && (coopState == COOP_HOSTING || coopState == COOP_LINKED)) want = CCoop::CoopFps();
+		else if(!isHost && guest.guestActive && coopState == COOP_LINKED && remote.hostFps >= COOP_FPS_LOW) want = remote.hostFps;
+	}
+	if(want != CCoop::frameCap)
+		printf("[COOP] framerate %s\n",
+			want ? (want == COOP_FPS_HIGH ? "60 fps while linked" : "30 fps while linked") : "back to this game's own setting");
+	CCoop::frameCap = want;
+}
+
+// the co-op framerate while linked: the exe's own limiter (WinMain: a frame when 1000/maxFPS ms have passed) set to it. What was
+// there at link time (the player's setting, or another mod's frame limiter's) is put back after, not the vanilla value. The limiter
+// flag is the game's (a static of the menu manager in one game, a member of its instance in the other)
+void
+CCoop::ApplyFrameCap(int8 &limiter)
+{
+	static int ownFps, ownLimiter = -1;
+	int cap = CCoop::IsLinked() ? CCoop::FrameCap() : 0;	// a host still waiting for its friend keeps its own rate
+	if(cap){
+		if(ownLimiter < 0){
+			ownLimiter = limiter;
+			ownFps = RsGlobal.maxFPS;
+		}
+		limiter = 1;
+		RsGlobal.maxFPS = cap;
+	}else if(ownLimiter >= 0){
+		limiter = ownLimiter;
+		RsGlobal.maxFPS = ownFps;
+		ownLimiter = -1;
+	}
+}
+
+// both: co-op unlocks after the first mission (or forceReady); until then a co-op key says why it does nothing. True while still locked
+static bool
+LockedFrame(void)
+{
+	if(coopState == COOP_LOCKED && (CStats::MissionsPassed >= 1 || forceReady))
+		coopState = COOP_READY;
+	if(coopState == COOP_LOCKED){	// say why the keys do nothing yet
+		CPad *lp = CPad::GetPad(0);
+		static uint32 lastTell;
+		if(AnyCoopKey(lp) && CoopEvery(lastTell, 3000)){
+			Say("CO-OP UNLOCKS WHEN YOU HAVE PASSED THE FIRST MISSION.");
+		}
+		return true;
+	}
+	return false;
+}
+
+// both: still waiting for a host, the join key opens the address box again for another address. True when it did
+static bool
+ReopenAddressBox(CPad *pad)
+{
+	if(coopState == COOP_JOINING && FJust(pad, COOP_KEY_JOIN)){	// still waiting for a host: let the player type another address
+		CloseSocket();
+		haveRemote = false;
+		snprintf(entryText, sizeof(entryText), "%s", "");
+		entryHidden = false;
+		coopState = COOP_ENTERING;
+		printf("[COOP] address box opened\n");
+		return true;
+	}
+	return false;
+}
+
+// guest: typing the host's address in the box; Enter joins it (and remembers it), Esc or an empty box plays alone
+static void
+AddressEntryFrame(CPad *pad, uint32 now)
+{
+	pad->DisablePlayerControls |= PLAYERCONTROL_PLAYERINFO;
+	CKeyboardState &k = CPad::NewKeyState, &o = CPad::OldKeyState;
+	if(entryHidden){	// the first edit replaces the hidden saved address
+		bool edit = k.BACKSP && !o.BACKSP;
+		for(int c = 0; c < COOP_TYPED_KEYS; c++) if(k.VK_KEYS[c] && !o.VK_KEYS[c]) edit = true;
+		if(edit){
+			entryText[0] = 0;
+			entryHidden = false;
+		}
+	}
+	size_t len = strlen(entryText);
+	for(int c = 0; c < 128; c++){
+		// host[:port][/key]
+		if(AddrChar(c) && k.VK_KEYS[c] && !o.VK_KEYS[c] && len < sizeof(entryText) - 1){
+			bool shift = k.LSHIFT || k.RSHIFT;
+			entryText[len++] = (c >= 'A' && c <= 'Z' && !shift) ? c + 32 : c;
+			entryText[len] = 0;
+		}
+	}
+	if((k.LCTRL || k.RCTRL) && k.VK_KEYS[CCoop::keys[3]] && !o.VK_KEYS[CCoop::keys[3]]){	// paste
+		const char *clip = CoopClipboard();
+		len = 0;
+		for(; clip && *clip && len < sizeof(entryText) - 1; clip++)
+			if(AddrChar(*clip) || (*clip >= 'a' && *clip <= 'z'))
+				entryText[len++] = *clip;
+		entryText[len] = 0;
+	}
+	if(k.BACKSP && !o.BACKSP && len > 0) entryText[len-1] = 0;
+	bool enter = (k.ENTER && !o.ENTER) || (k.EXTENTER && !o.EXTENTER)
+		|| (typedAddress && strlen(entryText) >= strlen(typedAddress) && frames % 30 == 0);
+	bool esc = k.ESC && !o.ESC;
+	if(enter || esc){
+		pad->DisablePlayerControls &= ~PLAYERCONTROL_PLAYERINFO;
+		if(esc || !entryText[0]){
+			coopState = COOP_READY;
+			if(CCoop::HoldMode()){
+				menuMode = 0;
+				LeaveHold();
+				char t[48];
+				snprintf(t, sizeof(t), "PLAYING ALONE. %s TO JOIN LATER.", CCoop::KeyName(1));
+				Say(t);
+			}
+			return;
+		}
+		FILE *f = fopen(COOP_ADDR_FILE, "w");	// remembered for next time
+		if(f){
+			fprintf(f, "%s\n", entryText);
+			fclose(f);
+		}
+		StartJoin(entryText, now);
+	}
+}
+
+// both, not linked: the host, online and join keys (and the menu start, the automatic re-host and rejoin): host on the port or join the
+// remembered address, through the address box when by hand
+static void
+ReadyFrame(CPad *pad, uint32 now)
+{
+	const char *autoMode = autoLink;
+	{
+		static uint32 lastSaid;
+		if(CoopEveryAt(now, lastSaid, 5000)){
+			printf("[COOP] ready: F9 host, F10 join%s%s%s\n", autoMode ? " (auto " : "", autoMode ? autoMode : "", autoMode ? ")" : "");
+		}
+	}
+	int mm = CCoop::HoldMode() ? menuMode : 0;
+	bool wantOnline = FJust(pad, COOP_KEY_ONLINE) || mm == 2 || (autoMode && !strcmp(autoMode, "hostonline"));
+	bool rehostWait = rehostAt && (int32)(now - rehostAt) < 0;
+	if(rehostAt && !rehostWait){
+		rehostAt = 0;
+		autoRehost = true;
+	}
+	bool wantHost = FJust(pad, COOP_KEY_HOST) || wantOnline || mm == 1 || (autoMode && !strcmp(autoMode, "host") && AutoReady() && !rehostWait)
+		|| autoRehost;
+	bool wantJoin = FJust(pad, COOP_KEY_JOIN) || (mm == 3 && !menuTried)
+		|| (autoMode && (!strcmp(autoMode, "join") || !strcmp(autoMode, "joinentry")) && AutoReady()) || autoRejoin;
+	// an automatic rejoin goes to the remembered address, no box
+	if(autoRejoin){
+		autoMode = "join";
+		autoRejoin = false;
+	}
+	autoRehost = false;
+	if(mm == 3 && wantJoin) menuTried = true;
+	bool hosted = wantHost && OpenSocket(true);
+	// the port is taken (another game or program has it): said, or an automatic re-host would be lost without a word
+	if(wantHost && !hosted){
+		char t[80];
+		snprintf(t, sizeof(t), "CANNOT HOST: PORT %d IS IN USE. %s TO TRY AGAIN.", COOP_PORT, CCoop::KeyName(0));
+		Say(t);
+		printf("[COOP] cannot host: port %d could not be opened\n", COOP_PORT);
+	}
+	if(hosted){
+		coopState = COOP_HOSTING;
+		isHost = true;
+		Say("HOSTING CO-OP. WAITING FOR FRIEND.");
+		printf("[COOP] hosting\n");
+		if(wantOnline) CoopUpnpStart(COOP_PORT);
+	}else if(wantJoin){
+		char savedAddress[COOP_HOST_NAME] = "";
+		FILE *f = fopen(COOP_ADDR_FILE, "r");
+		if(f){
+			if(fscanf(f, "%63s", savedAddress) != 1) savedAddress[0] = 0;
+			fclose(f);
+		}
+		bool manual = !autoMode || !strcmp(autoMode, "joinentry");	// F10 by hand, or the entry-box test
+		if(manual){
+			// the test hook just fills it in
+			snprintf(entryText, sizeof(entryText), "%s", typedAddress ? typedAddress : savedAddress);
+			entryHidden = !typedAddress && savedAddress[0];
+			coopState = COOP_ENTERING;
+			printf("[COOP] address box opened\n");
+		}else
+			StartJoin(savedAddress[0] ? savedAddress : "127.0.0.1", now);
+	}
+}
+
+// guest: a name typed as the address: its lookup runs on a thread (getaddrinfo on the frame would hang the game as long as the DNS answer
+// takes). True while it is not settled, or when it failed
+static bool
+ResolveJoin(uint32 now)
+{
+	if(coopState == COOP_JOINING && !HavePeer()){
+		int r = ResolvePoll();
+		if(r == 2) return true;
+		if(r == 1 && Join(now)){
+			Say("JOINING CO-OP HOST.");
+			printf("[COOP] joining the resolved address\n");
+		}
+		else{
+			JoinFailed(r == 1 ? "COULD NOT OPEN A CONNECTION." : "COULD NOT FIND THAT ADDRESS.");
+			return true;
+		}
+	}
+	return false;
+}
+
+// both: the co-op new game's hold: released when linked (the host) or by Enter while hosting; the linked guest never runs the story
+static void
+HoldFrame(void)
+{
+	if(CCoop::HoldMode()){	// the co-op new game starts when the friend is here (or the host gives up waiting)
+		if(coopState == COOP_LINKED){
+			if(isHost) LeaveHold();
+			// the guest never runs the story
+			else if(guest.guestActive){
+				holdReleased = true;
+				heldScript = nil;
+			}
+		}else if(isHost && coopState == COOP_HOSTING && CPad::NewKeyState.ENTER && !CPad::OldKeyState.ENTER){
+			LeaveHold();
+			Say("STARTED WITHOUT A FRIEND. THEY CAN STILL JOIN.");
+		}
+	}
+}
+
+// guest: the host and this game must agree on the car the guest sits in; 5 s apart (and not on the way in or out), the guest leaves it
+static void
+GuestSeatAgreement(uint32 now)
+{
+	if(!isHost && guest.guestActive && haveRemote){	// do the host and this game agree on which car the guest sits in?
+		CVehicle *gv = FindPlayerVehicle();
+		int mine = gv ? HandleOfVehicle(gv) : -1;
+		// on the way in or out (a carjack drags for ~4 s)
+		bool entering = (mine < 0 && LocalClaim() >= 0) || FindPlayerPed()->m_nPedState == COOP_PED_DRAG_FROM_CAR
+			|| FindPlayerPed()->m_nPedState == COOP_PED_EXIT_CAR;
+		if(CoopHeldOver(guest.desyncSince, !entering && mine != guest.otherAck, now, 5000)){	// (and again every 5 s while it lasts)
+			printf("[COOP] DESYNC: I sit in vehicle %d but the host has me in %d; %s\n",
+				mine, guest.otherAck, mine >= 0 ? "leaving the car" : "waiting");
+			if(mine >= 0) guest.forceExit = true;
+		}
+	}
+}
+
+// guest: the host pulled us out: leave the car, or wait up to 3 s while the host's avatar here does the same carjack
+static void
+GuestForcedExit(uint32 now)
+{
+	uint32 &forceSince = guest.link.forceExitSince;
+	bool beingJacked = guest.forceExit && proxy && FindPlayerVehicle() && proxy->m_carInObjective == FindPlayerVehicle()
+		&& proxy->m_objective == OBJECTIVE_ENTER_CAR_AS_DRIVER &&
+	                   (proxy->m_nPedState == COOP_PED_SEEK_CAR || proxy->EnteringCar());
+	if(!guest.forceExit) forceSince = 0;
+	else if(!forceSince) forceSince = now;
+	if(guest.forceExit && FindPlayerVehicle() && !(beingJacked && (forceSince && (int32)(now - forceSince) < 3000))){
+		guest.forceExit = false;
+		forceSince = 0;
+		// the host's avatar is already pulling us out here
+		if(FindPlayerPed()->m_nPedState == COOP_PED_DRAG_FROM_CAR || FindPlayerPed()->m_nPedState == COOP_PED_EXIT_CAR)
+			printf("[COOP] pulled out of the vehicle by the host (already on the way out)\n");
+		else{
+			FindPlayerPed()->SetObjective(OBJECTIVE_LEAVE_CAR, FindPlayerVehicle());
+			printf("[COOP] pulled out of the vehicle by the host\n");
+		}
+	}
+}
+
+// both: the other player went silent or this player disconnected: everything of the link dropped, re-host or rejoin set up. True then
+static bool
+LinkLostFrame(uint32 now)
+{
+	if(coopState == COOP_LINKED && (PeerSilent(now) || userLeft)){
+		bool left = userLeft;
+		userLeft = false;
+		bool wasGuest = !isHost && guest.guestActive;
+		if(wasGuest) SaveGuestProfileNow(true);	// the link dropped: weapons and ammo as they are now
+		// the host's cutscene replayed here would be left loaded: the own story's next load would overflow the two animation blocks
+		if(guest.guestActive) DropReplayedCutscene();
+		if(!isHost) GuestScriptLinkLost(false);
+		RemoveProxy();
+		ClearMirrors();
+		guest.guestActive = false;
+		host.guestCurVeh = -1;
+		// the next guest's count is adopted as it comes
+		host.guestMoneyGiven = 0;
+		host.guestMoneyEpoch = 0;
+		// a host lock (and the guest's own door fade) never outlives the link
+		CPad::GetPad(0)->SetEnablePlayerControls(COOP_PLAYERCONTROL_SAFE);
+		CPad::GetPad(0)->SetEnablePlayerControls(COOP_PLAYERCONTROL_SCRIPT);
+		if(isHost) StandinLinkLost();
+		// the guest's adrenaline (host) or the host's time scale (guest) must not stay: the world would run at a third of its speed until the
+		// next link
+		if((isHost ? host.guestAdrenalineUntil != 0 : CTimer::GetTimeScale() != 1.0f)
+			&& !(FindPlayerPed() && FindPlayerPed()->m_bAdrenalineActive))
+			CTimer::SetTimeScale(1.0f);
+		host.guestAdrenalineUntil = 0;
+		CoopAfterLoss after = CoopLinkLost(isHost, left, wasGuest, CoopUpnpStatus()[0] != 0);
+		if(left) printf("[COOP] disconnected by this player: no rejoin, no hosting again\n");
+		else if(after.rejoin){
+			autoRejoin = true;
+			printf("[COOP] host gone (a load, a restart or the network): joining again by itself\n");
+		}
+		// a guest that loads a game or times out comes back from a new port (dropped here as a stranger): the host hosts again, or the guest
+		// never gets back in
+		rehostOnline = after.rehostOnline;
+		if(after.rehost){
+			rehostAt = NowMs() + 2000;
+			printf("[COOP] guest gone: hosting again by itself in 2 s\n");
+		}
+		CloseSocket();
+		haveRemote = false;
+		if(!rehostOnline) CoopUpnpStop();
+		coopState = COOP_READY;
+		UpdateFriendBlip();
+		Say(left ? "DISCONNECTED." : "CO-OP PLAYER LEFT.");
+		return true;
+	}
+	return false;
+}
+
+// both: the avatar hidden in a cutscene (the engine hides only the local player) and a seated one shown again after it, then the check
+static void
+AvatarCutsceneVisibility(void)
+{
+	bool &hiddenForCutscene = coopLink.avatarHiddenForCutscene;
+	uint32 &afterCutsceneAt = coopLink.afterCutsceneAt;
+	if(proxy && CCutsceneMgr::IsRunning()){	// the engine hides only the local player in a cutscene; the avatar would stand in the shot
+		proxy->bIsVisible = false;
+		hiddenForCutscene = true;
+	}
+	// shown again after: a seated avatar's visibility is set only when it sits down, so it would stay invisible for the rest of the ride
+	else if(hiddenForCutscene){
+		hiddenForCutscene = false;
+		afterCutsceneAt = NowMs() + 3000;
+		if(proxy && proxy->bInVehicle){
+			proxy->bIsVisible = true;
+			printf("[COOP] seated avatar shown again after the cutscene\n");
+		}
+	}
+	if(afterCutsceneAt && (int32)(NowMs() - afterCutsceneAt) >= 0 && coopState == COOP_LINKED){
+		afterCutsceneAt = 0;
+		AfterCutsceneCheck();
+	}
+}
+
+void
+CCoop::Process(void)
+{
+	FramePrelude();
+	FramerateLock();
+	CoopTest::Frame();
+	LogFrame();
+	if(IsQuiet() && !keepWanted && FindPlayerPed() && FindPlayerPed()->m_pWanted && FindPlayerPed()->m_pWanted->GetWantedLevel() > 0)
+		FindPlayerPed()->SetWantedLevel(0);
+	static bool once;
+	if(!once){
+		once = true;
+		printf("[COOP] process running, state %d\n", coopState);
+	}
+	if(LockedFrame()) return;
+	CPad *pad = CPad::GetPad(0);
+	uint32 now = NowMs();
+	if(ReopenAddressBox(pad)) return;
+	if(coopState == COOP_LINKED && AnyCoopKey(pad)){
+		static uint32 lastTell2;
+		if(CoopEveryAt(now, lastTell2, 3000)){
+			Say("ALREADY CONNECTED.");
+		}
+	}
+
+	if(coopState == COOP_ENTERING){	// typing the host's address
+		AddressEntryFrame(pad, now);
+		return;
+	}
+	if(coopState == COOP_READY){
+		ReadyFrame(pad, now);
+		return;
+	}
+	if(coopState == COOP_HOSTING && (FJust(pad, COOP_KEY_ONLINE)) && !CoopUpnpStatus()[0]) CoopUpnpStart(COOP_PORT);
+	if(ResolveJoin(now)) return;
+	CoopTest::BeforeReceive();
+	Receive();
+	HoldFrame();
+	GuestSeatAgreement(now);
+	UpdateSteal();
+	// both in the world (at LinkUp the other side's reset dropped them)
+	if(!coopLink.contentSent && remoteReady && BothInWorld()){
+		coopLink.contentSent = true;
+		SendContent();
+	}
+	CoopTest::BothPlaced();
+	GuestForcedExit(now);
+	// the state packet and the 30 Hz list go out after the world step (PostWorld): positions fresh from this frame's physics, not last frame's
+	if(LinkLostFrame(now)) return;
+	if(coopState == COOP_LINKED){
+		if(isHost) HostLinkedFrame(now);
+		else GuestLinkedFrame();
+	}
+	UpdateProxy();
+	DressAvatar();
+	ReplayBoatShots();
+	ReplayAvatarLine();
+	SweepPlayerCarDoors();
+	CoopTest::FrameEnd();
+	// last thing before the world step (the guest: for the peds it owns): a line a ped queued this frame (also by a test hook) is still
+	// there; the step plays and clears a death cry at once
+	if((isHost || guest.guestActive) && coopState == COOP_LINKED) SnapPedSounds();
+	menuKey = 0;
+	AvatarCutsceneVisibility();
+	UpdateFriendBlip();
+}
+
+// after CWorld::Process, before the render (CGame::Process): placing from the other side's state, then this frame's positions out.
+// Sending before the step would ship positions a frame old (33 ms on a 30 fps host).
+void
+CCoop::PostWorld(void)
+{
+	// the world step can delete mirrors (a blown-up owned car's crew): they are checked on packet arrival only, so they would be read freed
+	if(!isHost && guest.guestActive) ValidateMirrors();
+	if(!isHost) OwnCarWarpHold();
+	if(!isHost) KineRestore();
+	PlaceGuestCar();
+	ApplyOwned();
+	ApplyContacts();
+	ApplyPushed();
+	PlaceAvatar();
+	GameAfterPlacing();
+	ChaseJumpAudit();
+	StuckPedWatch();
+	if(isHost) ExpireProjectileGhosts();
+	CoopTest::PostWorld();
+	uint32 now = NowMs();
+	SendDue(now);
+	OwnFrame();
+	SendOwned();
+	if(!isHost) GuestPickupSnapshot();	// last before CPickups::Update (Game.cpp): what a pickup gives is measured against it
+	if(isHost && coopState == COOP_LINKED){
+		uint32 &lastNpcSend2 = host.link.lastNpcSend;
+		// the list every frame at the 60 fps setting: things near the guest at 60 Hz (else they wait up to 33 ms for the next list), the far
+		// rates unchanged (NpcDue scales)
+		npcListHz = CCoop::CoopFps() >= COOP_FPS_HIGH ? COOP_FPS_HIGH : COOP_FPS_LOW;
+		if(!lastNpcSend2 || CoopElapsed(now, lastNpcSend2) >= (npcListHz == COOP_FPS_HIGH ? COOP_LIST_MS_HIGH : COOP_LIST_MS_LOW)){
+			lastNpcSend2 = now;
+			SendNpcs();
+		}
+	}
+}

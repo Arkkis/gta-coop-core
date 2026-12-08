@@ -1,0 +1,84 @@
+// The co-op mod as a plugin of an original game exe (asi/<game>/ says which). An ASI loader loads this DLL into the game.
+#include <windows.h>
+#include <psapi.h>
+#include <stdio.h>
+#include <string.h>
+#include "patch.h"
+#include "game.h"
+#include "coop_rules.h"
+
+static FILE *logFile;
+
+void Log(const char *fmt, ...)
+{
+	if(!logFile) return;
+	va_list ap;
+	va_start(ap, fmt);
+	vfprintf(logFile, fmt, ap);
+	va_end(ap);
+	fputc('\n', logFile);
+	fflush(logFile);
+}
+
+// The log of the session before this one is kept as coop-asi.prev.log, the one before that as coop-asi.prev2.log: a crash is
+// usually looked at after the game was started again. An empty log is not a session (the test runner empties the file before a run).
+static void
+RotateLogs(const char *log)
+{
+	WIN32_FILE_ATTRIBUTE_DATA info;
+	if(!GetFileAttributesExA(log, GetFileExInfoStandard, &info) || (!info.nFileSizeLow && !info.nFileSizeHigh)) return;
+	char prev[MAX_PATH], prev2[MAX_PATH];
+	CoopLogSibling(prev, sizeof(prev), log, "prev");
+	CoopLogSibling(prev2, sizeof(prev2), log, "prev2");
+	MoveFileExA(prev, prev2, MOVEFILE_REPLACE_EXISTING);
+	MoveFileExA(log, prev, MOVEFILE_REPLACE_EXISTING);
+}
+
+// Which exe this is, 0 = unknown (no hooks are placed): the PE header's entry point, as plugin-sdk's GetGameVersion reads it, against
+// the game's list (gameInfo.entryPoints: 1.0, 1.1, Steam)
+static int
+ExeBuild(void)
+{
+	uint8_t *base = (uint8_t*)GetModuleHandleA(nullptr);
+	IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
+	for(int b = 0; b < (int)(sizeof(gameInfo.entryPoints) / sizeof(*gameInfo.entryPoints)); b++)
+		if(nt->OptionalHeader.AddressOfEntryPoint == gameInfo.entryPoints[b]) return b + 1;
+	return 0;
+}
+
+static const char *
+ExeBuildName(int b)
+{
+	static const char *n[] = { "unknown", "1.0", "1.1", "Steam" };
+	return n[b];
+}
+
+BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
+{
+	if(reason != DLL_PROCESS_ATTACH) return TRUE;
+	char path[MAX_PATH];	// beside the exe: the ASI loader makes scripts/ the current directory while it loads
+	GetModuleFileNameA(nullptr, path, sizeof(path));
+	char *slash = strrchr(path, '\\');
+	strcpy(slash ? slash + 1 : path, "coop-asi.log");
+	extern char logPath[256];	// the shared files' SEND LOGS TO HOST reads this file
+	snprintf(logPath, sizeof(logPath), "%s", path);
+	for(char *c = logPath; *c; c++) if(*c == '\\') *c = '/';	// its name is what follows the last '/'
+	RotateLogs(path);
+	// the shared co-op files log with printf; binary: text mode wrote "\r\n" and checks anchored at a line's end missed (blips_short_range)
+	logFile = freopen(path, "wb", stdout);
+	// buffered: unbuffered, every line was a WriteFile, and under Wine a chatty log (COOP_QUIET=0 with
+	if(logFile) setvbuf(logFile, nullptr, _IOFBF, 1 << 16);
+	// traffic, 200 lines a second) held frames 60-110 ms (ride_guest_drives_traffic); the hang watch flushes it 4 times a second, Log at once
+	int b = ExeBuild();
+	Log("[COOP] asi loaded into %s %s", gameInfo.name, ExeBuildName(b));
+	if(!b){
+		Log("[COOP] no hooks placed: this exe is not a known build");
+		LogModules();
+	}
+	else if(GameHooks(b)){
+		CoreTestStart();
+		Log("[COOP] hooks placed");
+	}
+	else LogModules();
+	return TRUE;
+}

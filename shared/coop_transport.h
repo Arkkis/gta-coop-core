@@ -1,0 +1,59 @@
+// The co-op transport: the UDP socket and its net thread, the peer and the address lookup, zero-run packing, the test lag and loss,
+// the byte counts and the wall clock. No engine here (tools/nettest.sh compiles it on its own): coop_net.cpp builds the packets on it,
+// coop.cpp drives the link. Included first by coop_internal.h (coop_os.h must come right after common.h on Windows).
+#pragma once
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include "coop_os.h"	// sockets and the rest that differs between Linux, macOS and Windows
+#include "coop_types.h"	// the integer types and TestEnv
+
+#define COOP_PORT CoopPort()
+inline int CoopPortFromEnv(void) { const char *e = getenv("COOP_PORT"); return e ? atoi(e) : 27015; }
+inline int CoopPort(void) { static const int port = CoopPortFromEnv(); return port; }	// read once: nothing sets it after the process starts
+#define COOP_TIMEOUT_MS 5000
+#define COOP_MAX_PACKET 1472	// payload bytes that go in one 1500-byte IP packet (fragments are dropped by some paths online); every send buffer is this long
+#define COOP_MAX_DATAGRAM 1500	// the largest datagram a receive buffer holds (an Ethernet MTU)
+#define COOP_HOST_NAME 64	// a host name or address as typed: name, and optional :port (room for the NUL included)
+#define COOP_Z_MAGIC 0x5A495031	// a packet with its zero runs packed (Out/NextPacket)
+
+uint32 NowMs(void);	// wall clock for the netcode (never CTimer, never 0; compare as (int32)(a - b))
+uint32 ArrivedMs(void);	// when the packet NextPacket last returned landed
+
+bool OpenSocket(bool bindPort);	// bindPort: a host, on COOP_PORT
+void CloseSocket(void);	// stops the thread, forgets the peer
+bool HavePeer(void);
+int PeerMatch(const sockaddr_in &from);	// 1 the peer, 2 the peer's port from another address, 0 a stranger (or no peer)
+void AdoptPeer(const sockaddr_in &from);
+const char *PeerAddr(void);	// the peer's address as text (inet_ntoa's buffer)
+int ResolvePeer(const char *text);	// "host", "host:port" or "a.b.c.d[:port]": 1 set, 2 looking up (ResolvePoll each frame), 0 none
+int ResolvePoll(void);	// 1 set, 2 still looking up, 0 failed
+bool Join(uint32 now);	// a guest's socket towards the resolved peer
+bool PeerSilent(uint32 now);	// nothing from the peer for COOP_TIMEOUT_MS (logs the counters)
+
+int NextPacket(uint8 *buf, int cap, sockaddr_in &from);	// the next received packet, unpacked; -1 when none; sets ArrivedMs
+int ZipZeros(const uint8 *in, int n, uint8 *out);	// the packing itself (tools/nettest runs it alone): out holds up to 2*n bytes
+int UnzipZeros(const uint8 *in, int n, uint8 *out, int cap);	// -1: broken, or more than cap
+void Out(const void *buf, int len);	// every packet goes out here: packed, counted, held by the test lag
+void NetStats(const char *side, float rttMs, const char *(*typeName)(uint32 magic));	// once a second: the COOP_NETSTATS line, then the counts start over
+
+// A packet put together in the caller's buffer: the header, then lists of entries, in the order they are added. Add writes nothing and
+// returns false when the bytes would not fit in cap: the caller decides what that means (drop the packet, or send what is in and start
+// the next one); the packet is never cut. Send puts what is in on the wire (the buffer may be static: Out copies it).
+struct PacketOut {
+	uint8 *buf;
+	int cap, len;
+	PacketOut(uint8 *b, int c) : buf(b), cap(c), len(0) {}
+	bool Add(const void *p, int bytes)
+	{
+		if(bytes < 0 || bytes > cap - len) return false;
+		if(bytes) memcpy(buf + len, p, bytes);
+		len += bytes;
+		return true;
+	}
+	bool AddList(const void *items, int n, int size) { return n >= 0 && n <= (cap - len)/size && Add(items, n*size); }
+	void Send() { Out(buf, len); }
+};
+
+extern uint32 lastRecv;	// when the last packet accepted by Receive landed (it sets this)
+extern int dbgRecv, dbgBadSize, dbgBadMagic, dbgBadPeer;	// Receive's verdicts, printed at a timeout
