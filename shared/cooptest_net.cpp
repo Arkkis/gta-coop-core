@@ -337,19 +337,24 @@ Hook_COOP_FPS(void)
 bool
 Hook_COOP_STALL(void)
 {
-	// test only: "+ms,dur": this game's frame stalls dur ms once (what the socket's receive buffer holds while the game is busy:
-	// COOP_RCVBUF)
+	// test only: "+ms,dur[,every]": this game's frame stalls dur ms once (what the socket's receive buffer holds while the game is busy:
+	// COOP_RCVBUF), or again every `every` ms (a game that hitches: what a hitch does to the cars drawn from it or in it)
 	static bool done;
-	if(!done && frames >= EnvFrame("COOP_STALL")){
-		done = true;
+	static uint32 stalledAt;
+	static int every;
+	if(getenv("COOP_STALL") && (done ? every > 0 && CoopElapsed(NowMs(), stalledAt) >= every : frames >= EnvFrame("COOP_STALL"))){
 		const char *c = strchr(getenv("COOP_STALL"), ',');
 		int dur = c ? atoi(c + 1) : 500;
-		printf("[COOP] test: stalling %d ms at wall %u\n", dur, NowMs());
+		const char *e = c ? strchr(c + 1, ',') : nil;
+		every = e ? atoi(e + 1) : 0;
+		if(!done || coopAudit) printf("[COOP] test: stalling %d ms at wall %u\n", dur, NowMs());
+		done = true;
 #ifdef _WIN32
 		Sleep(dur);
 #else
 		usleep(dur*1000);
 #endif
+		stalledAt = NowMs();
 	}
 	return false;
 }

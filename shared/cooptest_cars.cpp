@@ -572,6 +572,10 @@ Hook_COOP_GOD(void)
 		// COOP_NOBUST=1 as well: cops never arrest this player (a guest parked at six stars was busted by the cops it owns)
 		if(getenv("COOP_NOBUST") && me->m_pWanted) me->m_pWanted->m_bIgnoredByCops = true;
 		if(CVehicle *v = FindPlayerVehicle()) if(v->m_fHealth < 300.0f && v->GetStatus() != STATUS_WRECKED) v->m_fHealth = 300.0f;
+		// COOP_GOD_RC=1 as well: the RC toy flown too (FindPlayerVehicle skips it; the guest's RC heli, bumped at each rcto set-down,
+		// burned out mid-course). Not by default: rc_wreck_guest wrecks an RC toy on purpose
+		if(CVehicle *v = getenv("COOP_GOD_RC") ? CWorld::Players[0].m_pRemoteVehicle : nil)
+			if(v->m_fHealth < 300.0f && v->GetStatus() != STATUS_WRECKED) v->m_fHealth = 300.0f;
 	}
 	return false;
 }
@@ -1597,6 +1601,114 @@ Hook_AuditOwnCarShake(void)
 			n = 0;
 			since = NowMs();
 		}
+	}
+	return false;
+}
+
+// the shake audit of the car the other player drives, seen from outside (ShakeOfOtherCar)
+struct OtherCarShake
+{
+	CVector pos0, pos1;	// where it was drawn two frames and one frame ago
+	float step1, step2;	// the time steps of the last frame and the one before (the audit runs before the world step: the newest move is the last frame's)
+	float sum;	// metres of shake summed over the window
+	int frames, counted;	// frames seen in a row, frames in the sum
+	uint32 since;	// the window's start (NowMs)
+};
+static OtherCarShake otherShake;
+
+bool
+Hook_AuditOtherCarShake(void)
+{
+	// how much the car the other player drives shakes as drawn here while I am not in it: the same measure as Hook_AuditOwnCarShake
+	if(!coopAudit || !(isHost || guest.guestActive)) return false;
+	CVehicle *v = nil;
+	if(isHost){
+		if(host.guestCurVeh >= 0 && host.guestCurSeat == 0) v = CPools::GetVehicle(host.guestCurVeh);
+	}else
+		for(int i = 0; i < COOP_MIRROR_VEHS; i++) if(guest.mirrorVehs[i].veh && guest.mirrorVehs[i].hostDrives) v = guest.mirrorVehs[i].veh;
+	OtherCarShake &a = otherShake;
+	if(!v || v == FindPlayerVehicle()){
+		a.frames = 0;
+		return false;
+	}
+	CVector pos2 = v->GetPosition();
+	if(a.frames++ >= 2 && v->m_vecMoveSpeed.Magnitude() > 0.05f){
+		float shake = ((pos2 - a.pos1) - (a.pos1 - a.pos0)*(a.step2 > 0.0f ? a.step1/a.step2 : 1.0f)).Magnitude();
+		a.sum += shake;
+		a.counted++;
+		if(shake > 0.3f)
+			printf("[COOP] jerk frame of the other car: %.2f m (step %.2f -> %.2f m, speed %.1f m/s, time steps %.2f -> %.2f) at wall %u\n",
+				shake, (a.pos1 - a.pos0).Magnitude(), (pos2 - a.pos1).Magnitude(), v->m_vecMoveSpeed.Magnitude()*COOP_STEPS_PER_S,
+				a.step2, a.step1, NowMs());
+	}
+	a.pos0 = a.pos1;
+	a.pos1 = pos2;
+	a.step2 = a.step1;
+	a.step1 = CTimer::GetTimeStep();
+	if(!a.since) a.since = NowMs();
+	if(CoopElapsed(NowMs(), a.since) > 5000){
+		if(a.counted) printf("[COOP] other car jerk %.3f m (%d frames, seen by the %s)\n", a.sum/a.counted, a.counted, isHost ? "host" : "guest");
+		a.sum = 0.0f;
+		a.counted = 0;
+		a.since = NowMs();
+	}
+	return false;
+}
+
+// the shake audit of traffic as the guest draws it (Hook_AuditTrafficShake): per mirror the last two drawn positions
+struct TrafficShake
+{
+	CVehicle *veh[COOP_MIRROR_VEHS];	// the car the slot's history is of
+	CVector pos0[COOP_MIRROR_VEHS], pos1[COOP_MIRROR_VEHS];
+	int frames[COOP_MIRROR_VEHS];
+	float step1;	// the time step of the frame before (the glide ran this frame, before this audit: the newest move is this frame's)
+	float sum, worst;	// metres of shake summed over the window, its worst frame
+	int counted;
+	uint32 since;
+};
+static TrafficShake trafficShake;
+
+bool
+Hook_AuditTrafficShake(void)
+{
+	// how much moving mirror cars within 60 m shake as drawn on the guest (not the host's car, not the guest's own): the measure of
+	// Hook_AuditOwnCarShake, the mean over cars and frames
+	if(!coopAudit || isHost || !guest.guestActive) return false;
+	TrafficShake &a = trafficShake;
+	CVector me = FindPlayerCoors();
+	for(int i = 0; i < COOP_MIRROR_VEHS; i++){
+		MirrorVeh &m = guest.mirrorVehs[i];
+		if(!m.veh || m.hostDrives || m.veh == FindPlayerVehicle() || (m.veh->GetPosition() - me).Magnitude() > 60.0f){
+			a.veh[i] = nil;
+			continue;
+		}
+		if(a.veh[i] != m.veh){
+			a.veh[i] = m.veh;
+			a.frames[i] = 0;
+		}
+		CVector pos2 = m.veh->GetPosition();
+		if(a.frames[i]++ >= 2 && (pos2 - a.pos1[i]).Magnitude() > 0.02f){
+			float shake = ((pos2 - a.pos1[i]) - (a.pos1[i] - a.pos0[i])*(a.step1 > 0.0f ? CTimer::GetTimeStep()/a.step1 : 1.0f)).Magnitude();
+			a.sum += shake;
+			a.worst = Max(a.worst, shake);
+			if(shake > 0.3f)
+				printf("[COOP] jerk frame of traffic: mirror %d %.2f m (step %.2f -> %.2f m, listed speed %.1f m/s, list age %d ms, local %d owned %d held %d"
+					" kinematic %d status %d, %.0f m off, time steps %.2f -> %.2f) at wall %u\n",
+					m.id, shake, (a.pos1[i] - a.pos0[i]).Magnitude(), (pos2 - a.pos1[i]).Magnitude(), m.speed.Magnitude()*COOP_STEPS_PER_S,
+					(int32)(NowMs() - m.posTime), m.localUntil != 0, m.owned, m.posHeld, m.kineSet, m.veh->GetStatus(), (pos2 - me).Magnitude(),
+					a.step1, CTimer::GetTimeStep(), NowMs());
+			a.counted++;
+		}
+		a.pos0[i] = a.pos1[i];
+		a.pos1[i] = pos2;
+	}
+	a.step1 = CTimer::GetTimeStep();
+	if(!a.since) a.since = NowMs();
+	if(CoopElapsed(NowMs(), a.since) > 5000){
+		if(a.counted) printf("[COOP] traffic jerk %.3f m, worst %.2f m (%d car frames)\n", a.sum/a.counted, a.worst, a.counted);
+		a.sum = a.worst = 0.0f;
+		a.counted = 0;
+		a.since = NowMs();
 	}
 	return false;
 }

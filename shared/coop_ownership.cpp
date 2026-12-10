@@ -168,6 +168,12 @@ OwnRefusal(int32 id, bool isVeh)
 	if(p->m_nPedType == PEDTYPE_EMERGENCY || p->m_nPedType == PEDTYPE_FIREMAN){
 		CEmergencyPed *e = (CEmergencyPed*)p;
 		if(e->m_nEmergencyPedState != EMERGENCY_PED_READY || e->m_pAttendedAccident || e->m_pAttendedFire) return OWN_ON_CALL;
+		// a ready fireman sets off for the nearest fire, at any distance (VC: FiremanAI 0x4EDAC0, FindNearestFire 0x48F170 from 999999 m);
+		// VC's, on its way, drops the fire one frame in three (state 0x100 at 0x4EDBA0, ready again at 0x4EDC30) and looked free then.
+		// A script's fire counts too (firemen pass it by): a fireman kept during one is no loss
+		if(p->m_nPedType == PEDTYPE_FIREMAN)
+			for(int i = 0; i < NUM_FIRES; i++)
+				if(gFireManager.m_aFires[i].m_bIsOngoing) return OWN_ON_CALL;
 	}
 	if(p->DyingOrDead()) return OWN_PLAYER_SIDE;	// dead here: granted, the guest's live copy stood it up again
 	int peds = 0;

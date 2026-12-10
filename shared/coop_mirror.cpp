@@ -277,8 +277,14 @@ Reconcile(CVehicle *v, const float *mat, const float *pos, const float *speed, i
 // Objects beside that car lose the freeze (uproot and damage work as in single player); the host's copy hits the same thing and its result
 // comes back through the breakables list. An object left behind untouched is frozen again.
 // ref: the object's handle when taken (a freed slot made again holds another object at the same address). Not reset with the link: an
-// object it lists is unfrozen, and only this list freezes it again
-static struct { CObject *obj; int32 ref; } ownCarNear[24];
+// object it lists is unfrozen, and only this list freezes it again. A map object made here is not frozen until the host's list has put
+// it back once (RestoreMapObject): it is listed too, else its damage was refused and the host's pose, applied over this car's own
+// physics, threw the post into the car; frozen: what it was when taken
+static struct {
+	CObject *obj;
+	int32 ref;
+	bool frozen;
+} ownCarNear[24];
 static void
 OwnCarNearObjects(void)
 {
@@ -293,7 +299,7 @@ OwnCarNearObjects(void)
 			continue;
 		}
 		if(!still){
-			if(o->GetIsStatic() && !o->bHasBeenDamaged && o->bIsVisible) o->bInfiniteMass = true;
+			if(ownCarNear[i].frozen && o->GetIsStatic() && !o->bHasBeenDamaged && o->bIsVisible) o->bInfiniteMass = true;
 			ownCarNear[i].obj = nil;
 		}
 	}
@@ -301,7 +307,7 @@ OwnCarNearObjects(void)
 	CObjectPool *pool = CPools::GetObjectPool();
 	for(int i = 0; i < pool->GetSize(); i++){
 		CObject *o = pool->GetSlot(i);
-		if(!o || o->ObjectCreatedBy != GAME_OBJECT || !o->bInfiniteMass || !o->GetIsStatic()) continue;
+		if(!o || o->ObjectCreatedBy != GAME_OBJECT || !o->GetIsStatic()) continue;
 		if(!(o->m_nCollisionDamageEffect || o->m_fUprootLimit > 0.0f)) continue;
 		if((o->GetPosition() - v->GetPosition()).Magnitude() > 6.0f) continue;
 		int free = -1;
@@ -313,6 +319,7 @@ OwnCarNearObjects(void)
 		if(have || free < 0) continue;
 		ownCarNear[free].obj = o;
 		ownCarNear[free].ref = CPools::GetObjectRef(o);
+		ownCarNear[free].frozen = o->bInfiniteMass;
 		o->bInfiniteMass = false;
 		if(worldLog)
 			printf("[COOP] %s beside my car: may break here\n", CModelInfo::GetModelInfo(o->GetModelIndex())->GetModelName());
@@ -1078,6 +1085,14 @@ void
 DeleteMirrorVeh(MirrorVeh *m)
 {
 	if(m->veh == SafeVehAt(predVehRef)) predVehRef = -1;
+	// my ended RC car (a mirror the host made for me): the engine's ending still reads it and removes it itself (VC); deleted under it,
+	// the ending read the nil car and crashed (a new RC made on the old one's spot swept it as a duplicate)
+	if(CoopRcEndHolds(m->veh)){
+		printf("[COOP] mirror car %d is my ended RC car: left to the engine to remove\n", m->id);	// always on
+		for(int i = 0; i < COOP_VEH_SEATS; i++) m->occ[i] = nil;
+		m->veh = nil;
+		return;
+	}
 	// always on
 	{
 		float d = (m->veh->GetPosition() - FindPlayerCoors()).Magnitude();

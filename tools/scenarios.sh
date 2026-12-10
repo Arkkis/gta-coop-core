@@ -128,18 +128,18 @@ scn_horn_hostbutton(){	# the host presses its horn button on foot while the gues
 mission_run(){	# name secs hostenv guestenv
 	RUN -t $2 -d "host:mission passed: $1|mission failed" -h "COOP_MISSIONLOG=1 COOP_MISSIONPEDS=1 COOP_GOD=1 COOP_AUDIT=1 $3" -g "COOP_GOD=1 COOP_NOFOLLOW=1 COOP_AUDIT=1 $4"
 	EXPECT host "mission passed: $1"
-	REJECT host "mission failed"
-	REJECT guest "DESYNC"
+	REJECT host "mission failed|SCRIPT DECODE FAULT"
+	REJECT guest "DESYNC|SCRIPT DECODE FAULT"
 	EXPECT guest "text from host"
 }
-scn_mission_lm1(){ mission_run LM1 240 "COOP_STEPS=+1000:tp:813,-945,36.5;@2699:enter;@3904:tp:874.7,-307.5,8.5;@8783:tp:906,-425.6,15;@12486:enter;@12592:tp:1139,-593,14.5;@13393:tp:906,-425.6,15"; }
-scn_mission_lm1_guest(){	# the guest fetches Misty in the Kuruma (the host's car is any car it sits in; Misty boards the guest's car)
+scn_mission_lm1(){ IIIONLY || return 0; mission_run LM1 240 "COOP_STEPS=+1000:tp:813,-945,36.5;@2699:enter;@3904:tp:874.7,-307.5,8.5;@8783:tp:906,-425.6,15;@12486:enter;@12592:tp:1139,-593,14.5;@13393:tp:906,-425.6,15"; }
+scn_mission_lm1_guest(){ IIIONLY || return 0;	# the guest fetches Misty in the Kuruma (the host's car is any car it sits in; Misty boards the guest's car)
 	mission_run LM1 240 "COOP_STEPS=+1000:tp:813,-945,36.5;@2699:enter;@3904:tp:874.7,-307.5,8.5;@8783:tp:906,-425.6,15;@12592:cue:1;~5000:tpguest:1139,-593,14.5;@13393:tpguest:906,-425.6,15" \
 	    "COOP_STEPS=@cue:1:tp:900,-420,15;~2000:enter"
 	EXPECT host "script check satisfied by the guest"
 }
-scn_mission_lm2(){ mission_run LM2 200 "COOP_STEPS=+1000:launch:20;@1539:tp:917.2,-425.2,14.5;~4000:tp:1399,-837,11.5;~4000:kill:1:m=54;@2333:enter;@2536:tp:924.8,-375,10.3,0;~3000:tp:924.8,-361.3,10.3,0;@2953:tp:1094,-574.4,14,90;~1500:drive:2600:200;~2000:exit;~4000:tp:1089,-574,14"; }
-scn_mission_lm2_guest(){	# the guest kills the dealer, takes his car through the Pay 'n' Spray and into Luigi's garage
+scn_mission_lm2(){ IIIONLY || return 0; mission_run LM2 200 "COOP_STEPS=+1000:launch:20;@1539:tp:917.2,-425.2,14.5;~4000:tp:1399,-837,11.5;~4000:kill:1:m=54;@2333:enter;@2536:tp:924.8,-375,10.3,0;~3000:tp:924.8,-361.3,10.3,0;@2953:tp:1094,-574.4,14,90;~1500:drive:2600:200;~2000:exit;~4000:tp:1089,-574,14"; }
+scn_mission_lm2_guest(){ IIIONLY || return 0;	# the guest kills the dealer, takes his car through the Pay 'n' Spray and into Luigi's garage
 	mission_run LM2 200 "COOP_STEPS=+1000:launch:20;@1539:tp:917.2,-425.2,14.5;~2000:cue:1;@2333:cue:2;@2536:tpguest:924.8,-375,10.3,0;~3000:tpguest:924.8,-361.3,10.3,0;@2953:tpguest:1094,-574.4,14,90;~4000:cue:3;~6000:cue:4;~4000:cue:5" \
 	    "COOP_STEPS=@cue:1:tp:1399,-837,11.5;~4000:kill:1:m=54;@cue:2:enter;@cue:3:drive:2600:200;@cue:4:exit;@cue:5:tp:1089,-574,14"
 	EXPECT host "script check satisfied by the guest"
@@ -149,25 +149,25 @@ scn_lm2_dealer_anims(){	# Don't Spank Ma Bitch Up: the dealer by his Stallion ch
 	EXPECT host "test: dealer_watched"
 	REJECT guest "DESYNC"
 }
-scn_mission_lm3(){ mission_run LM3 180 "COOP_STEPS=+1000:launch:21;@1493:tp:915,-430,15,0;~500:spawn:kuruma;~1000:enter;@1591:tp:937.9,-259.8,5,0;@1883:horn:4000;@3442:tp:1196,-874,14.5"; }
-scn_mission_lm3_guest(){	# the guest drives Misty: the script's horn check and the stopped-at-the-clinic check see the guest
+scn_mission_lm3(){ IIIONLY || return 0; mission_run LM3 180 "COOP_STEPS=+1000:launch:21;@1493:tp:915,-430,15,0;~500:spawn:kuruma;~1000:enter;@1591:tp:937.9,-259.8,5,0;@1883:horn:4000;@3442:tp:1196,-874,14.5"; }
+scn_mission_lm3_guest(){ IIIONLY || return 0;	# the guest drives Misty: the script's horn check and the stopped-at-the-clinic check see the guest
 	mission_run LM3 180 "COOP_STEPS=+1000:launch:21;@1493:spawn:kuruma:915,-425,0;~500:cue:1;~5000:tpguest:937.9,-259.8,5,0;@1883:cue:2;@3442:tpguest:1196,-874,14.5" \
 	    "COOP_STEPS=@cue:1:tp:915,-430,15,0;~2500:enter;@cue:2:horn:4000"
 	EXPECT host "script check satisfied by the guest"
 }
-scn_mission_lm4(){ mission_run LM4 150 "COOP_STEPS=+1000:launch:22;@1723:tp:1080.5,-396,15;~3000:kill:2:far:m=14,9"; }
-scn_mission_lm5(){ mission_run LM5 420 "COOP_STEPS=+1000:launch:23;@2170:tp:1000,-870,-100,0;~500:spawn:kuruma;~1000:enter;~1500:tp:873,-482,-100,0;~10000:tp:1000,-879.5,-100,0;~10000:tp:1243,-336,-100,0;~10000:tp:1000,-879.5,-100,0;~10000:tp:1363,-798,-100,0;~10000:tp:1000,-879.5,-100,0;~10000:tp:978,-754,-100,0;~10000:tp:1000,-879.5,-100,0;~10000:tp:1096,-973,-100,0;~10000:tp:1000,-879.5,-100,0;~10000:tp:1234,-511,-100,0;~10000:tp:1000,-879.5,-100,0;~10000:tp:919,-90,-100,0;~10000:tp:1000,-879.5,-100,0;~10000:tp:1206,23,-100,0;~10000:tp:1000,-879.5,-100,0"; }
-scn_mission_jm1(){ mission_run JM1 200 "COOP_STEPS=+1000:launch:24;@1623:tp:1336,-456,-100;~500:enter;@1806:tp:1281.3,-105.8,14.2,0;@2542:tp:1336,-461,50,90;~2500:fire;~1500:exit;~3000:tp:1358,-440,50"; }
-scn_mission_jm2(){ mission_run JM2 150 "COOP_STEPS=+1000:launch:25;@1406:tp:1080.5,-396,-100;~3000:tp:985,-712,-100;@2372:kill:4:far"; }
-scn_mission_jm3(){ mission_run JM3 180 "COOP_STEPS=+1000:launch:26;@1139:hitcar:100:far;~1500:hitcar:200:far;~1500:hitcar:200:far;@2167:tocar;~500:enter;~1500:tp:1445.2,-793.8,11.5,0;~1500:exit;~4000:tp:1453,-794,11.5"; }
-scn_mission_jm3_guest(){	# the guest wrecks the Securicar's armour and parks it in the mission garage
+scn_mission_lm4(){ IIIONLY || return 0; mission_run LM4 150 "COOP_STEPS=+1000:launch:22;@1723:tp:1080.5,-396,15;~3000:kill:2:far:m=14,9"; }
+scn_mission_lm5(){ IIIONLY || return 0; mission_run LM5 420 "COOP_STEPS=+1000:launch:23;@2170:tp:1000,-870,-100,0;~500:spawn:kuruma;~1000:enter;~1500:tp:873,-482,-100,0;~10000:tp:1000,-879.5,-100,0;~10000:tp:1243,-336,-100,0;~10000:tp:1000,-879.5,-100,0;~10000:tp:1363,-798,-100,0;~10000:tp:1000,-879.5,-100,0;~10000:tp:978,-754,-100,0;~10000:tp:1000,-879.5,-100,0;~10000:tp:1096,-973,-100,0;~10000:tp:1000,-879.5,-100,0;~10000:tp:1234,-511,-100,0;~10000:tp:1000,-879.5,-100,0;~10000:tp:919,-90,-100,0;~10000:tp:1000,-879.5,-100,0;~10000:tp:1206,23,-100,0;~10000:tp:1000,-879.5,-100,0"; }
+scn_mission_jm1(){ IIIONLY || return 0; mission_run JM1 200 "COOP_STEPS=+1000:launch:24;@1623:tp:1336,-456,-100;~500:enter;@1806:tp:1281.3,-105.8,14.2,0;@2542:tp:1336,-461,50,90;~2500:fire;~1500:exit;~3000:tp:1358,-440,50"; }
+scn_mission_jm2(){ IIIONLY || return 0; mission_run JM2 150 "COOP_STEPS=+1000:launch:25;@1406:tp:1080.5,-396,-100;~3000:tp:985,-712,-100;@2372:kill:4:far"; }
+scn_mission_jm3(){ IIIONLY || return 0; mission_run JM3 180 "COOP_STEPS=+1000:launch:26;@1139:hitcar:100:far;~1500:hitcar:200:far;~1500:hitcar:200:far;@2167:tocar;~500:enter;~1500:tp:1445.2,-793.8,11.5,0;~1500:exit;~4000:tp:1453,-794,11.5"; }
+scn_mission_jm3_guest(){ IIIONLY || return 0;	# the guest wrecks the Securicar's armour and parks it in the mission garage
 	mission_run JM3 180 "COOP_STEPS=+1000:launch:26;@1139:cue:1;@2167:cue:2;~3000:tpguest:1445.2,-793.8,11.5,0;~1500:cue:3;~4000:cue:4" \
 	    "COOP_STEPS=@cue:1:tp:1070,-810,-100;~2500:hitcar:100:far;~1500:hitcar:200:far;~1500:hitcar:200:far;@cue:2:tocar:securica;~500:enter;@cue:3:exit;@cue:4:tp:1453,-794,11.5"
 	EXPECT host "script check satisfied by the guest"
 }
-scn_mission_jm4(){ mission_run JM4 240 "COOP_STEPS=+1000:launchmenu:27;@2962:tp:840.5,-670.5,15,0;@5112:kill:4:far:m=12,13;@5367:kill:4:far:m=12,13;@5684:kill:4:far:m=12,13;@6060:tp:1217.6,-328.7,26,0"; }
-scn_mission_jm5(){ mission_run JM5 180 "COOP_STEPS=+1000:launch:28;@1162:tp:867,-989,-100;~500:enter;@1848:tp:1142.75,51.2,-100,0;~1500:exit;~4000:tp:1140,72,-100"; }
-scn_mission_jm5_guest(){	# the guest drives the Manana to the crusher and gets out
+scn_mission_jm4(){ IIIONLY || return 0; mission_run JM4 240 "COOP_STEPS=+1000:launchmenu:27;@2962:tp:840.5,-670.5,15,0;@5112:kill:4:far:m=12,13;@5367:kill:4:far:m=12,13;@5684:kill:4:far:m=12,13;@6060:tp:1217.6,-328.7,26,0"; }
+scn_mission_jm5(){ IIIONLY || return 0; mission_run JM5 180 "COOP_STEPS=+1000:launch:28;@1162:tp:867,-989,-100;~500:enter;@1848:tp:1142.75,51.2,-100,0;~1500:exit;~4000:tp:1140,72,-100"; }
+scn_mission_jm5_guest(){ IIIONLY || return 0;	# the guest drives the Manana to the crusher and gets out
 	mission_run JM5 180 "COOP_STEPS=+1000:launch:28;@1162:kill:2:far:m=11;~500:cue:1;@1848:tpguest:1142.75,51.2,-100,0;~1500:cue:2;~4000:cue:3" \
 	    "COOP_STEPS=@cue:1:tp:867,-989,-100;~2500:enter;@cue:2:exit;@cue:3:tp:1140,72,-100"
 	EXPECT host "script check satisfied by the guest"
@@ -194,20 +194,7 @@ scn_mission_select(){	# the CO-OP page's mission select: Drive Misty For Me (III
 	EXPECT host "mission script luigi3 at"
 	EXPECT guest "cutscene replay [0-9]+: type 1 L3_DM"
 }
-scn_pausemenu_shot(){	# the pause menu with the co-op entries, grabbed on both sides (look at tools/out/scn-pausemenu_shot-*.png)
-	RUN -t 30 -d "guest:frame dumped#3" -h "COOP_PAUSEMENU=+1500 $(SHOT host +2500,30,3)" -g "COOP_PAUSEMENU=+1500 $(SHOT guest +2500,30,3)"
-	EXPECT host "frame dumped"
-}
-scn_radar_friend_arrow_shot(){	# the other player on the radar: an arrow turned to its heading, not a dot (look at tools/out/scn-radar_friend_arrow_shot-*.png; the user, 2026-12-04)
-	RUN -t 30 -d "guest:frame dumped#2;host:radar: the other player drawn;guest:radar: the other player drawn" -h "COOP_DROPMISSION=eight $(SHOT host +5000,30,2)" -g "COOP_STEPS=+1000:toother:30,20 $(SHOT guest +5000,30,2)"
-	EXPECT host "radar: the other player drawn as an arrow"
-	EXPECT guest "radar: the other player drawn as an arrow"
-}
 
-scn_pausemenu_coop_shot(){	# the pause menu's CO-OP page (look at tools/out/scn-pausemenu_coop_shot-host.*.png: every row fits, PACKAGE HINT among them)
-	RUN -t 30 -d "host:frame dumped#2" -h "COOP_PAUSEMENU=+1500 COOP_MENUCOOP=1 $(SHOT host +2500,30,2)"
-	EXPECT host "frame dumped"
-}
 scn_checklist_shot(){	# the pause menu's 100% checklist page: the guest shows the host's flags (two story missions, three Portland cars, Diablo Destruction, seven Staunton fires), finished rows read DONE, one-offs their island (tools/out/scn-checklist_shot-*.png)
 	if [ "$gkey" = vc ]; then	# Vice City: two story missions, Hotring, three robberies (one-offs show their district)
 	RUN -t 30 -d "guest:frame dumped#2;host:frame dumped#2" -h "COOP_SCMVARS=224=1,225=1,1597=1,1531=3 COOP_PAUSEMENU=+1500 COOP_MENUCOOP=checklist $(SHOT host +2500,30,2)" -g "COOP_PAUSEMENU=+1500 COOP_MENUCOOP=checklist $(SHOT guest +2500,30,2)"
@@ -236,11 +223,6 @@ scn_script_warp_guest_car(){	# a script warps the host into the car the guest dr
 	EXPECT host "test: host warped into vehicle as the script would \\(driver host\\)"
 	EXPECT guest "pulled out of the vehicle by the host"
 	REJECT guest "DESYNC"
-}
-scn_script_kill_host(){	# control for script_kill_guest: the same order against the host hurts the host
-	RUN -t 45 -d "host:host health [0-9]?[0-9]," -h "COOP_SPAWNPED=+1000 COOP_SCRIPTKILL=+4000 COOP_SCRIPTKILLHOST=1" -g "COOP_GOTO=flat,30,0"
-	EXPECT host "test: script kill objective on the host"
-	EXPECT host "host health [0-9]?[0-9],"
 }
 scn_shooting_script(){	# the guest fires: the script's IS_PLAYER_SHOOTING (the Ammu-Nation tutorial) sees it
 	RUN -t 50 -d "host:script shooting check 1" -h "COOP_TESTSHOOTCHECK=1" -g "COOP_AIM=+3000 COOP_AIMFIRE=15"
@@ -320,12 +302,6 @@ scn_clear_text_guest(){	# CLEAR_HELP / CLEAR_THIS_BIG_PRINT: a text the host's s
 	EXPECT guest "big text [0-9] cleared on the host"
 	EXPECT guest "help text cleared on the host"
 }
-scn_text_audience(){	# a text tagged for the host alone never reaches the guest; one for the guest alone is sent and not drawn on the host
-	RUN -t 40 -d "host:guest-only big text drawn on the host" -h "COOP_TESTTEXTFOR=+2000" -g "COOP_AUDIT=1"
-	EXPECT host "guest-only big text drawn on the host: 0, host-only drawn: 1"
-	EXPECT guest "text from host: kind 1 style 4"
-	REJECT guest "text from host: kind 1 style 3"
-}
 scn_script_misc_guest(){	# SET_PLAYER_NEVER_GETS_TIRED, SET_GET_OUT_OF_JAIL_FREE, SET_FREE_HEALTH_CARE, SET_WANTED_MULTIPLIER, SET_FBI/ARMY_REQUIRED, SET_CHAR_BLEEDING reach the guest
 	RUN -t 40 -d "guest:mirror ped [0-9]+ bleeding: 1" -h "COOP_SPAWNPED=+1000 COOP_SCRIPTMISC=+4000 COOP_KEEPWANTED=1"
 	EXPECT host "test: side-mission commands sent"
@@ -337,7 +313,7 @@ scn_script_misc_guest(){	# SET_PLAYER_NEVER_GETS_TIRED, SET_GET_OUT_OF_JAIL_FREE
 	EXPECT guest "script free health care 1 for the guest"
 	EXPECT guest "mirror ped [0-9]+ bleeding: 1"
 }
-scn_pacman_touch_guest(){	# the guest drives over a power pill (Big'n'Veiny) and into a box (IS_PLAYER_TOUCHING_OBJECT): both count for the host's script
+scn_pacman_touch_guest(){ IIIONLY || return 0;	# the guest drives over a power pill (Big'n'Veiny) and into a box (IS_PLAYER_TOUCHING_OBJECT): both count for the host's script
 	RUN -t 70 -d "host:guest touches the box" -h "COOP_GOTO=runway COOP_SPAWNCAR=+500 COOP_SPAWNHEADING=270 COOP_PACPILL=+5500" -g "COOP_GOTO=runway,0,7 COOP_ENTERCAR=+3500 COOP_DRIVE=1 COOP_DRIVESTEER=0 COOP_DRIVEFROM=+7000"
 	EXPECT host "test: pill and box ahead of the guest's car"
 	EXPECT host "test: pill eaten \\(1\\)"
@@ -360,21 +336,6 @@ ANIMSWEEP_SLICE(){	# who (npc|host|guest) slice 1-4
 }
 for w in npc host guest; do for k in 1 2 3 4; do eval "scn_anim_sweep_${w}_$k(){ ANIMSWEEP_SLICE $w $k; }"; done; done	# a host street ped's mirror on the guest; the host's player's avatar on the guest; the guest's player's avatar on the host
 # --- behaviour sweeps: the engine's own actions (falls, hits, fights, dives...) on one ped, its copy watched the same way
-scn_behave_sweep_npc(){
-	RUN -t 120 -d "host:behaviour sweep done" -h "COOP_SPAWNPED=+1000 COOP_BEHAVESWEEP=npc COOP_BEHAVESWEEP_AT=+4000 COOP_ANIMWATCH=1 COOP_GOD=1" -g "COOP_ANIMWATCH=1"
-	EXPECT host "test: behaviour sweep done"
-	ANIMSWEEP npc
-}
-scn_behave_sweep_host(){
-	RUN -t 90 -d "host:behaviour sweep done" -h "COOP_BEHAVESWEEP=me COOP_BEHAVESWEEP_AT=+4000 COOP_ANIMWATCH=1" -g "COOP_ANIMWATCH=1"
-	EXPECT host "test: behaviour sweep done"
-	ANIMSWEEP hostplayer
-}
-scn_behave_sweep_guest(){
-	RUN -t 90 -d "guest:behaviour sweep done" -h "COOP_ANIMWATCH=1" -g "COOP_BEHAVESWEEP=me COOP_BEHAVESWEEP_AT=+4000 COOP_ANIMWATCH=1"
-	EXPECT guest "test: behaviour sweep done"
-	ANIMSWEEP guestplayer
-}
 scn_friendly_fire_host(){	# the host punches the guest face to face: the guest's game takes each blow (reaction and health)
 	RUN -t 45 -d "guest:hit [0-9]+ taken from the host's game#3" -h "COOP_PUNCH=+3500 COOP_PUNCHUNTIL=+15000" -g "COOP_TELEPORT=1300,-873.9,15,180 COOP_TELEPORT_AT=+1500 COOP_VITALS=1 COOP_HITLOG=1"
 	EXPECT host "hit on the guest's avatar: weapon 0 .*this player"
@@ -443,9 +404,9 @@ TAXIDEST_RUN(){	# $1 island 0-2, $2 host start x,y,z, $3 taxi spawn x,y,z,headin
 	REJECT host "test: no drop-off at destination"
 	REJECT host "CRASH|player swap leaked"
 }
-scn_taxi_dest_portland(){ TAXIDEST_RUN 0 1300,-875,15 1300,-868,15,0; }	# the 20 extra Portland destinations, each delivered
-scn_taxi_dest_staunton(){ TAXIDEST_RUN 1 -40,-801,26 -33,-801,26,0; }	# Belleville Park's west side: hotels and the park, peds about
-scn_taxi_dest_shoreside(){ TAXIDEST_RUN 2 -476,5,6 -470,5,6,0; }	# Wichita Gardens, the projects
+scn_taxi_dest_portland(){ IIIONLY || return 0; TAXIDEST_RUN 0 1300,-875,15 1300,-868,15,0; }	# the 20 extra Portland destinations, each delivered
+scn_taxi_dest_staunton(){ IIIONLY || return 0; TAXIDEST_RUN 1 -40,-801,26 -33,-801,26,0; }	# Belleville Park's west side: hotels and the park, peds about
+scn_taxi_dest_shoreside(){ IIIONLY || return 0; TAXIDEST_RUN 2 -476,5,6 -470,5,6,0; }	# Wichita Gardens, the projects
 scn_taxi_both_fares(){	# both players in taxis in Portland with peds about: each job picks its own fare near its own driver
 	RUN -t 120 -d "host:taxi fare for the guest;host:test: blip;guest:test: blip" -h "COOP_QUIET=0 COOP_SPAWNCAR=+500 COOP_SPAWNMODEL=taxi COOP_SPAWNAT=1300,-868,15,0 COOP_SPAWNAT2=1050,-440,15,0 COOP_SPAWNMODEL2=taxi COOP_STEPS=+500:launch:-1;+3000:enter COOP_MISSIONKEY=+6000 COOP_LISTBLIPS=+30000" -g "COOP_QUIET=0 COOP_TELEPORT=1054,-440,15,90 COOP_ENTERCAR=+2500 COOP_MISSIONKEY=+12000 COOP_LISTBLIPS=+31000"
 	EXPECT host "taxi: a second job for the guest, beside the host's"
@@ -495,7 +456,7 @@ scn_taxi_drop_guest_free(){	# the host's taxi drops a fare off (its script holds
 	EXPECT host "test: fare delivered at destination"
 	REJECT guest "controls held by the host"
 }
-scn_paramedic_share(){	# both players in ambulances, the host's paramedic job: the guest's ambulance carries a patient (the job stays the host's)
+scn_paramedic_share(){ IIIONLY || return 0;	# (Vice City: vc_paramedic_share) both players in ambulances, the host's paramedic job: the guest's ambulance carries a patient (the job stays the host's)
 	RUN -t 120 -d "host:ambulance: patient [0-9]+ carried by the guest" -h "COOP_GOTO=runway COOP_SPAWNCAR=+500 COOP_SPAWNMODEL=ambulan COOP_SPAWNHEADING=270 COOP_SPAWNAT2=-1228,-985,11,270 COOP_SPAWNMODEL2=ambulan COOP_STEPS=+500:launch:-1;+3000:enter COOP_MISSIONKEY=+6000" -g "COOP_GOTO=runway,150,5 COOP_ENTERCAR=+2500 COOP_PARAFETCH=+12000"
 	EXPECT host "side mission 11 started by the host"
 	EXPECT guest "test: my car put beside the patient"
@@ -503,7 +464,7 @@ scn_paramedic_share(){	# both players in ambulances, the host's paramedic job: t
 	REJECT host "took the job|player swap leaked|CRASH"
 	REJECT guest "DESYNC|CRASH"
 }
-scn_offroad_partner(){	# Patriot Playground started by the host (in a Patriot at its start): the guest's car put on the first checkpoint counts for it (the partner collects in off-road missions)
+scn_offroad_partner(){ IIIONLY || return 0;	# (Vice City: oddjob_cokerun_guest, the partner takes the checkpoints) Patriot Playground started by the host (in a Patriot at its start): the guest's car put on the first checkpoint counts for it (the partner collects in off-road missions)
 	RUN -t 120 -d "host:side mission 7: a checkpoint taken by the guest" -h "COOP_GOD=1 COOP_SPAWNCAR=+4000 COOP_SPAWNAT=1288,-650,13,0 COOP_SPAWNMODEL=landstal COOP_STEPS=+500:launch:-1;+2000:tp:1300,-650,-100,0;+10000:spawn:patriot;~1000:enter;+30000:tpguest:1391.69,-135,54.75" -g "COOP_GOD=1 COOP_ENTERCAR=+7000"
 	EXPECT host "side mission 7 started by the host"
 	EXPECT host "side mission 7: a checkpoint taken by the guest"
@@ -588,14 +549,14 @@ scn_guest_kill_save(){
 }
 
 # --- trains: the other player's avatar rides this game's own copy of the train it is on (waits for one: up to ~2 min)
-scn_train(){	# the guest boards a train at the first El station: the host's avatar of it rides the host's copy
+scn_train(){ IIIONLY || return 0;	# the guest boards a train at the first El station: the host's avatar of it rides the host's copy
 	RUN -t 150 -d "host:train log: .*avatar's at#20" -h "COOP_TRAINLOG=1" -g "COOP_TRAINRIDE=+500 COOP_TRAINLOG=1"
 	EXPECT guest "test: riding train"
 	MEDIAN host "avatar [a-z ]+ train [0-9]+, ([0-9.]+) m from the other player's" le 5
 	EXPECT host "train log: .*avatar's at"
 	MEDIAN host "train log: .*avatar's at .*avatar ([0-9.]+) m from it" le 12	# carried along at its door slot (~7 m from the carriage centre)
 }
-scn_train_together(){
+scn_train_together(){ IIIONLY || return 0;
 	RUN -t 150 -d "host:avatar [a-z ]+ train;guest:avatar [a-z ]+ train" -h "COOP_TRAINRIDE=+500 COOP_TRAINLOG=1" -g "COOP_TRAINRIDE=+500 COOP_TRAINLOG=1"
 	EXPECT host "test: riding train"
 	EXPECT guest "test: riding train"
@@ -755,19 +716,19 @@ scn_seated_ped_blip_arrow_guest(){	# ADD_BLIP_FOR_CHAR on a ped sitting in a car
 	EXPECT guest "test: blip [0-9]+ type 2 sprite 0 display 3 .* handle [1-9][0-9]* entity [A-Za-z0-9_]+ at "	# (no place: VC's model names are upper case and its seat is a metre off the car's middle; display 3 with a handle is the ped's blip, the player's own is display 2)
 	EXPECT guest "test: [1-9] arrow markers drawn"
 }
-scn_tm2_van_arrow_guest(){	# The Pick-Up: the Triad left in the fish van carries a blip; the guest sees the arrow over the van as the host does
+scn_tm2_van_arrow_guest(){ IIIONLY || return 0;	# The Pick-Up: the Triad left in the fish van carries a blip; the guest sees the arrow over the van as the host does
 	RUN -t 120 -d "guest:test: [0-9]+ arrow markers drawn#3;host:test: [0-9]+ arrow markers drawn#3" -h "COOP_GOD=1 COOP_AUDIT=1 COOP_STEPS=+1000:launch:31;@941:cue:1;~500:tp:865.7,-663.6,-100;@1779:cue:2;~1500:blips;~500:tp:1300,-875,-100;~6000:blips;~8000:blips;~8000:cue:3" -g "COOP_GOD=1 COOP_NOFOLLOW=1 COOP_AUDIT=1 COOP_STEPS=@cue:1:tp:868,-663.6,-100;@cue:2:cue:0;~1500:blips;~6500:blips;~8000:blips"
 	EXPECT host "test: 6 arrow markers drawn"
 	EXPECT guest "test: 6 arrow markers drawn"
 }
-scn_tm1_van_arrow_guest(){	# Taking Out the Laundry: the three laundry vans carry car blips; the guest beside one sees its arrow
+scn_tm1_van_arrow_guest(){ IIIONLY || return 0;	# Taking Out the Laundry: the three laundry vans carry car blips; the guest beside one sees its arrow
 	RUN -t 90 -d "guest:test: [0-9]+ arrow markers drawn#3;host:test: [0-9]+ arrow markers drawn#3" -h "COOP_STEPS=+1000:launch:30;@1260:cue:1;~500:tp:860,-778,-100;~3000:blips;~6000:blips;~8000:blips" -g "COOP_STEPS=@cue:1:tp:862,-774,-100;~3500:blips;~6000:blips;~8000:blips"
 	EXPECT host "test: [1-9] arrow markers drawn"
 	EXPECT guest "test: 4 arrow markers drawn"
 }
 scn_friend_blip_not_relayed(){	# the host's radar marker of the guest (its car, its avatar) stays on the host: the guest got it back as a blip on its own car (and on whatever a stale handle named)
 	RUN -t 40 -d "guest:test: blip|test: no blips;host:test: blip|test: no blips" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_LISTBLIPS=+9000" -g "COOP_ENTERCAR=+2500 COOP_LISTBLIPS=+9500"
-	EXPECT host "test: blip [0-9]+ type 1 sprite 0 display 2 colour 2 handle [0-9]+ entity [a-z]+ at 1300 -86[0-9]"	# the host marks the guest's car
+	EXPECT host "test: blip [0-9]+ type 1 sprite 0 display 2 colour 952696831 handle [0-9]+ entity [a-z]+ at 1300 -86[0-9]"	# the host marks the guest's car (in the friend colour, COOP_FRIEND_TRACE 0x38C8FFFF)
 	REJECT guest "test: blip [0-9]+ type [124] .* at 1300 -86[0-9]"	# the guest has no marker on its own car
 }
 scn_passenger_leaves_my_car(){	# a host ped rides in the car the guest drives, then gets out (JM6's robbers): it is not run over by that car on the way out (each robber died under it, hand test 2026-10-26)	(does not reproduce that case: here the passenger steps out clean, with or without the fix)
@@ -823,39 +784,12 @@ scn_npc_jacked_by_host(){	# the host jacks a car with an NPC at the wheel: on th
 	EXPECT guest "mirror ped [0-9]+ (is dragged out of|gets out of) car [0-9]+ \\(host state 5[14]\\)"	# 8-Ball, a mission char, steps out for the player by himself (54); a street driver is dragged (51)
 	REJECT guest ": unseated"
 }
-scn_safehouse_door_guest(){	# the guest alone in the Red Light zone: the main script swings the Portland safehouse door open (ROTATE_OBJECT) and the guest's copy turns with it (judged by position it stayed shut; the meat factory gate too)
+scn_safehouse_door_guest(){ IIIONLY || return 0;	# the guest alone in the Red Light zone: the main script swings the Portland safehouse door open (ROTATE_OBJECT) and the guest's copy turns with it (judged by position it stayed shut; the meat factory gate too)
 	RUN -t 60 -d "guest:world object playersdoor turned to heading (2[01][0-9]|[0-9])\\b" -h "COOP_DROPMISSION=eight COOP_WORLDLOG=1 COOP_SETGLOBAL=245:1" -g "COOP_TELEPORT=893,-306,9.5,270 COOP_WORLDLOG=1 COOP_WALK=+2000 COOP_AUDIT=1"	# a teleported guest satisfies no main-script check until it has walked 3 m
 	EXPECT host "script check satisfied by the guest"
 	EXPECT guest "world object playersdoor turned to heading"
 	EXPECT guest "world object glide: playersdoor turned at most [0-9.]+ deg in a frame"	# per frame, not in four strides a second
 	REJECT guest "world object glide: playersdoor turned at most ([3-9][0-9]|[1-9][0-9][0-9])\\.[0-9]+ deg in a frame"	# the script swings it 210 degrees at 10 a frame; a 4 Hz step was 50 and more
-}
-scn_sendchange_latency(){	# send on change (the misc and world lists go at once when what the guest acts on changed): a fade and a script object's turn, host change -> guest apply. The 4 Hz lists made these 0-250 ms (mean ~125, up to 91 measured for a door at a lucky phase)
-	RUN -t 45 -d "guest:fade in from the host at wall#3;guest:world object (bullion|bin1) turned to heading [0-9]+ at wall#6" -h "COOP_TESTSWING=+500 COOP_TESTFADE=+500 COOP_WORLDLOG=1 COOP_NETSTATS=1" -g "COOP_WORLDLOG=1"
-	EXPECT guest "fade out from the host at wall" 3
-	PAIRDIFF host "test fade (out|in) step [0-9]+ at wall" guest "fade (out|in) from the host at wall" ${LATENCY_MAX:-60}
-	# the test object only: VC's main script turns its stadium doors at link time too
-	PAIRDIFF host "test swing step [0-9]+ at wall" guest "world object (bullion|bin1) turned to heading [0-9]+ at wall" ${LATENCY_MAX:-60}
-}
-scn_sendchange_bw(){	# bytes a second of the misc and world lists (a measurement, not a pass/fail one): BW_SCENE=quiet|swing (a script object turned 10 degrees a frame for 30 s)|busy (that plus four fires and LM2 running); COOP_RUNHENV=COOP_NOSENDCHANGE=1 is the 4 Hz baseline
-	local henv="COOP_NETSTATS=1"
-	case ${BW_SCENE:-quiet} in
-	swing) henv="$henv COOP_TESTSWING=+500 COOP_SWINGSTEPS=0 COOP_SWINGFOR=30";;
-	busy) henv="$henv COOP_TESTSWING=+8000 COOP_SWINGSTEPS=0 COOP_SWINGFIRES=4 COOP_MISSIONLOG=1 COOP_MISSIONPEDS=1 COOP_GOD=1 COOP_STEPS=+1000:launch:20";;
-	many) henv="$henv COOP_TESTSWING=+500 COOP_SWINGOBJS=${BW_OBJS:-20} COOP_SWINGSTEPS=0 COOP_SWINGFOR=30";;
-	busyswing) henv="$henv COOP_TESTSWING=+8000 COOP_SWINGSTEPS=0 COOP_SWINGFOR=30 COOP_SWINGFIRES=4 COOP_MISSIONLOG=1 COOP_MISSIONPEDS=1 COOP_GOD=1 COOP_STEPS=+1000:launch:20";;
-	esac
-	RUN -t 55 -h "$henv"
-	local m w
-	m=$(python3 -I "$core/tools/netstats-mean.py" "$(LOG host)" host misc world | awk '$1=="misc"{print $3}'); w=$(python3 -I "$core/tools/netstats-mean.py" "$(LOG host)" host misc world | awk '$1=="world"{print $3}')
-	HIST "bytes/s misc ${BW_SCENE:-quiet}" "$m"; HIST "bytes/s world ${BW_SCENE:-quiet}" "$w"
-	echo "  misc $m B/s, world $w B/s (${BW_SCENE:-quiet}${COOP_RUNHENV:+, $COOP_RUNHENV})"
-}
-scn_sendchange_glide(){	# the glide of a script object the host turns, per COOP_GLIDEMS (GLIDE_MS, default 100; --fps 60 for the 60 setting): GLIDE_SCENE=swing (400 degrees a second for 30 s) or steps (six 30 degree steps); prints the guest's `world glide stats` over the run: biggest and median turn a frame, mean lag behind the newest sample (degrees)
-	local h="COOP_TESTSWING=+500 COOP_SWINGSTEPS=0 COOP_SWINGFOR=30"
-	[ "${GLIDE_SCENE:-swing}" = steps ] && h="COOP_TESTSWING=+500 COOP_SWINGSTEPS=6"
-	RUN -t ${GLIDE_T:-48} -h "$h" -g "COOP_WORLDLOG=1 COOP_GLIDEMS=${GLIDE_MS:-60}"
-	grep -oE "world glide stats: n [0-9]+ max [0-9.]+ median [0-9.]+ lag mean [0-9.]+ max [0-9.]+" "$(LOG guest)" | awk -v ms="${GLIDE_MS:-60}" -v sc="${GLIDE_SCENE:-swing}" '{n++; if($7>mx)mx=$7; med[n]=$9; lag+=$12; lm=($14>lm?$14:lm)} END{asort(med); printf "  glide %s %d ms: %d windows, max step %.2f deg, median of medians %.2f deg, mean lag %.2f deg, max lag %.2f deg\n", sc, ms, n, mx, med[int((n+1)/2)], lag/n, lm}'
 }
 scn_fistkill_guest(){	# a mission ped (it fights on when hit; a street one flees: punch_reacts) fights the guest with its fists and the guest punches it dead: on the guest it lies dead and does not block (it stood up dead, solid)
 	RUN -t 110 -d "guest:dead mirror ped [0-9]+#5;guest:frame dumped#3;host:frame dumped#3" -h "COOP_TELEPORT2=1300,-905,15,0 COOP_TELEPORT2_AT=entered+5 COOP_SPAWNPED=+500 COOP_SCRIPTKILL=+3000 COOP_SCRIPTKILLWEAPON=0 COOP_SCRIPTKILLMISSION=1 COOP_SCRIPTKILLARMOUR=0 $(SHOT host +34000,90,3)" -g "COOP_PUNCH=+4000 COOP_GOD=1 COOP_DAMAGEABLE=1 $(SHOT guest +34000,90,3)"
@@ -881,7 +815,7 @@ scn_twin_gate_far(){	# Arms Shortage's hospital gate slid 7.5 m open on the host
 scn_warp_exit_held(){	# the script warps the host into a car while the exit key (which also skips cutscenes) is still held: it stays in (JM4: the host got out of the Sentinel at once and it was never driven out)
 	RUN -t 40 -d "host:test: warped into the car with the exit key held;host:frame dumped#0" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_FREECONTROLS=1 COOP_WARPHOLD=+3000"
 	EXPECT host "exit key still down from before the script's warp into the car: ignored"
-	REJECT host "player objective LEAVE_CAR"
+	REJECT host "I send: .* exiting 1"	# (no line says "player objective")
 }
 scn_safehouse_save_guest(){	# the guest alone on the safehouse's save spot: no save menu, and the script's moves, holds, camera and fade are the guest's, not the host's (the host was locked and teleported to the door while the guest stood on the spot and the script ran again for ever)
 	RUN -t 60 -d "guest:warped by the script to" -h "COOP_DROPMISSION=eight COOP_WORLDLOG=1 COOP_SETGLOBAL=245:1" -g "COOP_TELEPORT=893,-306,9.5,270 COOP_WORLDLOG=1 COOP_WALK=+2000 COOP_TELEPORT2=893,-306,9.5,270 COOP_TELEPORT2_AT=+5500"	# walk 6 m off (releases the marker hold), then back onto the spot, standing: the walk alone crossed the spot in 1 of 6 runs before the script took it
@@ -897,7 +831,7 @@ scn_horn_peds_guest(){	# the guest drives at a standing civilian honking: the ho
 	EXPECT host "guest car horn timer 1"	# the guest's horn is on the host's copy of its car
 	EXPECT host "horn scan: guest car copy vs ped"	# and the engine's danger scan sees that copy honking (the flee itself is vanilla geometry: a ped in the car's path, 11 m or less, not close enough to dive)
 }
-scn_safehouse_blips(){	# both players in Portland: only Portland's save house is on the radar (IS_COLLISION_IN_MEMORY answered for every island showed all three)
+scn_safehouse_blips(){ IIIONLY || return 0;	# both players in Portland: only Portland's save house is on the radar (IS_COLLISION_IN_MEMORY answered for every island showed all three)
 	RUN -t 40 -d "host:test: blip;guest:test: blip" -h "COOP_LISTBLIPS=+8000" -g "COOP_LISTBLIPS=+9000"
 	EXPECT host "test: blip [0-9]+ type [0-9]+ sprite 17 display [0-9]+ .*at 870 -308"	# Portland's
 	REJECT host "test: blip [0-9]+ type [0-9]+ sprite 17 display [0-9]+ .*at (103 -469|-665 -7)"	# Staunton's, Shoreside's
@@ -919,10 +853,6 @@ scn_guest_jacks_npc_driverdoor(){	# the guest jacks an NPC driver through the dr
 	EXPECT guest "player state 24 -> 50"	# a carjack (the engine's seek took a mirror, kept abandoned, for a car with no driver and sat the guest on top of it)
 	EXPECT guest "mirror ped [0-9]+ (is being put out of car [0-9]+ by this game's engine \\(state 51\\)|is dragged out of car [0-9]+ \\(host state 51\\))"	# the copy's drag: its own engine's, or started from the host's seat list, whichever comes first
 	REJECT guest "dead mirror ped|: unseated"
-}
-scn_ram_host(){	# control for ram_guest: the host drives a car down the runway into a parked one (COOP_RAMLOG on both sides)
-	RUN -t 50 -d "host:ram: .*speed [0-9.]+ health [0-8][0-9]{2};host:ram#200" -h "COOP_GOTO=runway COOP_SPAWNCAR=+500 COOP_SPAWNHEADING=270 COOP_SPAWNAT2=-1328,-985,11,270 COOP_HOSTWALK=+2500 COOP_FREECONTROLS=1 COOP_HOSTGAS=+8000 COOP_HOSTSTEER=0 COOP_RAMLOG=1" -g "COOP_GOTO=runway,0,30 COOP_RAMLOG=1"
-	EXPECT host "ram: my car"
 }
 scn_host_runs_over_guest(){	# the host drives down the runway into the guest standing in its path: the guest's own game decides the hit (the host's copy of the avatar is drawn ~180 ms in the past: a car that passed beside the guest on its screen ran the avatar over on the host and killed the guest, hand test 2026-10-26)
 	RUN -t 50 -d "guest:player hurt: weapon 1[67] .* by vehicle#1" -h "COOP_GOTO=runway COOP_SPAWNCAR=+500 COOP_SPAWNHEADING=270 COOP_HOSTWALK=+2500 COOP_FREECONTROLS=1 COOP_HOSTGAS=+8000 COOP_HOSTSTEER=0" -g "COOP_GOTO=runway,45,0 COOP_VITALS=1"
@@ -987,10 +917,6 @@ scn_ram_pass(){	# the guest drives past a parked car 4 m to its side: it is no c
 scn_ram_offset(){	# an off-centre hit (the parked car 1.5 m aside): taken over as a crash, both sides agree on the target
 	RUN -t 50 -d "guest:ram#200" -h "COOP_GOTO=runway,0,30 COOP_SPAWNCAR=+500 COOP_SPAWNAT=-1373,-985,11 COOP_SPAWNHEADING=270 COOP_SPAWNAT2=-1328,-983.5,11,270 COOP_RAMLOG=1" -g "COOP_GOTO=runway,0,7 COOP_ENTERCAR=+3500 COOP_DRIVE=1 COOP_DRIVESTEER=0 COOP_DRIVEFROM=+8000 COOP_RAMLOG=1 COOP_AUDIT=1"
 	EXPECT guest "hit by my car"
-}
-scn_steer_host(){	# control for steer_guest: the host drives circles with a fixed steer on the runway (heading per 100 ms in the ram lines)
-	RUN -t 45 -d "host:ram#150" -h "COOP_GOTO=runway COOP_SPAWNCAR=+500 COOP_SPAWNHEADING=270 COOP_HOSTWALK=+2500 COOP_FREECONTROLS=1 COOP_HOSTGAS=+8000 COOP_HOSTSTEER=60 COOP_RAMLOG=1" -g "COOP_GOTO=runway,0,40"
-	EXPECT host "ram: my car"
 }
 scn_steer_guest(){	# the guest drives the same circles: same speed and turn rate as the host (the guest called its cars heavy)
 	RUN -t 45 -d "guest:ram#150" -h "COOP_GOTO=runway,0,40 COOP_SPAWNCAR=+500 COOP_SPAWNAT=-1373,-985,11 COOP_SPAWNHEADING=270" -g "COOP_GOTO=runway,0,7 COOP_ENTERCAR=+3500 COOP_DRIVE=1 COOP_DRIVESTEER=60 COOP_DRIVEFROM=+8000 COOP_RAMLOG=1"
@@ -1073,12 +999,6 @@ scn_host_warp_with_guest(){	# the host is warped away while the guest rides alon
 	EXPECT guest "host was warped, guest follows" $nw
 	EXPECT guest "guest level .* at (9[6-9][0-9]|10[0-9][0-9]) -4[0-9][0-9]"	# with the host at the shop (on the nearest pavement: the host sits in its car)
 	REJECT guest "DESYNC"
-}
-scn_ride_host_drives(){	# the host's car cruises with the traffic AI, the guest rides along: how smooth is the guest's ride (its copy is placed from the host's state)
-	RUN -t 55 -d "guest:own car jerk.*#3" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_HOSTWALK=+2500 COOP_AUTODRIVE=+12000 COOP_FREECONTROLS=1 COOP_AUDIT=1" -g "COOP_REALENTER=+6000 COOP_KEY=1 COOP_KEYSIDE=here COOP_AUDIT=1"
-	EXPECT host "guest says: veh [0-9]+ seat [1-3]"
-	EXPECT host "test: the traffic AI drives my car"
-	MEDIAN guest "own car jerk ([0-9.]+) m" le 0.08
 }
 scn_ride_guest_drives(){	# the guest's car cruises with the traffic AI, the host rides along: how smooth is the host's ride (its copy is placed from the guest's state)
 	RUN -t 55 -d "host:own car jerk.*#3" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_HOSTENTER=+5000 COOP_AUDIT=1" -g "COOP_ENTERCAR=+2500 COOP_AUTODRIVE=+10000 COOP_AUDIT=1"
@@ -1207,12 +1127,6 @@ scn_own_cop_chase(){	# the guest cruises town at two stars with the host riding 
 	EXPECT guest "owned cop car [0-9]+ (touched my car|closes to [0-9]\\.[0-9] m on mission [2-6])"	# the chase reaches the guest's car on the guest's own engine: a ram touches it, a block sits beside it (the 2 s distance samples miss the touch itself now and then)
 	REJECT host "event lost"
 }
-scn_ride_host_chase(){	# the host drives at three stars with the guest riding along: the cops are the host's (the passenger owns nothing), on the guest's screen they are mirrors ramming the host's car copy; how smooth is the ride
-	RUN -t 100 -d "guest:own car jerk.*#6" -h "COOP_QUIET=0 COOP_ENTERMODEL=stallion COOP_DROPMISSION=eight COOP_SPAWNCAR=+0 COOP_SPAWNMODEL=stallion COOP_SPAWNAT=1300,-868,15,0 COOP_HOSTWALK=+2500 COOP_AUTODRIVE=+12000 COOP_AUTOSPEED=20 COOP_FREECONTROLS=1 COOP_SETWANTED=3 COOP_SETWANTED_AT=+20000 COOP_SPAWNCOPCAR=+21000 COOP_KEEPWANTED=1 COOP_AUDIT=1" -g "COOP_QUIET=0 COOP_ENTERMODEL=stallion COOP_REALENTER=+6000 COOP_KEY=1 COOP_KEYSIDE=here COOP_KEEPWANTED=1 COOP_AUDIT=1"
-	EXPECT host "guest says: veh [0-9]+ seat [1-3]"
-	EXPECT host "test: police car [0-9]+ spawned"
-	MEDIAN guest "own car jerk ([0-9.]+) m" le 0.08
-}
 scn_own_takeback(){	# ownership phase 5: the guest owns a civilian; the host shoots it: the host takes it back at once and the hit lands as the host's own
 	RUN -t 40 -d "host:owner: ped [0-9]+ -> host \\(the host (hit|touched) it\\)" -h "COOP_SPAWNPED=+1000 COOP_HITPED=+6000 COOP_AUDIT=1" -g "COOP_OWNPED=+4000 COOP_AUDIT=1"
 	EXPECT host "owner: ped [0-9]+ (\\(model [0-9]+, made by [0-9]+\\) )?-> guest \\(requested\\)"
@@ -1252,30 +1166,6 @@ scn_own_cop_guest_dies(){	# the guest dies while it owns the cop chasing it: its
 	EXPECT guest "owner: I give back ped [0-9]+"
 	REJECT host "CRASH"
 	REJECT guest "CRASH"
-}
-scn_event_burst_booms(){	# six host explosions in one frame: every one reaches the guest through the event channel (the ring of 4 lost two)
-	RUN -t 30 -d "guest:event in: explosion#6" -h "COOP_EVENTLOG=1 COOP_HOSTBOOMS=6 COOP_HOSTBOOMSAT=+3000" -g "COOP_EVENTLOG=1"
-	EXPECT host "test: 6 host explosions in one frame"
-	EXPECT guest "event in: explosion" 6
-	EXPECT guest "explosion type [0-9]+ shown at" 6
-	REJECT guest "event lost"
-	REJECT host "event dropped"
-}
-scn_event_burst_hits(){	# eight guest hits in one frame on one ped copy: all eight are applied on the host (the ring of 4 lost four)
-	RUN -t 30 -d "host:event in: hit#8" -h "COOP_EVENTLOG=1 COOP_SPAWNPED=+1000" -g "COOP_EVENTLOG=1 COOP_HITBURST=+4000 COOP_HITBURSTN=8"
-	EXPECT guest "event out: hit" 8
-	EXPECT host "event in: hit" 8
-	EXPECT host "guest hit applied to ped" 8
-	REJECT host "event lost"
-	REJECT guest "event dropped"
-}
-scn_event_stream_hits(){	# three hits a frame for 30 frames: 90 queued, 90 applied, in order, under lag and loss too (the ring lost 8 of 90 at 5 % loss)
-	RUN -t 40 -d "host:event in: hit#90" -h "COOP_EVENTLOG=1 COOP_SPAWNPED=+1000" -g "COOP_EVENTLOG=1 COOP_HITBURST=+4000 COOP_HITBURSTN=3 COOP_HITBURSTFRAMES=30"
-	EXPECT guest "event out: hit" 90
-	EXPECT host "event in: hit" 90
-	EXPECT host "guest hit applied to ped" 90
-	REJECT host "event lost"
-	REJECT guest "event dropped"
 }
 scn_host_blast_guest(){	# the guest stands in the host's blast: hurt once, by its own replay of it (the host's hit on the avatar is not sent as well)
 	RUN -t 30 -d "guest:vitals guest: health [1-9][0-9]? " -g "COOP_VITALS=1 COOP_GOTO=runway,6,0 COOP_HITLOG=1 COOP_DAMAGEABLE=1" -h "COOP_GOTO=runway,0,7 COOP_TESTBOOM=+6000 COOP_TESTBOOMAT=-1380,-985,11"
@@ -1473,22 +1363,6 @@ scn_version_mismatch(){	# a guest built differently is refused, nothing links
 	REJECT host "\[COOP\] linked"
 	REJECT guest "\[COOP\] linked"
 }
-scn_join_key(){	# a session key (the settings file's [CoOp] Key, COOP_SESSIONKEY, or "/key" after the join address) is mixed into the version: the same key on both links
-	RUN -t 45 -d "guest:guest entered host world" -h "COOP_SESSIONKEY=abc" -g "COOP_SESSIONKEY=abc"
-	EXPECT host "\[COOP\] linked"
-	EXPECT guest "guest entered host world"
-}
-scn_join_key_wrong(){	# a guest with another key reads as a version mismatch: refused, never adopted as the peer, nothing links
-	RUN -t 45 -d "host:VERSION MISMATCH" -h "COOP_SESSIONKEY=abc" -g "COOP_SESSIONKEY=xyz"
-	EXPECT host "VERSION MISMATCH: theirs [0-9a-f]+, mine [0-9a-f]+"
-	REJECT host "\[COOP\] linked"
-	REJECT guest "\[COOP\] linked"
-}
-scn_desync_ack(){	# the host never acks the guest's seat: the guest notices within 5 s and gets out
-	RUN -t 50 -d "guest:DESYNC" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_BREAKACK=1" -g "COOP_ENTERCAR=+2500"
-	EXPECT guest "test: guest entered mirror vehicle"
-	EXPECT guest "DESYNC: I sit in vehicle [0-9]+ but the host has me in -1; leaving the car"
-}
 scn_link_drop(){	# the host's socket closes: both sides time out, the host hosts again, the guest joins again and re-enters
 	RUN -t 70 -d "guest:guest entered host world#2" -h "COOP_DROPLINK=+2000"
 	EXPECT host "test: link dropped"
@@ -1529,15 +1403,6 @@ scn_menu_start(){	# a new game from the main menu's CO-OP HOST / JOIN: the host 
 	EXPECT guest "joining 127.0.0.1"
 	EXPECT guest "guest entered host world"
 }
-scn_host_online(){	# F11 against a pretend router (tools/fake-igd.py): the port is mapped, the external address shown, the mapping removed at link loss
-	python3 -I "$core/tools/fake-igd.py" 19000 19001 > /dev/null 2>&1 & local igd=$!
-	sleep 1
-	RUN -t 70 -d "host:upnp: mapping for UDP [0-9]+ removed" -h "COOP_AUTO=hostonline COOP_SSDP=127.0.0.1:19000 COOP_DROPLINK=+2000"
-	kill $igd 2>/dev/null
-	EXPECT host "upnp: mapped UDP [0-9]+ via 127.0.0.1:19001/ctl, ONLINE: FRIEND JOINS 203.0.113.5 PORT [0-9]+"
-	EXPECT host "upnp: mapping for UDP [0-9]+ removed"
-	EXPECT guest "\[COOP\] linked" 2
-}
 
 # --- the guest as a player in the host's world: wanted, arrested, killed on foot and in cars, back beside the host after
 scn_guest_dies_after_crimes(){	# the guest punches a civilian, then dies within a few seconds: its stars stay gone after the respawn (the blows' crime events, kept 10 s for witnesses, and blows still on their way brought them back: hand test 2026-10-26)
@@ -1545,27 +1410,6 @@ scn_guest_dies_after_crimes(){	# the guest punches a civilian, then dies within 
 	EXPECT host "guest hit applied to ped [0-9]+"	# crimes before the death
 	EXPECT host "guest died: its wanted level cleared"
 	EXPECT guest "guest respawned"
-	EXPECT host "test: 15 s after the guest came back: guest wanted 0 chaos 0"
-}
-LATEHITS_RUN(){	# $1 host env for the end (a death or an arrest): the guest shoots a cop, its hit events held 2.5 s (COOP_EVDELAY: a slow link's in-flight events) so they land after it; 15 s after it is back its stars are still 0
-	RUN -t 90 -d "host:test: 15 s after the guest came back" -h "COOP_SPAWNPED=+500 COOP_SPAWNPEDMODEL=cop COOP_SPAWNPEDAT=1305.5,-866,15 COOP_COPLOG=1 COOP_KEEPWANTED=1 $1" -g "COOP_HITBURST=+6500 COOP_HITBURSTN=3 COOP_EVDELAY=9000 COOP_KEEPWANTED=1 COOP_VITALS=1"
-	EXPECT host "arrives while it is out of play"
-	REJECT host "stand-in wanted: SetWantedLevel(NoDrop)? [1-9]"	# every crime here lands late: any star is the bug (unguarded the hits raised 2 stars after the death)
-	EXPECT host "test: 15 s after the guest came back: guest wanted 0 chaos 0"
-}
-scn_guest_dies_late_hits(){	# its shots at a cop land after it died: no stars by the respawn (hand test 2026-10-26: 2 stars beside the host after dying)
-	LATEHITS_RUN "COOP_HURTAVATAR=+8000 COOP_HURTDMG=2500"
-	EXPECT host "guest died: its wanted level cleared"
-}
-scn_guest_busted_late_hits(){	# its shots at a cop land after it was busted: no stars at the police station (the arrest had no such guard)
-	LATEHITS_RUN "COOP_ARRESTGUEST=+8000"
-	EXPECT host "guest busted"
-}
-scn_guest_dies_late_blast(){	# a guest blast beside a cop lands after the guest died (COOP_EVDELAY): the explosion is nobody's, no stars (it went off as the stand-in's and the cop's death was its crime)
-	RUN -t 90 -d "host:test: 15 s after the guest came back" -h "COOP_SPAWNCAR=+0 COOP_SPAWNMODEL=police COOP_SPAWNAT=1306,-860,15,0 COOP_COPLOG=1 COOP_KEEPWANTED=1 COOP_HURTAVATAR=+8000 COOP_HURTDMG=2500" -g "COOP_TESTBOOM=+6500 COOP_TESTBOOMAT=1306,-860,15 COOP_EVDELAY=9000 COOP_KEEPWANTED=1 COOP_EVENTLOG=1"
-	EXPECT host "guest's explosion type [0-9]+ shown"
-	EXPECT host "guest died: its wanted level cleared"
-	REJECT host "stand-in wanted: SetWantedLevel(NoDrop)? [1-9]"
 	EXPECT host "test: 15 s after the guest came back: guest wanted 0 chaos 0"
 }
 scn_kills_survive_relink(){	# the guest kills a ped, the link drops and comes back: its kill count keeps that kill (the host's count restarts with the link, and the guest's base was its profile's: "guest kills now 0", saved lower)
@@ -1832,7 +1676,7 @@ scn_host_warp_seated(){	# the host is warped away sitting in a car (a mission st
 	RUN -t 60 -d "host:test: at spot shop;guest:host was warped, guest follows#2" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_HOSTWALK=+2500 COOP_FREECONTROLS=1 COOP_GOTO=shop COOP_GOTO_AT=+9000"
 	EXPECT guest "the host sits in a car: the guest goes to the pavement [0-9]+ m off"
 }
-scn_jm4_sentinel_out(){	# Cipriani's Chauffeur: after the intro the script drives the Sentinel, the host at the wheel, out of Joey's garage while the guest stands outside: it reaches the street (it hit something and was thrown, hand test 2026-10-25)
+scn_jm4_sentinel_out(){ IIIONLY || return 0;	# Cipriani's Chauffeur: after the intro the script drives the Sentinel, the host at the wheel, out of Joey's garage while the guest stands outside: it reaches the street (it hit something and was thrown, hand test 2026-10-25)
 	RUN -t 90 -d "host:host at 1[12][0-9][0-9] -[0-9]+ [0-9-]+, vehicle mafia#6" -h "COOP_AUDIT=1 COOP_HITBUILDINGS=1 COOP_STEPS=+1000${JM4NEAR:+:tp:1186,-850,-100;~3000}:launchmenu:27" -g "COOP_STEPS=+3000:tp:${JM4GUEST:-1192.5,-873.8,-100}"
 	EXPECT host "host at 119[5-9] -87[0-9] [0-9]+, vehicle mafia"	# out at the script's mark, 1198.5 -871.4 (started from the menu far away: the host is moved to Joey's first)
 	REJECT host "host at [0-9]+ -[0-9]+ -[0-9]+, vehicle mafia"	# never under the map (it fell to z -106)
@@ -1865,22 +1709,22 @@ scn_cross_guest(){	# the guest holds cross: the host's script button check (IS_B
 	RUN -t 30 -d "host:test: the guest holds cross#1" -h "COOP_TESTCROSS=1" -g "COOP_TESTCROSS=+1500"
 	EXPECT host "test: the guest holds cross"
 }
-scn_cesna_guest(){	# the host's script starts the drug-run plane: the guest starts its own copy off the synced clock
+scn_cesna_guest(){ IIIONLY || return 0;	# the host's script starts the drug-run plane: the guest starts its own copy off the synced clock
 	RUN -t 40 -d "guest:drug plane: host status 1#1" -h "COOP_TESTCESNA=+1500"
 	EXPECT host "test: drug plane started"
 	EXPECT guest "drug plane: host status 1"
 }
-scn_dropoff_plane_guest(){	# LOVE3's drop-off Cessna: the guest flies its own copy off the synced clock, at the host's place on its path (stream 2026-11-20: "the guest saw no plane")
+scn_dropoff_plane_guest(){ IIIONLY || return 0;	# LOVE3's drop-off Cessna: the guest flies its own copy off the synced clock, at the host's place on its path (stream 2026-11-20: "the guest saw no plane")
 	RUN -t 90 -d "guest:test: step 2 .*jets" -h "COOP_GOD=1 COOP_STEPS=+1000:launch:62;@966:plane:122000;~500:cue:1;~1500:jets;~4000:jets" -g "COOP_GOD=1 COOP_NOFOLLOW=1 COOP_STEPS=@cue:1:tp:700,-1100,-100;~4000:jets"
 	EXPECT guest "drop-off plane: host status 1"
 	EXPECT guest "test: jets: guest plane .* clump 1 visible 1 in world . drop-off 1"
 }
-scn_dropoff_plane_mission_guest(){	# LOVE3 from its start (cutscene, then START_DRUG_DROP_OFF) with the guest in the Speeder: its drop-off plane flies where the host's does, drawn
+scn_dropoff_plane_mission_guest(){ IIIONLY || return 0;	# LOVE3 from its start (cutscene, then START_DRUG_DROP_OFF) with the guest in the Speeder: its drop-off plane flies where the host's does, drawn
 	RUN -t 120 -d "guest:test: step 4 .*jets" -h "COOP_GOD=1 COOP_MISSIONLOG=1 COOP_STEPS=+1000:launch:62;@966:cue:1;~6500:plane:122000;~3000:jets" -g "COOP_GOD=1 COOP_NOFOLLOW=1 COOP_STEPS=@cue:1:tp:837,-1112,1;~3500:enter;~5500:jets;~3000:jets"
 	EXPECT guest "drop-off plane: host status 1"
 	EXPECT guest "test: jets: guest plane .* clump 1 visible 1 in world . drop-off 1"
 }
-scn_ammu_guest(){	# the guest walks into Portland's Ammu-Nation (I_AMMU: fade, keeper, the player put inside on a fixed camera, out again on leaving): the visit is the guest's, the host stays put (stream 2026-11-20: the host was moved into the shop)
+scn_ammu_guest(){ IIIONLY || return 0;	# the guest walks into Portland's Ammu-Nation (I_AMMU: fade, keeper, the player put inside on a fixed camera, out again on leaving): the visit is the guest's, the host stays put (stream 2026-11-20: the host was moved into the shop)
 	RUN -t 90 -d "host:shop i_ammu: the guest.s visit ended" -g "COOP_STEPS=+15000:tp:1069.5,-410,14.3;~3000:tp:1069.5,-398,14.3;~15000:tp:1069.5,-410,14.3"
 	EXPECT host "shop i_ammu: the guest stepped on its marker, the visit is the guest's"
 	EXPECT host "script moves the guest to 1068 -397 14"
@@ -1948,11 +1792,6 @@ scn_mods_differ(){	# a mod only one game runs is named on both sides (the plugin
 	EXPECT host "mods: differ from the other game's: only here \[\], only there \[Test.asi\]"
 	EXPECT guest "mods: differ from the other game's: only here \[Test.asi\]"
 }
-scn_content_differs(){	# data files that differ are named on both sides, and the link stands
-	RUN -t 40 -d "host:content: differs;guest:content: differs" -g "COOP_FAKECONTENT=1"
-	EXPECT host "content: differs from the other game's: handling.cfg"
-	EXPECT guest "content: differs from the other game's: handling.cfg"
-}
 scn_avatar_id_taken(){	# a mod's data files have a model at the avatar's usual id: a free one is claimed and the avatar wears the other's outfit
 	RUN -t 50 -d "guest:avatar model: coopav ->" -h "COOP_OUTFIT=+3000" -g "COOP_AVATARTAKEN=1"
 	EXPECT guest "avatar model: id [0-9]+ is taken, [0-9]+ used"
@@ -1990,7 +1829,7 @@ scn_passenger_with_host_npc(){	# the intro case: a Kuruma, 8-Ball in the front s
 
 # --- the later syncs: bridge, car gun, reversing, scorched, string texts, locate for either player, ped aim, train riders, shake,
 # radio from outside and in step, scripted camera, wanted sharing, the wallet, speech, phones, the control lock, a restart
-scn_bridge(){	# the lift bridge cycles on the host's phase on both sides (CommercialPassed arrives via the stats, the phase via MiscGame)
+scn_bridge(){ IIIONLY || return 0;	# the lift bridge cycles on the host's phase on both sides (CommercialPassed arrives via the stats, the phase via MiscGame)
 	RUN -t 80 -d "guest:bridge state 1 " -h "COOP_BRIDGETEST=+1000" -g "COOP_BRIDGETEST=1"
 	EXPECT host "bridge state 0 "	# moving down right after it becomes operational
 	EXPECT guest "bridge state 0 "
@@ -2056,7 +1895,7 @@ scn_ped_aim(){	# a host ped shooting at the guest: the mirror's gun and tracer p
 	RUN -t 50 -d "guest:holds weapon [0-9]+ and fired" -h "COOP_SPAWNPED=+500 COOP_PEDGUN=+2500" -g "COOP_PEDGUNLOG=1"
 	EXPECT guest "mirror ped [0-9]+ holds weapon [0-9]+ and fired .* aim -?[0-9]\\.[0-9]+"
 }
-scn_train_rider(){	# a host ped put on a train: the guest's mirror rides its own copy
+scn_train_rider(){ IIIONLY || return 0;	# a host ped put on a train: the guest's mirror rides its own copy
 	RUN -t 150 -d "guest:mirror ped [0-9]+ rides train" -h "COOP_GOTO=station0 COOP_SPAWNPED=+500 COOP_PEDTRAIN=+1000 COOP_TRAINLOG=1" -g "COOP_GOTO=station0,0,5 COOP_TRAINLOG=1"
 	EXPECT host "test: civilian put on train"
 	EXPECT guest "mirror ped [0-9]+ rides train"
@@ -2094,19 +1933,9 @@ scn_letterbox_mission_cleanup(){	# a mission that leaves its letterbox and camer
 	EXPECT guest "test: widescreen 1 cam mode"
 	EXPECT guest "test: letterbox cleared"
 }
-scn_wanted_same_car(){	# the guest is wanted; the host gets into the car the guest drives and takes its level
-	RUN -t 60 -d "host:wanted: host joins" -h "COOP_DROPMISSION=eight COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_GUESTWANTED=+2000 COOP_GUESTWANTEDLEVEL=3 COOP_KEEPWANTED=1 COOP_HOSTWALK=+6000" -g "COOP_ENTERCAR=+2500 COOP_KEEPWANTED=1"
-	EXPECT host "test: the guest is now wanted at level 3"
-	EXPECT host "wanted: host joins the other's car and takes its level 3"
-}
 scn_wanted_accomplice(){	# the host is wanted at 3; the guest's own first star jumps to 3
 	RUN -t 50 -d "host:accomplice, 3" -h "COOP_SETWANTED=3 COOP_SETWANTED_AT=+2000 COOP_KEEPWANTED=1 COOP_GUESTWANTED=+3000 COOP_GUESTWANTEDLEVEL=1" -g "COOP_KEEPWANTED=1"	# the guest's first star (a kill does not always give one)
 	EXPECT host "wanted: guest's crime at level [1-9] while the host is at 3: accomplice, 3"
-}
-scn_wallet(){	# money the guest gains locally lands in the one balance; the host's balance is what the guest shows
-	RUN -t 45 -d "host:wallet: guest \\+5000" -g "COOP_GIVEMONEY=5000 COOP_GIVEMONEY_AT=+1000"
-	EXPECT guest "wallet: local \\+5000, pending 5000"
-	EXPECT host "wallet: guest \\+5000, balance [0-9]+"
 }
 scn_speech(){	# a host ped hit by a car says its line: the mirror says it too
 	RUN -t 45 -d "guest:mirror ped [0-9]+ says" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-864,15,180 COOP_SPAWNPED=+500 COOP_HITPED=+3000 COOP_RUNOVER=1" -g "COOP_AUDIT=1"
@@ -2202,13 +2031,6 @@ scn_boat_deck_waves(){	# both players stand on the deck of the host's boat in a 
 	EXPECT guest "vitals guest: health 100 .* pos -12[0-9][0-9] -10[0-9][0-9] [0-9.]+"
 	REJECT guest "\\[COOP\\] boat [-0-9.]+ [-0-9.]+ -[1-9][0-9.]* ped"	# the guest's copy of the boat stays at the host's height (0.5): its own wave physics sank it 2-10 m
 }
-scn_wallet_restart(){	# the host's game restarts (a load) after the guest gained money: the guest's old count is adopted, not taken off the loaded wallet (it was: "wallet: guest -5000, balance 0")
-	RUN -t 75 -d "guest:guest entered host world#2;host:wallet: guest's count restarts at 0#2" -h "COOP_TESTRESTART=+6000" -g "COOP_GIVEMONEY=5000 COOP_GIVEMONEY_AT=+1000"
-	EXPECT host "wallet: guest \\+5000, balance 5000"
-	EXPECT host "game restarted while linked: hosting again by itself"
-	EXPECT host "wallet: guest's count restarts at 0" 2
-	REJECT host "wallet: guest -5000"
-}
 
 scn_car_deleted_under_guest(){	# the host deletes the car the guest drives (a script's DELETE_CAR): the guest is put on its feet there, alive (it was wasted: ~CVehicle flags every occupant dead, the avatar's death reached the guest; and left seated with no collision)
 	RUN -t 40 -d "guest:gone from the host: out on foot;guest:vitals guest: health 100 wb 0 state 1 pos 13[0-9][0-9] -8[0-9][0-9] 1[0-9]#5" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_DELETEGUESTCAR=+9000" -g "COOP_ENTERCAR=+2500 COOP_VITALS=1"
@@ -2229,14 +2051,6 @@ scn_restart_link(){	# the host's game restarts (a load): it hosts again by itsel
 
 
 
-POP_RUN(){	# $1 solo|together|apart: how full the street is round each player against one player alone at the same spot (Portland west of the shop
-	# windows; apart: the guest at Sweeney General, 240 m off; solo: the host's game alone, RUN -s, the baseline the floors come from)
-	local g="" s=""; case $1 in together) g="COOP_GOTO=shop,4,0";; apart) g="COOP_GOTO=shop,187,-149";; solo) s=-s;; esac
-	RUN $s -t 90 -h "COOP_QUIET=0 COOP_CLOCK=13 COOP_GOTO=shop COOP_POPLOG=1" -g "COOP_QUIET=0 COOP_NOFOLLOW=1 COOP_POPLOG=1 $g"
-	EXPECT host "pop near: host peds [0-9]+ traffic"
-	POP_FLOORS host shop
-	case $1 in together) POP_FLOORS guest shop;; apart) POP_FLOORS guest shop2;; esac
-}
 # POP_FLOORS side spot [area]: that player's people on foot and moving traffic within 60 m (COOP_POPLOG's "pop near:" line, host; the guest's own
 # "pop seen:" too) are at least the game's POP_FLOOR for the spot, a share of what a solo game measured there (each game repo's tools/scenarios.sh
 # redefines POP_FLOOR with its numbers; none: no floor). The first 4 samples (20 s) after the players are placed are left out: the street fills.
@@ -2270,9 +2084,6 @@ scn_pop_default(){	# the street linked, the players 240 m apart: the count runs 
 # Street life near BOTH players when they are far apart (the host makes it for the guest too: the second population pass). Three samples in a row-less
 # count: at least 3 pedestrians on foot and 2 cars within 120 m of the host and of the guest, the players four digits of metres apart.
 POP_BOTH='pop: peds [0-9]+ .*; host 60 m [0-9]+, 120 m ([3-9]|[1-9][0-9]); guest 60 m [0-9]+, 120 m ([3-9]|[1-9][0-9])\), cars [0-9]+ \(host 60 m [0-9]+, 120 m ([2-9]|[1-9][0-9]); guest 60 m [0-9]+, 120 m ([2-9]|[1-9][0-9])\).*players'
-scn_pop_solo(){ POP_RUN solo; }
-scn_pop_together(){ POP_RUN together; }
-scn_pop_apart(){ POP_RUN apart; }
 
 # --- soak: hours of unattended play (COOP_SOAK in cooptest_cars.cpp: driving, walking, teleports across the islands, blasts, a random mission every
 # 10 min, the guest dropping the link every 30 min), judged by tools/soak-check.py (growth, full pools, stalls) plus RUN's crash, heal and sanitizer
@@ -2298,11 +2109,8 @@ scn_roadblock_gone_linked(){	# the same while the guest is linked: the host's li
 	EXPECT guest "world object [A-Za-z_0-9]+: gone from the host's list, this game's own copy hidden"
 }
 
-VCONLY(){ [ "$gkey" = vc ] || { echo "  (Vice City only: skipped)"; return 1; }; }
-IIIONLY(){ [ "$gkey" != vc ] || { echo "  (GTA III only: skipped)"; return 1; }; }
-scn_probe(){	# a place survey for new test spots: COOP_PROBEENV is the host's environment (COOP_TELEPORT=x,y,z COOP_FLATPROBE=+ms ...); read gamevc/scn/probe.host.log
-	RUN -t ${PROBESECS:-25} -h "$COOP_PROBEENV"
-}
+VCONLY(){ [ "$gkey" = vc ] || { skip=1; echo "  (Vice City only: skipped)"; return 1; }; }
+IIIONLY(){ [ "$gkey" != vc ] || { skip=1; echo "  (GTA III only: skipped)"; return 1; }; }
 
 
 
@@ -2314,7 +2122,7 @@ scn_probe(){	# a place survey for new test spots: COOP_PROBEENV is the host's en
 
 
 
-scn_lm5_guest_picks_up_host_in_car(){	# The Fuzz Ball, both players in cars: the guest stops at a girl while the host sits in its own car at the ball; she rides with the guest and is delivered
+scn_lm5_guest_picks_up_host_in_car(){ IIIONLY || return 0;	# The Fuzz Ball, both players in cars: the guest stops at a girl while the host sits in its own car at the ball; she rides with the guest and is delivered
 	RUN -t 150 -d "host:test: lm5_done" -h "COOP_MISSIONLOG=1 COOP_MISSIONPEDS=1 COOP_GOD=1 COOP_AUDIT=1 COOP_STEPS=+1000:launch:23;@2170:tp:1000,-870,-100,0;~500:spawn:kuruma;~1000:enter;~500:spawn:kuruma:1010,-870,0;~500:cue:1;~5000:tpguest:873,-482,-100,0;~15000:tpguest:1000,-879.5,-100,0;~15000:say:lm5_done" -g "COOP_GOD=1 COOP_NOFOLLOW=1 COOP_AUDIT=1 COOP_STEPS=@cue:1:tp:1010,-865,-100;~1500:enter"
 	EXPECT host "test: lm5_done"
 	EXPECT host "mission ped [0-9]+ model 40 state [0-9]+ objective [0-9]+ inVeh 0 .* at (999|1000)\.[0-9] -88[6-9]"	# she got out at the ball and walks in (the script waited for her in the host's car for good)
@@ -2345,14 +2153,7 @@ scn_paramedic_partner_leaves(){	# the host's paramedic job, the guest carries a 
 
 
 # ---- mission edge cases (docs/AUDIT-MISSIONS-2026-11-20.md), 2026-11-20
-scn_mission_double_start(){	# the host on LM2's contact, the guest on JM1's inside the same fade: one mission starts, the other trigger is refused (two launches read the mission space over the first)
-	RUN -t 60 -d "host:mission 2[04] started;host:no mission start for the" -h "COOP_AUDIT=1 COOP_STEPS=+500:launch:-1;~300:setglobal:208:0;~0:setglobal:249:0;~0:setglobal:254:0;~0:clock:12:0;~0:startscript:41632;~0:startscript:42920;~500:tp:897,-425.75,13.9;~4000:cue:1;~0:tp:892.75,-425.75,13.9" -g "COOP_AUDIT=1 COOP_NOFOLLOW=1 COOP_STEPS=+1500:tp:1196,-870,15;@cue:1:tp:1191.69,-870,15"
-	EXPECT host "test: step startscript: thread at 41632 started"
-	EXPECT host "mission 2[04] started by the"
-	EXPECT host "no mission start for the (guest|host): another contact's start is under way"
-	REJECT host "mission launch refused|SCRIPT DECODE FAULT|CRASH"
-}
-scn_mission_lm1_guest_host_in_car(){	# LM1 as mission_lm1_guest, the host sitting in a car of its own meanwhile: the girl's car is the guest's (LM1 stores the car before it asks who stopped by her)
+scn_mission_lm1_guest_host_in_car(){ IIIONLY || return 0;	# LM1 as mission_lm1_guest, the host sitting in a car of its own meanwhile: the girl's car is the guest's (LM1 stores the car before it asks who stopped by her)
 	mission_run LM1 240 "COOP_STEPS=+1000:tp:813,-945,36.5;@2699:enter;@3904:tp:874.7,-307.5,8.5;@8783:tp:906,-425.6,15;@12592:cue:1;~3000:tp:960,-470,-100;~1500:spawn:kuruma;~1500:enter;~2000:tpguest:1139,-593,14.5;@13393:tpguest:906,-425.6,15" \
 	    "COOP_STEPS=@cue:1:tp:900,-420,15;~2000:enter"
 	EXPECT host "eight: IS_PLAYER_IN_CAR passed by the guest.s car"	# $1549, the car the girl boards, is the guest's
@@ -2398,7 +2199,7 @@ scn_offroad_split_launch(){	# the host on foot at Patriot Playground's start, th
 	EXPECT host "the check at 37410 asks only the host, who passed the one before it"
 	REJECT host "side mission 7 started"
 }
-scn_offroad_guest_launch(){	# control: the guest alone in a Patriot at the start launches Patriot Playground as its own
+scn_offroad_guest_launch(){ IIIONLY || return 0;	# (Vice City: oddjob_bmx2_guest, the guest launches the odd job as its own) control: the guest alone in a Patriot at the start launches Patriot Playground as its own
 	RUN -t 60 -d "host:side mission 7 started" -h "COOP_GOTO=runway COOP_SPAWNCAR=+500 COOP_SPAWNMODEL=patriot COOP_SPAWNAT=-1228,-985,11,270 COOP_STEPS=+500:launch:-1;+9000:tpguest:1300,-654,-100,0" -g "COOP_GOTO=runway,150,5 COOP_ENTERCAR=+2500 COOP_DRIVE=1 COOP_DRIVESTEER=0 COOP_DRIVEGAS=80 COOP_DRIVEFROM=+12000 COOP_DRIVEUNTIL=+13000"
 	EXPECT host "side mission 7 started by the guest"
 }
@@ -2406,11 +2207,5 @@ scn_taxi_both_droplink(){	# both taxi jobs and the guest's link drops: the guest
 	RUN -t 90 -d "host:taxi: the second job is dropped" -h "COOP_GOTO=runway COOP_SPAWNCAR=+500 COOP_SPAWNMODEL=taxi COOP_SPAWNHEADING=270 COOP_SPAWNAT2=-1228,-985,11,270 COOP_SPAWNMODEL2=taxi COOP_STEPS=+500:launch:-1;+3000:enter COOP_MISSIONKEY=+6000" -g "COOP_GOTO=runway,150,5 COOP_ENTERCAR=+2500 COOP_MISSIONKEY=+12000 COOP_DROPLINK=+20000"
 	EXPECT host "taxi: a second job for the guest, beside the host's"
 	EXPECT host "taxi: the guest's dropped job cleans up as the guest's"
-}
-scn_taxi_both_money_once(){	# both taxi jobs end on one shift's $500: the stats count it once (the guest's job ends the shift; the host's, ended with it, registers nothing again)
-	RUN -t 90 -d "host:side mission ended#2" -h "COOP_GOTO=runway COOP_SPAWNCAR=+500 COOP_SPAWNMODEL=taxi COOP_SPAWNHEADING=270 COOP_SPAWNAT2=-1228,-985,11,270 COOP_SPAWNMODEL2=taxi COOP_STEPS=+500:launch:-1;+3000:enter;+17000:setglobal:1455:500;+28000:exit COOP_MISSIONKEY=+6000" -g "COOP_GOTO=runway,150,5 COOP_ENTERCAR=+2500 COOP_MISSIONKEY=+12000 COOP_REALEXIT=+21000"
-	EXPECT host "taxi: a second job for the guest, beside the host's"
-	EXPECT host "taxi: the second job ended: the host's ends with it"
-	REJECT host "taxi: the shift's \\\$500 registered, \\\$500 of it already by the other job"
 }
 

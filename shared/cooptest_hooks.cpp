@@ -352,6 +352,8 @@ static const TestHook testHooks[] = {
 	{ "COOP_DRIVE", M_FRAMEEND, Hook_COOP_DRIVE },
 	{ "COOP_WATCHCAR", M_FRAMEEND, Hook_COOP_WATCHCAR },
 	{ nil, M_FRAMEEND, Hook_AuditOwnCarShake },
+	{ nil, M_FRAMEEND, Hook_AuditOtherCarShake },
+	{ nil, M_FRAMEEND, Hook_AuditTrafficShake },
 	{ nil, M_FRAMEEND, Hook_AuditOwnCar },
 	{ "COOP_LATTEST", M_FRAMEEND, Hook_COOP_LATTEST },
 	{ "COOP_BURNPED", M_FRAMEEND, Hook_COOP_BURNPED },

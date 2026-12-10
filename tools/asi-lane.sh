@@ -9,7 +9,7 @@ while :; do
 		if flock -n 9; then
 			for s in "$@"; do
 				flock -s "$locks/build.lock" sleep 10 &	# the pair copies the plugin in its first seconds
-				sleep 1; ASI_SLOT=$([ $l = 0 ] || echo $l) "$core/tools/asi-scn.sh" "$s" | grep -v "^\["
+				sleep 1; ASI_LANEHELD=1 ASI_SLOT=$([ $l = 0 ] || echo $l) "$core/tools/asi-scn.sh" "$s" | grep -v "^\["
 			done
 			exit 0
 		fi

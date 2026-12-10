@@ -295,6 +295,37 @@ struct NpcVeh
 	uint8 health, vfire, style, cruise;
 };
 
+// A vehicle as the NPC list carries it (the host's list is most of its upload: NpcVeh whole was 136 bytes a car). NpcVeh's fields up to
+// `colours` as they are, but an empty seat's model and handle and a missing variation part go as 0 (the value plus one), so the packet's
+// zero runs pack them away; forward and up at 1/32767 (right is their cross product), move and turn speed in fixed point. Position stays
+// in floats. The guest unpacks it into an NpcVeh (PackNpcVeh/UnpackNpcVeh); the owned-entity packet still carries NpcVeh whole.
+#define COOP_WIRE_AXIS 32767.0f	// a unit axis component
+#define COOP_WIRE_SPEED 4000.0f	// move speed per step: 8 a step (400 m/s) at most, 1.3 cm/s fine
+#define COOP_WIRE_TURN 16000.0f	// turn speed per step: 2 rad a step at most
+struct NpcVehWire
+{
+	int32 id;
+	int16 model;
+	int8 fade;
+	uint8 occOwned;
+	uint16 occ[COOP_ENTRY_SEATS];	// NpcVeh.occ + 1
+	uint32 occId[COOP_ENTRY_SEATS];	// NpcVeh.occId + 1
+	uint8 occState[COOP_ENTRY_SEATS];
+	uint8 door[COOP_CAR_DOORS];
+	uint8 extras[2];	// NpcVeh.extras + 1
+	uint8 horn, hornHeld, radio, lock, vflags, cannonOn;
+	int16 gunLR, gunUD;
+	int32 colours;
+	float x, y, z;
+	int16 forward[3], up[3];	// x COOP_WIRE_AXIS
+	int16 sp[3];	// x COOP_WIRE_SPEED
+	int16 turn[3];	// x COOP_WIRE_TURN
+	int8 steer;
+	uint8 owner, ownerSeq, mission;
+	uint8 health, vfire, style, cruise;
+};
+static_assert(sizeof(NpcVehWire) == 100, "NpcVehWire has padding or grew");
+
 // A car's seats past NpcVeh.occ's four (the Coach seats eight passengers: its back rows were never mirrored) and the lines its seated
 // peds say (a seated ped is never in the ped list, so NpcPed.sound never carried them). After the vehicles of a list packet, one for each
 // car of that packet that has either; a car of the packet without one has its seats 4-8 empty and nobody aboard talking. The list's

@@ -1301,8 +1301,24 @@ CCoop::GuestCarPedals(CVehicle *v)
 }
 
 // placing a copy from the other side's state: the matrix as sent (turned on by the turn speed over the age), the position carried forward
-// by the speed over the age -- and only part of the gap to that target closed per frame (0.5): under 120 +-40 ms
-// the per-packet age jitter would move the target about, and a passenger in that copy would feel it
+// by the speed over the age -- and only part of the gap to that target closed per frame (STATE_PULL per 60 fps frame, half at most): under
+// 120 +-40 ms the per-packet age jitter moves the target about. The copy's own physics step already took it most of the way, so a quarter
+// keeps it within 3 cm of the target; at half it shook two to three times as much (0.007-0.016 m a frame against 0.002-0.006)
+#define COOP_STATE_PULL 0.25f
+// what closing a gap may add to one frame's move: CATCHUP_SHARE of the car's own move that frame (it looks that much faster or slower while
+// it catches up), CATCHUP_MIN_M per time step for a slow car. After a hitch of either game (150 ms on the wall, a time step capped at 60)
+// the pose to reach is 1 m further on at 12 m/s, and a quarter of that in one frame was a 0.5-0.7 m jump every hitch
+#define COOP_CATCHUP_SHARE 0.15f
+#define COOP_CATCHUP_MIN_M 0.01f
+static const bool noCatchupCap = TestEnv("COOP_NOCATCHUPCAP") != nil;	// test switch: the whole share of the gap at once (measuring)
+static CVector
+CatchUp(const CVector &pull, const CVector &sp)
+{
+	float step = CTimer::GetTimeStep();
+	float cap = Max(COOP_CATCHUP_MIN_M, sp.Magnitude()*COOP_CATCHUP_SHARE)*step, len = pull.Magnitude();
+	return len > cap && !noCatchupCap ? pull*(cap/len) : pull;
+}
+static const char *const statePullEnv = TestEnv("COOP_STATEPULL");	// test switch: another share (measuring)
 static void
 PlaceFromState(CVehicle *v, const float *mat, const CVector &pos, const CVector &sp, const CVector &tn, int32 age)
 {
@@ -1314,8 +1330,7 @@ PlaceFromState(CVehicle *v, const float *mat, const CVector &pos, const CVector 
 		TurnMatrix(target, w);
 	}
 	CVector tpos = pos + sp*steps;
-	// half the gap to the target per frame (smoother than snapping to it)
-	const float k = 0.5f;
+	const float k = Min(0.5f, (statePullEnv ? (float)atof(statePullEnv) : COOP_STATE_PULL)*CTimer::GetTimeStep()*COOP_STEP_MS*60.0f/1000.0f);
 	CMatrix &m = v->GetMatrix();
 	CVector cur = m.GetPosition();
 	CWorld::Remove(v);
@@ -1335,12 +1350,40 @@ PlaceFromState(CVehicle *v, const float *mat, const CVector &pos, const CVector 
 		m.GetUp() = target.GetUp();
 		m.GetPosition() = tpos;
 	}else{
-		m.GetPosition() = cur + (tpos - cur)*k;
+		m.GetPosition() = cur + CatchUp((tpos - cur)*k, sp);
 		Orthonormalise(m, m.GetForward() + (target.GetForward() - m.GetForward())*k, m.GetUp() + (target.GetUp() - m.GetUp())*k);
 	}
 	v->m_vecMoveSpeed = sp;
 	v->m_vecTurnSpeed = tn;
 	CWorld::Add(v);
+}
+
+// A car drawn from the other side's states keeps a steady path: each frame it moves on by its shown speed for this frame's time step and
+// closes a share (PLACED_PULL per 60 fps frame, PLACED_PULL_MAX at most) of what is left to the shown pose. Set exactly on the shown pose,
+// every state that came late or not at all (a hitch of the other game, a jittered packet, an uneven frame here) was a 0.3-1.5 m step in one
+// frame, and whoever rides in the car sees each one. The cap spreads the catching up after a long frame here (the shown moment went on by
+// the wall clock, the game by its capped step) over the frames after it. Further off than PLACED_SNAP_M, another car or not drawn for
+// PLACED_STALE_MS: the shown pose as it is.
+#define COOP_PLACED_PULL 0.12f
+#define COOP_PLACED_PULL_MAX 0.25f
+#define COOP_PLACED_SNAP_M 3.0f
+#define COOP_PLACED_STALE_MS 1000	// (200 took a 150 ms hitch plus its frame for "not drawn": the whole gap in one frame, 1.7 m)
+static const bool noSteadyPlacing = TestEnv("COOP_NOSTEADY") != nil;	// test switch: the shown pose exactly (measuring)
+static void
+SteadyPlacing(PlacedPath &path, CVehicle *v, CMatrix &shown, const CVector &sp)
+{
+	int32 ref = CPools::GetVehicleRef(v);
+	uint32 now = NowMs();
+	if(path.veh == ref && !CoopLongAgo(now, path.at, COOP_PLACED_STALE_MS) && !noSteadyPlacing){
+		float step = CTimer::GetTimeStep();
+		CVector carried = path.pos + sp*step;
+		CVector gap = shown.GetPosition() - carried;
+		if(gap.Magnitude() < COOP_PLACED_SNAP_M)
+			shown.GetPosition() = carried + CatchUp(gap*Min(COOP_PLACED_PULL_MAX, COOP_PLACED_PULL*step*COOP_STEP_MS*60.0f/1000.0f), sp);
+	}
+	path.veh = ref;
+	path.pos = shown.GetPosition();
+	path.at = now;
 }
 
 // host, after the world step: the car the guest drives sits where the guest's game had it a moment ago (CarShown: between two received states, as the avatar),
@@ -1363,7 +1406,8 @@ PlaceHostCar(void)
 	int32 age = Min(300, Max(0, (int32)(NowMs() - remoteAtMs)));
 	CMatrix shown;
 	CVector ssp, stn;
-	if(PassengerRiding() && HostCarShown(shown, ssp, stn)){	// riding along: drawn in the past, exactly (see PassengerRiding)
+	if(PassengerRiding() && HostCarShown(shown, ssp, stn)){	// riding along: drawn in the past (see PassengerRiding)
+		SteadyPlacing(guest.link.hostCarPath, m->veh, shown, ssp);
 		CWorld::Remove(m->veh);
 		m->veh->GetMatrix() = shown;
 		m->veh->m_vecMoveSpeed = ssp;
@@ -1630,6 +1674,7 @@ CCoop::PlaceGuestCar(void)
 	CVector before = v->GetPosition();
 	CMatrix shown;
 	if(!CarShown(0, shown, sp, tn)) return;
+	SteadyPlacing(host.link.guestCarPath, v, shown, sp);
 	CMatrix &m = v->GetMatrix();
 	CWorld::Remove(v);
 	m.GetRight() = shown.GetRight();

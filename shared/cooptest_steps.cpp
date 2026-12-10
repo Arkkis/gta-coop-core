@@ -876,18 +876,19 @@ Step_topick(CPed *me, const char *verb, char *args)
 }
 
 // togv:xvar,yvar (host): this player (its car too) on the top-most surface at the point whose x and y are the float script globals
-// $xvar and $yvar (a race's checkpoint: a 2D locate of 6 m)
+// $xvar and $yvar (a race's checkpoint: a 2D locate of 6 m); togv:xvar,yvar,zvar: at the height of $zvar instead (a 3D locate whose
+// checkpoint lies under a bridge or a roof: the top-most surface missed it)
 void
 Step_togv(CPed *me, const char *verb, char *args)
 {
 	if(!isHost) return;
-	int xv, yv;
-	if(sscanf(args, "%d,%d", &xv, &yv) != 2 || xv <= 0 || yv <= 0 || xv*4 >= CTheScripts::GetSizeOfVariableSpace()
-		|| yv*4 >= CTheScripts::GetSizeOfVariableSpace())
+	int xv, yv, zv = 0;
+	int space = CTheScripts::GetSizeOfVariableSpace();
+	if(sscanf(args, "%d,%d,%d", &xv, &yv, &zv) < 2 || xv <= 0 || yv <= 0 || zv < 0 || xv*4 >= space || yv*4 >= space || zv*4 >= space)
 		return;
 	char rd[64];
-	snprintf(rd, sizeof(rd), "%.2f,%.2f,-100", *(float*)CTheScripts::GetPointerToScriptVariable(xv*4),
-		*(float*)CTheScripts::GetPointerToScriptVariable(yv*4));
+	snprintf(rd, sizeof(rd), "%.2f,%.2f,%.2f", *(float*)CTheScripts::GetPointerToScriptVariable(xv*4),
+		*(float*)CTheScripts::GetPointerToScriptVariable(yv*4), zv ? *(float*)CTheScripts::GetPointerToScriptVariable(zv*4) + 1.0f : -100.0f);
 	RunStep("tp", rd);
 }
 
@@ -1145,7 +1146,7 @@ Step_rcto(CPed *me, const char *verb, char *args)
 		rcHoldAt = v->GetPosition();
 		rcHoldUntil = NowMs() + atoi(hold + 5);
 	}
-	printf("[COOP] test: step rcto: RC car set down at %.1f %.1f %.1f%s\n", x, y, z, hold ? ", held" : "");
+	printf("[COOP] test: step rcto: RC car set down at %.1f %.1f %.1f%s (health %.0f)\n", x, y, z, hold ? ", held" : "", v->m_fHealth);
 }
 
 // siren: this player's car's siren (an ice cream van's jingle) on, or off again

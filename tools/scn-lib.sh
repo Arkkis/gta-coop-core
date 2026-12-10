@@ -13,7 +13,7 @@ NA(){	# prefix side regex: 0 after printing "  n/a  ..." when this scenario's ch
 MAPC(){	# per-game spots: the scenarios are written for the III harbour yard (x 1296..1312, y -880..-860, z 15); a game repo whose spots differ redefines MAPC in its tools/scn-game.sh (Vice City: the Ocean Beach car park)
 	printf %s "$1"
 }
-LOG(){ [ "$1" = host ] && echo "$root/$cgame/scn/$cur.host.log" || echo "$root/$cgame/scn/$cur.guest.log"; }
+LOG(){ local d=${scndir:-$root/$cgame/scn}; [ "$1" = host ] && echo "$d/$cur.host.log" || echo "$d/$cur.guest.log"; }	# scndir: asi-scn.sh's, scn/tmp for a throw-away scenario
 MAPE(){	# per-game patterns for EXPECT/REJECT/MEDIAN/MAXCMP: what the scenarios expect to read in a log, in III names, numbers and places; a game repo redefines MAPE in its tools/scn-game.sh (Vice City)
 	printf %s "$1"
 }

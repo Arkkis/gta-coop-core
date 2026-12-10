@@ -22,7 +22,7 @@
 
 // test switches, read once (release reads none: TestEnv)
 static const bool copLog = LogEnv("COOP_COPLOG") != nil;	// the police near each player and whom they chase
-static const bool spawnViewLogOnly = TestEnv("COOP_SPAWNVIEW_LOGONLY") != nil;	// a traffic car in the guest's view is logged, made anyway
+static const bool spawnViewLogOnly = TestEnv("COOP_SPAWNVIEW_LOGONLY") != nil;	// a spawn in another player's view is logged, made anyway
 
 static bool GuestWorldPos(CVector *out);
 static void ShareWanted(void);
@@ -1520,42 +1520,110 @@ CCoop::GuestCrime(CPed *criminal, int eventType, intptr crimeId, bool copsDontCa
 	return true;
 }
 
+// ---- every player's view of the world, by player id (0 the host, then each guest). The engine tests what it makes and removes against one
+// camera, the player's it works for; these ask the other players'
+enum { COOP_VIEW_HOST, COOP_VIEW_GUEST, COOP_VIEWS };
+#define COOP_VIEW_DELAY_WIDEN 0.3f	// a guest's camera is 100-200 ms old: a turning guest already looks ~15 degrees further, per metre of distance
+#define COOP_CAR_FADE_IN_M 90.0f	// the exe makes a car in view only this far out (times the generation distance), where it fades in
+struct PlayerView {
+	int player;
+	CMatrix cam;	// its camera as a world matrix
+	uint8 area;
+	bool delayed;	// it came over the network
+};
+
+// the host's own camera: during a pass the engine's holds the guest's, and the scope that swapped it keeps the host's
+static CMatrix
+HostCamMatrix(void)
+{
+	for(int i = 0; i < playerDepth && i < (int)ARRAY_SIZE(playerStack); i++)
+		if(playerStack[i].parts & PS_CAMERA) return playerStack[i].mat;
+	return TheCamera.GetMatrix();
+}
+
+static int
+PlayerViews(PlayerView *views)
+{
+	int n = 0;
+	if(!isHost || !FindPlayerPed()) return 0;
+	views[n].player = COOP_VIEW_HOST;
+	views[n].cam = HostCamMatrix();
+	views[n].area = passActive ? passHostArea : CoopArea();
+	views[n++].delayed = false;
+	if(GuestCamMatrix(views[n].cam)){
+		views[n].player = COOP_VIEW_GUEST;
+		views[n].area = remote.area;
+		views[n++].delayed = true;
+	}
+	return n;
+}
+
+static bool
+ViewSees(const PlayerView &view, const CVector &centre, float radius, bool widen)
+{
+	CMatrix inv = Invert(view.cam);
+	if(widen && view.delayed) radius += COOP_VIEW_DELAY_WIDEN * (centre - view.cam.GetPosition()).Magnitude();
+	return TheCamera.IsSphereVisible(centre, radius, &inv);
+}
+
+// the player the engine works for right now: its own camera test already answers for that one
+static int
+ViewOfEngine(void)
+{
+	return passActive ? COOP_VIEW_GUEST : COOP_VIEW_HOST;
+}
+
+static bool
+GuestViewSees(const CVector &centre, float radius, bool widen)
+{
+	PlayerView views[COOP_VIEWS];
+	if(passActive) return false;
+	int n = PlayerViews(views);
+	for(int i = 0; i < n; i++)
+		if(views[i].player != COOP_VIEW_HOST && ViewSees(views[i], centre, radius, widen)) return true;
+	return false;
+}
+
 bool
 CCoop::OnGuestScreen(CEntity *e, bool removal)
 {
-	CMatrix m;
-	if(passActive || !GuestCamMatrix(m)) return false;
-	CMatrix inv = Invert(m);
-	// removing: the camera here is 100-200 ms old, a turning guest already looks ~15 degrees further (a ped at 39 m went in its view)
-	float r = e->GetBoundRadius() + (removal ? 0.3f * (e->GetBoundCentre() - m.GetPosition()).Magnitude() : 0.0f);
-	return TheCamera.IsSphereVisible(e->GetBoundCentre(), r, &inv);
+	return GuestViewSees(e->GetBoundCentre(), e->GetBoundRadius(), removal);
 }
 
-// The car generator keeps cars it makes on screen at 90 m or more and makes the others off screen; "on screen" is this game's camera. Within
-// 60 m of the host no second pass runs, and the host's own pass would make cars 40-50 m from the host wherever the host does not look: in front of
-// the guest. The guest's camera is 100-200 ms old, so its view is widened as for removal
+// The engine makes a thing in view only far out, where it fades in, and anything nearer out of view: of the camera of the player it works
+// for. The host's own pass made cars 40-50 m from the host wherever the host did not look, in front of the guest; the pass around a guest
+// following the host made its far ones on the road right ahead of the host. So a spot is refused when a player other than the pass's own,
+// in the same area, has it in view nearer than `fadeInDist` (metres)
 bool
-CCoop::SpawnInGuestView(CEntity *e)
+CCoop::SpawnInOtherView(const CVector &centre, float radius, float fadeInDist)
 {
-	CMatrix m;
-	if(!IsHostLinked() || passActive || !GuestCamMatrix(m)) return false;
-	float d = (e->GetPosition() - m.GetPosition()).Magnitude2D();
-	if(d >= 90.0f*TheCamera.GenerationDistMultiplier || !OnGuestScreen(e, true)) return false;
-	static uint32 lastSaid;
-	if(coopAudit && CoopEvery(lastSaid, 1000)){
-		printf("[COOP] traffic car %s %.0f m from the guest's camera, in its view\n",
-			spawnViewLogOnly ? "made" : "not made", d);
+	PlayerView views[COOP_VIEWS];
+	if(!IsHostLinked()) return false;
+	int n = PlayerViews(views);
+	for(int i = 0; i < n; i++){
+		if(views[i].player == ViewOfEngine() || views[i].area != CoopArea()) continue;
+		float d = (centre - views[i].cam.GetPosition()).Magnitude2D();
+		if(d >= fadeInDist || !ViewSees(views[i], centre, radius, true)) continue;
+		static uint32 lastSaid;
+		if(coopAudit && CoopEvery(lastSaid, 1000)){
+			printf("[COOP] spawn %s %.0f m from the %s's camera, in its view\n", spawnViewLogOnly ? "made" : "not made", d,
+				views[i].player == COOP_VIEW_HOST ? "host" : "guest");
+		}
+		return !spawnViewLogOnly;	// test only: log, make it anyway
 	}
-	return !spawnViewLogOnly;	// test only: log, make it anyway (the old behaviour)
+	return false;
+}
+
+bool
+CCoop::CarSpawnInOtherView(CEntity *e)
+{
+	return SpawnInOtherView(e->GetBoundCentre(), e->GetBoundRadius(), COOP_CAR_FADE_IN_M * TheCamera.GenerationDistMultiplier);
 }
 
 bool
 CCoop::PointOnGuestScreen(const CVector &pos, float radius)
 {
-	CMatrix m;
-	if(passActive || !GuestCamMatrix(m)) return false;
-	CMatrix inv = Invert(m);
-	return TheCamera.IsSphereVisible(pos, radius, &inv);
+	return GuestViewSees(pos, radius, false);
 }
 
 // run the host's population, traffic and streaming a second time as if the guest were the player, when it is far away

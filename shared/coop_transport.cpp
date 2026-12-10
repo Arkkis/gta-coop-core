@@ -38,6 +38,12 @@ NowMs(void)
 
 // ---------------------------------------------------------------- the test lag queue and the byte counts
 // COOP_SIMLAG=ms[,jitter]: each packet is held that long before it really goes (a simulated internet path); COOP_NETSTATS prints the counts each second
+// COOP_SIMRATE=bytes per second[,percent]: an uplink that carries no more (a packet waits for those before it); percent: the vehicle and
+// ped lists count as that share of their size (what a smaller list format would gain, before writing one)
+static int simRate, simNpcPercent = 100;
+static const bool simRateSet = TestEnv("COOP_SIMRATE") && sscanf(TestEnv("COOP_SIMRATE"), "%d,%d", &simRate, &simNpcPercent) >= 1;
+static double simFreeAt;	// when the simulated uplink has sent everything before this packet (ms, NowMs's clock)
+#define SIM_LIST_MAGIC 0x4E504331	// the vehicle and ped lists (COOP_NPC_MAGIC: the packets are not known here)
 struct LagPacket { uint32 due; int len; uint8 data[2048]; };
 static LagPacket lagQueue[512];
 static int lagCount;
@@ -227,6 +233,7 @@ Out(const void *raw, int rawLen)
 		// link)
 		const char *st = TestEnv("COOP_SIMSTALL");
 		if(st && sscanf(st, "%d,%d", &stallEvery, &stallLen) == 2 && stallEvery > 0) simLagOn = true; else stallEvery = 0;
+		if(simRate > 0) simLagOn = true;
 	}
 	if(simLoss > 0){	// test only: this percentage of packets is lost on the way (its own generator: the game's rand stays as it was)
 		static uint32 lcg = 12345;
@@ -238,6 +245,12 @@ Out(const void *raw, int rawLen)
 		if(lagCount < (int)(sizeof(lagQueue)/sizeof(lagQueue[0]))){
 			LagPacket &q = lagQueue[lagCount++];
 			q.due = NowMs() + simLag + (simJitter > 0 ? rand() % (simJitter + 1) : 0);
+			if(simRate){
+				uint32 now = NowMs();
+				double start = simFreeAt && (int32)((uint32)simFreeAt - now) > 0 ? simFreeAt : (double)now;
+				simFreeAt = start + (len + 28)*(magic == SIM_LIST_MAGIC ? simNpcPercent/100.0 : 1.0)*1000.0/simRate;
+				q.due += (uint32)simFreeAt - now;
+			}
 			if(stallEvery){
 				uint32 ph = NowMs() % (uint32)stallEvery;
 				if(ph < (uint32)stallLen) q.due += stallLen - ph;

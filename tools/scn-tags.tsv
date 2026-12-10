@@ -1,18 +1,1 @@
 # scenario<TAB>tier<TAB>areas (space-separated): overrides what core/tools/scn-select.py reads from the scenario text; an empty field keeps its own. Rows for the scenarios of core/tools/scenarios.sh here, a game's own in its repo's tools/scn-tags.tsv (read after this one).
-# Tier unit: retired to the unit tests of core/tools/nettest.sh (named in each test title, docs/unit-test-candidates.md); never picked unless --tier unit.
-event_burst_booms	unit	
-event_burst_hits	unit	
-event_stream_hits	unit	
-wallet	unit	
-wallet_restart	unit	
-host_online	unit	
-wanted_same_car	unit	
-taxi_both_money_once	unit	
-guest_dies_late_hits	unit	
-guest_dies_late_blast	unit	
-guest_busted_late_hits	unit	
-join_key_wrong	unit	
-join_key	unit	
-content_differs	unit	
-text_audience	unit	
-desync_ack	unit	

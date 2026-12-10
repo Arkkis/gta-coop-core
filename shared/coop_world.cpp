@@ -1213,7 +1213,10 @@ SendBreakables(void)
 	static uint8 out[COOP_MAX_PACKET];
 	const int per = (sizeof(out) - sizeof(BrkHeader))/sizeof(BrkEntry);
 	for(int at = 0; at < n || at == 0; at += per){	// an empty list too: it tells the guest to put everything back
-		BrkHeader h = { COOP_BRK_MAGIC, MyVersion(), (uint16)Min(n - at, per), 0 };
+		BrkHeader h;
+		WireHead(h.head, COOP_BRK_MAGIC);	// (an initializer list filled the head's version, sender and protocol wrong: every list was dropped)
+		h.n = (uint16)Min(n - at, per);
+		h.pad = 0;
 		PacketOut w(out, sizeof(out));
 		if(!w.Add(&h, sizeof(h)) || !w.AddList(ent + at, h.n, sizeof(BrkEntry))) break;	// (per is what fits)
 		w.Send();

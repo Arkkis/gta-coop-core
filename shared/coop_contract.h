@@ -158,6 +158,8 @@ bool CoopWeaponOK(int t);	// a weapon type the engine can give (it has a slot)
 // the game has no interiors)
 void SetCoopArea(uint8 a);
 bool CoopGuestRcAt(class CVector *at);	// host: where the guest's RC car is (false: it has none); coop_mirror_game.cpp
+// the engine's RC ending still holds this car and removes it itself (a mirror deleted under it is left to the engine; false: none such)
+bool CoopRcEndHolds(class CVehicle *v);
 
 // ---- the game's own code: coop_game.cpp (and the plugin directory where it says so)
 // the other player's vehicle that is no boat fired its fixed gun n times: drawn and heard on this game's copy (VC: Hunter, Sea Sparrow)

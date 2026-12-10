@@ -58,6 +58,14 @@ struct MirrorObj {
 	int32 objRef;
 };
 
+// a car drawn from the other side's states: where it was last drawn, so the next frame carries on from there (SteadyPlacing)
+struct PlacedPath
+{
+	int32 veh;	// pool handle of the car, 0 none
+	CVector pos;	// where it was drawn
+	uint32 at;	// when (NowMs), 0 never
+};
+
 // drawnLow: last said near the guest, drawn faded or hidden (bit 0) / not drawn at all (bit 1)
 // lean: a bike's last lean from the host (audit: what the guest drew against it)
 // lastTouch: my car last touched it (a traffic car owned by rule 3 goes back 2 s after); hist: the list's last samples by this clock
@@ -329,6 +337,7 @@ struct CoopHost {
 		SeatShotHeld seatShots[8];	// SeatShot: seated peds' shots held back (150 ms a ped), a ring
 		int seatShotNext;	// the ring's next entry
 		// PlaceGuestCar: where it last put the copy of the guest's car and when (a move by something else since is a host warp)
+		PlacedPath guestCarPath;	// the copy of the guest's car as it was last drawn (SteadyPlacing)
 		CVector guestCarPlaced;
 		uint32 guestCarPlacedAt;
 		// HostLinkedFrame: when each list last went to the guest (0: at the next frame); lastNpcSend: PostWorld's NPC list
@@ -394,6 +403,7 @@ struct CoopGuest {
 		// the host stopped holding the guest (ctrlLock 0, no cutscene here) since: after a second a leftover cutscene lock is undone
 		uint32 freeSince;
 		uint32 forceExitSince;	// GuestLinkedFrame: since when the host has been pulling us out (its avatar's carjack is given a moment)
+		PlacedPath hostCarPath;	// the host's car as it was last drawn for a passenger (SteadyPlacing)
 		bool hostReversing;	// audit: the host's car's pedals, on change
 		CoopGuestLinkGame game;	// what only this game has (coop_game.h)
 		int32 seatListLast[4];	// audit: my car's seat list as the host last sent it

@@ -80,7 +80,7 @@ def tier(name, text):
 	"""core, slow, mission or normal, from the name and the text."""
 	if name in CORE: return "core"
 	if name == "soak" or name.startswith("taxi_dest_") or re.search(r"RUN[^\n]*-t (?:[3-9]\d\d|\d{4})", text): return "slow"
-	if name.startswith("mission_") or name.startswith("smoke_") or "_vc_smoke" in text or "mission_run" in text: return "mission"
+	if name.startswith("mission_") or "mission_run" in text: return "mission"
 	return "normal"
 
 def areas(name, text):

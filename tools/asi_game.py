@@ -2,10 +2,10 @@
 # tool run as core/tools/x.py), else ASI_ROOT, else the current directory when it holds a game.env (gta3-coop-asi, gtavc-coop-asi).
 # Each game repo has its game.env (GAME, DEFINE, SDK_PLUGIN, SDK_GAME, EXE, SANDBOX, ...), its shared co-op files (shared/<game>/, beside
 # the core's core/shared/), its plugin tree <game>/, and an original exe; plugin-sdk (zlib licence: the engine reference, read by
-# asi-headers.py, asi-addr.py and asi-opcodes.py; the build itself needs none of it) is SDK below. A first argument iii|vc (or ASI_GAME)
+# asi-headers.py, asi-addr.py and asi-opcodes.py; the build itself needs none of it) is SDK below: PLUGIN_SDK (the environment or
+# local.env, the repo's untracked file of this machine's paths), else plugin-sdk beside the game repo. A first argument iii|vc (or ASI_GAME)
 # is accepted when it names the repo's game.
 import os, sys, shlex
-SDK = os.path.expanduser(os.environ.get('PLUGIN_SDK', '../plugin-sdk'))
 
 def _find_root():
 	cands = [os.environ.get('ASI_ROOT')]
@@ -28,6 +28,8 @@ def _read_env(p):
 root = _find_root()	# the game repo
 core = os.path.join(root, 'core')	# this core, as the game repo sees it
 env = _read_env(os.path.join(root, 'game.env'))
+if os.path.isfile(os.path.join(root, 'local.env')): env.update(_read_env(os.path.join(root, 'local.env')))	# this machine's paths (untracked)
+SDK = os.path.expanduser(os.environ.get('PLUGIN_SDK') or env.get('PLUGIN_SDK') or os.path.join(os.path.dirname(root), 'plugin-sdk'))
 name = env['GAME']
 want = os.environ.get('ASI_GAME')
 if len(sys.argv) > 1 and sys.argv[1] in ('iii', 'vc', 'sa'): want = sys.argv.pop(1)

@@ -322,7 +322,10 @@ public:
 	static void BeforeRestart(void);
 	static void OnMissionPassed(int32 missionsPassed);
 	static void MissionPassedWatch(void);	// each frame, the plugin: OnMissionPassed when CStats::MissionsPassed rose
-	static bool SpawnInGuestView(class CEntity *e);	// host: a new traffic car would appear in the guest's view and near it
+	// host: something made at this spot would appear in the view of a player other than the one the engine makes it for, nearer than the
+	// distance (metres) at which the engine lets things fade in; the car form takes the exe's distance for traffic
+	static bool SpawnInOtherView(const class CVector &centre, float radius, float fadeInDist);
+	static bool CarSpawnInOtherView(class CEntity *e);
 	// host: inside the guest's camera view (removal: widened for the camera's network delay)
 	static bool OnGuestScreen(class CEntity *e, bool removal = false);
 	// host: run this garage for the guest (stand-in player, its money and controls); the customer stays while the garage works (it flipped

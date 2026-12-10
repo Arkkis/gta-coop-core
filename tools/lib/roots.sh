@@ -8,6 +8,7 @@ elif [ "$(basename "$core")" = core ] && [ -f "$(dirname "$core")/game.env" ]; t
 elif [ -f "$PWD/game.env" ]; then root=$PWD
 else echo "$(basename "$0"): run it from a game repo (gta3-coop-asi, gtavc-coop-asi) as core/tools/$(basename "$0"), or set ASI_ROOT" >&2; exit 2; fi
 . "$root/game.env"
+[ -f "$root/local.env" ] && . "$root/local.env"	# this machine's paths (EXE, STEAM, LOADER, PLUGIN_SDK; untracked)
 game=$GAME
 [ -z "${ASI_GAME:-}" ] || [ "$ASI_GAME" = "$game" ] || { echo "$(basename "$0"): ASI_GAME=$ASI_GAME, but $root is the $game repo" >&2; exit 2; }
 export ASI_ROOT=$root ASI_GAME=$game

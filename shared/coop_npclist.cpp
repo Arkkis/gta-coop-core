@@ -589,12 +589,113 @@ SyncSeats(MirrorVeh *m, const NpcVeh &nv, const ListSeats &s, uint32 now)
 	}
 }
 
+// A vehicle entry to and from the list's form (NpcVehWire)
+static int16
+WireFixed(float f, float scale)
+{
+	return (int16)Clamp(f*scale, -32767.0f, 32767.0f);
+}
+
+static void
+PackNpcVeh(NpcVehWire &w, const NpcVeh &e)
+{
+	memset(&w, 0, sizeof(w));
+	w.id = e.id;
+	w.model = e.model;
+	w.fade = e.fade;
+	w.occOwned = e.occOwned;
+	for(int k = 0; k < COOP_ENTRY_SEATS; k++){
+		w.occ[k] = (uint16)(e.occ[k] + 1);
+		w.occId[k] = (uint32)e.occId[k] + 1;
+		w.occState[k] = e.occState[k];
+	}
+	memcpy(w.door, e.door, sizeof(w.door));
+	w.extras[0] = (uint8)(e.extras[0] + 1);
+	w.extras[1] = (uint8)(e.extras[1] + 1);
+	w.horn = e.horn;
+	w.hornHeld = e.hornHeld;
+	w.radio = e.radio;
+	w.lock = e.lock;
+	w.vflags = e.vflags;
+	w.cannonOn = e.cannonOn;
+	w.gunLR = e.gunLR;
+	w.gunUD = e.gunUD;
+	w.colours = e.colours;
+	w.x = e.x;
+	w.y = e.y;
+	w.z = e.z;
+	for(int c = 0; c < 3; c++){
+		w.forward[c] = WireFixed(e.mat[3 + c], COOP_WIRE_AXIS);
+		w.up[c] = WireFixed(e.mat[6 + c], COOP_WIRE_AXIS);
+		w.sp[c] = WireFixed(e.sp[c], COOP_WIRE_SPEED);
+		w.turn[c] = WireFixed(e.turn[c], COOP_WIRE_TURN);
+	}
+	w.steer = e.steer;
+	w.owner = e.owner;
+	w.ownerSeq = e.ownerSeq;
+	w.mission = e.mission;
+	w.health = e.health;
+	w.vfire = e.vfire;
+	w.style = e.style;
+	w.cruise = e.cruise;
+}
+
+static void
+UnpackNpcVeh(NpcVeh &e, const uint8 *q)
+{
+	NpcVehWire w;
+	memcpy(&w, q, sizeof(w));
+	memset(&e, 0, sizeof(e));
+	e.id = w.id;
+	e.model = w.model;
+	e.fade = w.fade;
+	e.occOwned = w.occOwned;
+	for(int k = 0; k < COOP_ENTRY_SEATS; k++){
+		e.occ[k] = (int16)(w.occ[k] - 1);
+		e.occId[k] = (int32)(w.occId[k] - 1);
+		e.occState[k] = w.occState[k];
+	}
+	memcpy(e.door, w.door, sizeof(e.door));
+	e.extras[0] = (int8)(w.extras[0] - 1);
+	e.extras[1] = (int8)(w.extras[1] - 1);
+	e.horn = w.horn;
+	e.hornHeld = w.hornHeld;
+	e.radio = w.radio;
+	e.lock = w.lock;
+	e.vflags = w.vflags;
+	e.cannonOn = w.cannonOn;
+	e.gunLR = w.gunLR;
+	e.gunUD = w.gunUD;
+	e.colours = w.colours;
+	e.x = w.x;
+	e.y = w.y;
+	e.z = w.z;
+	for(int c = 0; c < 3; c++){
+		e.mat[3 + c] = w.forward[c]/COOP_WIRE_AXIS;
+		e.mat[6 + c] = w.up[c]/COOP_WIRE_AXIS;
+		e.sp[c] = w.sp[c]/COOP_WIRE_SPEED;
+		e.turn[c] = w.turn[c]/COOP_WIRE_TURN;
+	}
+	// right = forward x up
+	e.mat[0] = e.mat[4]*e.mat[8] - e.mat[5]*e.mat[7];
+	e.mat[1] = e.mat[5]*e.mat[6] - e.mat[3]*e.mat[8];
+	e.mat[2] = e.mat[3]*e.mat[7] - e.mat[4]*e.mat[6];
+	e.steer = w.steer;
+	e.owner = w.owner;
+	e.ownerSeq = w.ownerSeq;
+	e.mission = w.mission;
+	e.health = w.health;
+	e.vfire = w.vfire;
+	e.style = w.style;
+	e.cruise = w.cruise;
+}
+
 static void
 // crewAt: the packet's NpcCrew entries (seats 4-8, seated peds' lines)
 NpcVehEntry(const uint8 *q, uint32 now, const uint8 *crewAt, int nCrew)
 {
 	NpcVeh nv;
-	memcpy(&nv, q, sizeof(nv));
+	UnpackNpcVeh(nv, q);
 	nv.model = LocalModel(nv.model, MITYPE_VEHICLE, nv.fade >> NVFADE_CLASS_SHIFT & NVFADE_CLASS_MASK);
 	ListSeats s;
 	MergeCrew(nv, crewAt, nCrew, s);
@@ -637,7 +738,7 @@ HandleNpcPacket(const uint8 *buf, int n)
 {
 	NpcHeader h;
 	memcpy(&h, buf, sizeof(h));
-	int base = (int)(sizeof(h) + h.nPeds*sizeof(NpcPed) + h.nVehs*sizeof(NpcVeh));
+	int base = (int)(sizeof(h) + h.nPeds*sizeof(NpcPed) + h.nVehs*sizeof(NpcVehWire));
 	// the cars' crew entries follow (NpcCrew), at most one a car
 	if(n < base || (n - base) % (int)sizeof(NpcCrew) || (n - base)/(int)sizeof(NpcCrew) > h.nVehs) return;
 	int nCrew = (n - base)/(int)sizeof(NpcCrew);
@@ -656,7 +757,7 @@ HandleNpcPacket(const uint8 *buf, int n)
 
 	for(int i = 0; i < h.nPeds; i++, q += sizeof(NpcPed)) NpcPedEntry(q, now);
 
-	for(int i = 0; i < h.nVehs; i++, q += sizeof(NpcVeh)) NpcVehEntry(q, now, buf + base, nCrew);
+	for(int i = 0; i < h.nVehs; i++, q += sizeof(NpcVehWire)) NpcVehEntry(q, now, buf + base, nCrew);
 }
 
 // host: describe every ped and vehicle near either player
@@ -954,7 +1055,7 @@ FillNpcCrew(CVehicle *v, NpcCrew &c)
 }
 
 // the vehicles of one NPC packet and their crew entries always fit: the room test in SendNpcs shrinks only the peds
-static_assert(sizeof(NpcHeader) + COOP_NPC_VEHS_PER_PACKET*(sizeof(NpcVeh) + sizeof(NpcCrew)) <= COOP_MAX_PACKET,
+static_assert(sizeof(NpcHeader) + COOP_NPC_VEHS_PER_PACKET*(sizeof(NpcVehWire) + sizeof(NpcCrew)) <= COOP_MAX_PACKET,
 	"a full vehicle part of an NPC packet must fit one packet");
 
 // host: whether a listable ped goes out in this list: its state or animations changed since the last (then at once), else at its rate
@@ -1054,13 +1155,15 @@ FillSpecialSlots(NpcHeader &h, const NpcPed *peds)
 	}
 }
 
+static NpcVehWire listVehs[COOP_NPC_MAX_VEHS];	// SendNpcs: the cars of the list being sent, in the wire's form
+
 void
 SendNpcs(void)
 {
 	if(!HavePeer() || !FindPlayerPed()) return;
 	npcTick++;
 	static NpcPed peds[COOP_NPC_MAX_PEDS];
-	static NpcVeh vehs[COOP_NPC_MAX_VEHS];
+	NpcVehWire *vehs = listVehs;
 	// each listed car's seats 4-8 and seated lines, when it has any
 	static NpcCrew crews[COOP_NPC_MAX_VEHS];
 	static bool hasCrew[COOP_NPC_MAX_VEHS];
@@ -1076,8 +1179,9 @@ SendNpcs(void)
 		CVehicle *v = near[i];
 		if(!NpcDue(v, vp->GetIndex(v), 60.0f)) continue;
 		hasCrew[nv] = FillNpcCrew(v, crews[nv]);
-		NpcVeh &e = vehs[nv++];
+		NpcVeh e;
 		FillNpcVeh(v, e);
+		PackNpcVeh(vehs[nv++], e);
 	}
 	static uint8 out[COOP_MAX_PACKET];
 	for(int pi = 0, vi = 0; pi < np || vi < nv;){
@@ -1090,11 +1194,11 @@ SendNpcs(void)
 		int nCrew = 0;
 		for(int k = 0; k < h.nVehs; k++) if(hasCrew[vi + k]) nCrew++;
 		// a crew entry takes a ped's room (the rest go in the next packet)
-		while(h.nPeds > 0 && sizeof(h) + h.nPeds*sizeof(NpcPed) + h.nVehs*sizeof(NpcVeh) + nCrew*sizeof(NpcCrew) > COOP_MAX_PACKET)
+		while(h.nPeds > 0 && sizeof(h) + h.nPeds*sizeof(NpcPed) + h.nVehs*sizeof(NpcVehWire) + nCrew*sizeof(NpcCrew) > COOP_MAX_PACKET)
 			h.nPeds--;
 		FillSpecialSlots(h, peds + pi);
 		PacketOut w(out, sizeof(out));
-		bool fits = w.Add(&h, sizeof(h)) && w.AddList(peds + pi, h.nPeds, sizeof(NpcPed)) && w.AddList(vehs + vi, h.nVehs, sizeof(NpcVeh));
+		bool fits = w.Add(&h, sizeof(h)) && w.AddList(peds + pi, h.nPeds, sizeof(NpcPed)) && w.AddList(vehs + vi, h.nVehs, sizeof(NpcVehWire));
 		for(int k = 0; k < h.nVehs && fits; k++) if(hasCrew[vi + k]) fits = w.Add(&crews[vi + k], sizeof(NpcCrew));
 		if(!fits) break;	// (the room test above leaves it fit: nothing past this packet is sent)
 		w.Send();

@@ -12,7 +12,11 @@ for s in "$@"; do rm -f "$keep/$s".*; done
 for r in $(seq 1 "$rounds"); do
 	"$core/tools/asi-scn.sh" -j "$j" "$@" > "$keep/round.log" 2>&1
 	for s in "$@"; do
-		if grep -q "^PASS $s\$" "$keep/round.log"; then echo pass >> "$keep/$s.tally"; else
+		if grep -q "^PASS $s\$" "$keep/round.log"; then
+			echo pass >> "$keep/$s.tally"
+		elif grep -q "^SKIP $s " "$keep/round.log"; then
+			echo skip >> "$keep/$s.tally"
+		else
 			echo fail >> "$keep/$s.tally"
 			for e in out host.log guest.log; do cp "$scn/$s.$e" "$keep/$s.$r.$e" 2> /dev/null; done
 		fi

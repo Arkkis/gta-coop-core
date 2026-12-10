@@ -4,7 +4,8 @@
 Checks the plugin sources against the rules of AGENTS.md "Coding style and good practice" that a script can see.
 
   no file     every source of the three repos (core shared/ and src/, each game repo's plugin directory and shared/<game>/)
-  file...     only these (paths as you would type them; a file outside the source set is checked by the rules for core files)
+  file...     only these (paths as you would type them; a .cpp, .h or .inc outside the source set is checked by the rules for
+              core files; anything else, a tool script or a document, is named as not checked: the rules are the C++ ones)
 
 A finding prints as  repo/path:line: rule: what  and the offending line.
 Findings already listed in tools/style-baseline.tsv (what the code had when the baseline was taken) are not printed and
@@ -351,7 +352,10 @@ def main(argv):
 			path = os.path.realpath(given)
 			if not os.path.isfile(path):
 				sys.exit('no file %s' % given)
-			files[path] = all_files.get(path, 'core')
+			if path in all_files or path.endswith(SOURCE_SUFFIXES):
+				files[path] = all_files.get(path, 'core')
+			else:
+				print('style-check: %s is not a plugin source: not checked' % short(path))
 	else:
 		files = all_files
 
