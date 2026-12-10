@@ -1,5 +1,5 @@
 #!/bin/bash
-# core/tools/asi-objcmp.sh save|cmp [iii|vc] [release] -- the object gate (docs/PLAN-refactor-merged.md, rule 5): compile every object the
+# core/tools/asi-objcmp.sh save|cmp [iii|vc] [release] -- the object gate: compile every object the
 # plugin is made of (core/shared, core/src, the game's directories) with core/tools/asi-build.sh's own flags (ASI_OBJDIR: objects only, no
 # link, no install, nothing in <BUILD>) plus /Brepro, SOURCE_DATE_EPOCH=0, into a scratch directory, and
 #   save  keep them as the reference;
@@ -9,7 +9,7 @@
 # The game is the repo's (game.env). Scratch: ${ASI_OBJCMP_DIR:-~/.cache/asi-objcmp}/<repo>-<game>[-release]/{ref,new}; a lock on it
 # keeps two runs of the same repo apart (the real build directories are never used, so no build lock is needed).
 case "$1" in save|cmp) mode=$1; shift;; *) sed -n '2,10p' "$0" | cut -c4-; exit 2;; esac
-case "$1" in iii|vc|sa) ASI_GAME=$1; shift;; esac
+case "$1" in iii|vc) ASI_GAME=$1; shift;; esac
 . "$(dirname "$0")/lib/roots.sh"	# core, root, game
 rel=; [ "$1" = release ] && { rel=-release; set -- release; } || set --
 work="${ASI_OBJCMP_DIR:-$HOME/.cache/asi-objcmp}/$(basename "$root")-$game$rel"; mkdir -p "$work"

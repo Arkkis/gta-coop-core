@@ -458,7 +458,7 @@
 1	gta3-coop-asi/shared/iii/cooptest_game.inc	multi-statement	if(verb[0] == 'f') ScriptPlayerFacesChar(pl, pp); else ScriptPlayerLooksAtChar(pl, pp);
 1	gta3-coop-asi/shared/iii/cooptest_game.inc	multi-statement	if(verb[0] == 'o') ScriptOverrideNextRestart(at, h); else ScriptRestartCriticalMission(at, h);
 1	gta3-coop-asi/shared/iii/cooptest_game.inc	time-compare	if(NowMs() - lastW > 5000){	// how long the wait will be
-1	gta3-coop-asi/shared/iii/cooptest_game.inc	todo	// the player state III's script sets (docs/TODO-iii-sync.md section 1) and the text channels (section 7): tools/iiisync/a.sh
+1	gta3-coop-asi/shared/iii/cooptest_game.inc	todo	// the player state III's script sets and the text channels: tools/iiisync/a.sh
 1	gtavc-coop-asi/shared/vc/coop_game.cpp	function-static	static bool was;
 1	gtavc-coop-asi/shared/vc/coop_game.cpp	function-static	static int lastNew = -1;
 1	gtavc-coop-asi/shared/vc/coop_game.cpp	function-static	static uint32 asked;

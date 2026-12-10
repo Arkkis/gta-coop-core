@@ -8,7 +8,7 @@
 # ASI_OBJDIR=<dir> (core/tools/asi-objcmp.sh): only compile every object, one .obj per source, into <dir>; no link, no output in <BUILD>.
 # ASI_CCEXTRA="<flags>" is added to every compile (objcmp: /Brepro).
 set -e
-case "$1" in iii|vc|sa) ASI_GAME=$1; shift;; esac
+case "$1" in iii|vc) ASI_GAME=$1; shift;; esac
 . "$(dirname "$0")/lib/roots.sh"	# core, root, game, game.env
 TH=/DCOOP_TESTHOOKS; rel=; [ "$1" = release ] && { TH=; rel=-release; shift; }	# release: no test hooks (every COOP_* test switch, F8, the debug port), its own output dir
 [ -d "$root/$game" ] || { echo "$game/ does not exist yet" >&2; exit 2; }

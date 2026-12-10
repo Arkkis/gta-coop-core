@@ -32,7 +32,7 @@ if os.path.isfile(os.path.join(root, 'local.env')): env.update(_read_env(os.path
 SDK = os.path.expanduser(os.environ.get('PLUGIN_SDK') or env.get('PLUGIN_SDK') or os.path.join(os.path.dirname(root), 'plugin-sdk'))
 name = env['GAME']
 want = os.environ.get('ASI_GAME')
-if len(sys.argv) > 1 and sys.argv[1] in ('iii', 'vc', 'sa'): want = sys.argv.pop(1)
+if len(sys.argv) > 1 and sys.argv[1] in ('iii', 'vc'): want = sys.argv.pop(1)
 if want and want != name: sys.exit('%s: asked for %s, but %s is the %s repo' % (os.path.basename(sys.argv[0]), want, root, name))
 G = dict(define=env['DEFINE'], sdk=env['SDK_PLUGIN'], sdkgame=env['SDK_GAME'], exe=env['EXE'])
 shared = core + '/shared'; ext = root + '/shared/' + name	# the shared co-op files and this game's own (coop_game.h, *_game.inc)

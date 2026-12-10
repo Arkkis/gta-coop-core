@@ -32,7 +32,7 @@ Steps:
   Done 2026-11-30: E8, E9, `FF 15`, `FF 25`; an original tail `jmp` stays a jmp, 6-byte forms padded. Selftest covers `call [mem]` and both jmps.
 - [x] **Opus** Hooks optional per feature (2026-11-30): `patch::Begin(name)`/`End()`, every site checked when asked, all written
   at `End` or none; `[COOP] patch: X in (N sites ...)` or `X OFF: ...` with the site, its bytes and the module its branch
-  leads to. 27 features in `asi/iii`; only `core` (frame, damage, cars, seats, HUD) stops co-op.
+  leads to. 27 features in `iii/`; only `core` (frame, damage, cars, seats, HUD) stops co-op.
 - [x] **Sonnet** Start-up compatibility log: every other loaded module (`EnumProcessModules`), and each of our sites already changed,
   with the module its branch target lies in.
   Done 2026-11-30: `[COOP] module:` per module outside the Windows directory (those are counted), at the first menu frame (or at once when no hooks go in); changed sites are the patch lines.
@@ -66,7 +66,7 @@ model and handling mods replace vehicles and their data.
 - Pools through their pointer and their own size, never cached storage or the stock counts. Handles on the wire are `int32`
   (good); `GameDescribePointer` reads each pool's count from the pool (good).
 - [x] **Sonnet** Audit loops that assume the stock pool counts and any pool index packed into 8 bits.
-  Done 2026-11-30: per-slot tables (`pedShots`, `pedSoundSnap`, `pedSig`, `worldSent`, the vehicle candidates) are `COOP_POOL_SLOTS` (4096); wire handles are int32; `asi/iii` loops use the pool size. Not pools, left alone: `NUMPICKUPS` array.
+  Done 2026-11-30: per-slot tables (`pedShots`, `pedSoundSnap`, `pedSig`, `worldSent`, the vehicle candidates) are `COOP_POOL_SLOTS` (4096); wire handles are int32; `iii/` loops use the pool size. Not pools, left alone: `NUMPICKUPS` array.
 - Models by key (`COOP_MODEL_*`), IDs 16 bits or wider on the wire.
 - [x] **Sonnet** A model ID that does not exist here falls back to a stock model of the same class (a guest without the host's car mod);
   test with a modded ID.
@@ -118,7 +118,7 @@ prints its frame rate (the plugin logs it every 300 frames).
   (skygfx the rest): the test base's copy says 0 now (15 fps). A sandbox setting: the mod's code still loads.
 - [x] III_Anim.asi makes peds skinned: a frame-data slot holds a bone's keyframe, not an `RwFrame`; `TransformToNode` read it as a
   frame (host crash 0x5A1CEB from `AvatarShots`). It now checks the slot is a frame of the clump, else estimates the hand from
-  the ped's matrix (`asi/iii/engine/inline.h`).
+  the ped's matrix (`iii/engine/inline.h`).
 - [x] Crash 0x442960 / 0x440C16 (`REMOVE_SOUND`): the prologue's script removes a sound whose handle a global holds that the intro's
   `ADD_CONTINUOUS_SOUND` sets; got there first (skipped intro, slow frames), the global held a float and the exe's unchecked
   pool lookup read far past the pool. `fixes.cpp` bounds-checks that lookup (the exe's own bug).
