@@ -30,10 +30,9 @@ def slope(xs, ys):
 
 def check(side, path, warm):
     s = [x for x in samples(path) if x["t"] >= warm * 60]
-    # the heap beyond the streaming cache (which fills to its budget by design) is what may not grow. Where the line has the heaps' busy bytes
-    # (Windows and Wine) those are judged as they are: "heap" there is the committed bytes, a high-water mark that freed streaming memory never
-    # brings down (heap minus streaming rose 650 MB/h while both stayed level), and the streaming cache is not in the walked heaps
-    for x in s: x["heapless"] = x["inuse"] if "inuse" in x else x["heap"] - x["streaming"]
+    # the heap beyond the streaming cache (which fills to its budget by design) is what may not grow; where the line has the heaps' busy bytes
+    # (Windows and Wine: "heap" there is the committed bytes, a high-water mark that freed streaming memory never brings down) those are judged
+    for x in s: x["heapless"] = x.get("inuse", x["heap"]) - x["streaming"]
     bad = []
     if len(s) < 8:
         return [f"{side}: only {len(s)} soak samples after the warm-up"]

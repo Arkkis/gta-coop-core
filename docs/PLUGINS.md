@@ -72,7 +72,7 @@ table is where they are handed out; first come, never reused.
 | extra | feature bit | block tag | event kinds |
 |---|---|---|---|
 | sample (`sample/coopsample.c`, test only) | 31 | 255 | 255 |
-| Completionist, the 100% checklist (`Arkkis/completionist`: `completionist-iii`, `completionist-vc`) | 16 | 128 | none |
+| 100% checklist (`Arkkis/gta-100-progress-asi`: `gta3-100`, `gtavc-100`) | 16 | 128 | none |
 
 ## What each extra needs (the COOP_EXTRAS code before it left the shared files)
 | extra | uses | still missing |
