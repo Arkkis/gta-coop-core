@@ -168,6 +168,7 @@ Restart(void)
 		Log("[COOP] update: %s installed, the game starts again", upd.rel.version.c_str());
 		CloseHandle(pi.hThread);
 		CloseHandle(pi.hProcess);
+		Log("[COOP] process exits normally");	// ExitProcess skips the atexit line: without it the new game called this end a kill
 		ExitProcess(0);
 	}
 	Log("[COOP] update: %s installed; the game did not start again (error %lu)", upd.rel.version.c_str(), (unsigned long)GetLastError());
