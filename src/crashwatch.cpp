@@ -68,7 +68,7 @@ StartWatcher(const char *mode, const char *log)
 	PROCESS_INFORMATION pi;
 	// no handles inherited: the watcher must not hold the game's log open (the next start renames it)
 	if(!CreateProcessA(nullptr, cmd, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)){
-		Log("[COOP] crash report: the watcher did not start (error %lu)", (unsigned long)GetLastError());
+		Log("[COOP] crash watcher: did not start (error %lu)", (unsigned long)GetLastError());
 		return false;
 	}
 	CloseHandle(pi.hThread);
@@ -87,7 +87,7 @@ WatchThread(LPVOID)
 	std::string before = ReadLog(prev);
 	int end = before.empty() ? CRASHEND_CLEAN : CoopCrashJudge(before.c_str(), false, 0);
 	if((end == CRASHEND_CRASH || end == CRASHEND_FROZEN) && !CoopCrashAsked(before.c_str())) StartWatcher("prev", prev);
-	if(StartWatcher("wait", watchLog)) Log("[COOP] crash report: the watcher waits for the game to end");
+	if(StartWatcher("wait", watchLog)) Log("[COOP] crash watcher: waits for the game to end");
 	return 0;
 }
 

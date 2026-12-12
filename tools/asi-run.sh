@@ -75,6 +75,8 @@ if [ -z "$ASI_VISIBLE" ]; then
 fi
 cd "$r"
 env COOP_BACKGROUND=1 COOP_NOLOGFILE=1 COOP_RES=$size $([ -n "$ASI_SOUND" ] || echo COOP_NOSOUND=1) "${env[@]}" LP_NUM_THREADS=2 $([ "$t" = 0 ] || echo "timeout $t") wine explorer /desktop=asi-$name,$size ./$xe > wine.log 2>&1 || true
+# COOP_CRASHREPORT=...: the crash report window runs on in this prefix after the game ends (a rundll32 of the plugin): wait for it (5 min at most)
+case " ${env[*]} " in *" COOP_CRASHREPORT="*) timeout 300 wineserver -w 2> /dev/null || true;; esac
 wineserver -k 2> /dev/null || true
 [ -z "$xp" ] || kill "$xp" 2> /dev/null || true
 cat coop-asi.log
