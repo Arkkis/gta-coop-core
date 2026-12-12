@@ -51,6 +51,12 @@ join=F10
 online=F11
 ; with Ctrl held: paste the clipboard into the join address box (a letter or digit, no F key)
 paste=V
+
+[update]
+; at start the game asks whether to install a newer release of co-op from GitHub; off: never asks
+check=ask
+; stable: releases only; dev: development builds too (the default when this is a development build)
+;channel=stable
 INI
 
 # plain text, CRLF: markdown marks stripped, links as "text (url)"

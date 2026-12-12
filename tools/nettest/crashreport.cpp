@@ -1,0 +1,135 @@
+// tools/nettest: the crash report (shared/coop_crashreport.cpp, docs/CRASHREPORTS.md): how a session ended, the scrub that keeps the
+// player's names, paths and addresses out of a report, and the report's layout.
+#include <string.h>
+#include <string>
+#include "../../shared/coop_crashreport.h"
+#include "nettest.h"
+
+static CoopCrashScrub
+Machine(void)
+{
+	CoopCrashScrub s = {};
+	s.words[s.numWords++] = "Joni";
+	s.words[s.numWords++] = "DESKTOP-7QK2";
+	s.words[s.numWords++] = "ab";	// too short to scrub: it would eat ordinary words
+	s.ips[s.numIps++] = 192u | 168u << 8 | 1u << 16 | 23u << 24;	// 192.168.1.23 in network order
+	return s;
+}
+
+static std::string
+Scrubbed(const char *line)
+{
+	std::string s = line;
+	CoopCrashScrubLine(s, Machine());
+	return s;
+}
+
+#define SAME(in, want) do { std::string got = Scrubbed(in); CHECK(got == (want), "scrub \"%s\": \"%s\", want \"%s\"", in, got.c_str(), want); } while(0)
+
+static bool
+TestScrubPaths(void)
+{
+	SAME("[COOP] module: C:\\Users\\Joni\\Games\\Vice City\\scripts\\coopvc.asi", "[COOP] module: <path>\\coopvc.asi");
+	SAME("[COOP] module: Z:\\home\\joni\\Games\\Program Files (x86)\\Rockstar Games\\gta-vc.exe", "[COOP] module: <path>\\gta-vc.exe");
+	SAME("minidump logs/coop-crash-20261204-233226.dmp written", "minidump logs/coop-crash-20261204-233226.dmp written");
+	SAME("opened \"D:/Steam/steamapps/common/x.ini\" ok", "opened \"<path>/x.ini\" ok");
+	SAME("share \\\\NAS\\games\\vc\\gta-vc.exe", "share <path>\\gta-vc.exe");
+	SAME("wine /home/joni/.wine/drive_c/x.dll loaded", "wine <path>/x.dll loaded");
+	SAME("speed 1/2 of 3", "speed 1/2 of 3");
+	return true;
+}
+
+static bool
+TestScrubAddresses(void)
+{
+	SAME("[COOP] joining 83.12.4.200:5555", "[COOP] joining <address>");
+	SAME("[COOP] joining myfriend.dyndns.org (resolving)", "[COOP] joining <address> (resolving)");
+	SAME("[COOP] joining again in 2 s", "[COOP] joining again in 2 s");
+	SAME("[COOP] peer 10.0.0.7:7777 silent", "[COOP] peer <ip>:<port> silent");
+	SAME("[COOP] local 10.0.0.7 up", "[COOP] local <ip> up");
+	SAME("[COOP] upnp mapped via 192.168.1.1", "[COOP] upnp mapped via <address>");
+	SAME("[COOP] address \"games.example.com:5555\" typed", "[COOP] address \"<address>\" typed");
+	SAME("[COOP] ipv6 2001:db8::1 and fe80::1:2:3:4", "[COOP] ipv6 <ip6> and <ip6>");
+	SAME("[COOP] 14:48:00 frame 1.0.2 build 0.12.0", "[COOP] 14:48:00 frame 1.0.2 build 0.12.0");
+	SAME("see https://example.com/u?n=joni and mail joni.x@example.org", "see <url> and mail <mail>");
+	return true;
+}
+
+static bool
+TestScrubMachine(void)
+{
+	SAME("user JONI on desktop-7qk2 here", "user <name> on <name> here");
+	SAME("the ab test about", "the ab test about");
+	// 192.168.1.23 as a stack word, in either byte order: 0x1701a8c0 (as it lies in memory) and 0xc0a80117
+	SAME("[COOP] CRASH raw stack: 1701a8c0 c0a80117 26f9ec", "[COOP] CRASH raw stack: <ip> <ip> 26f9ec");
+	// text on the stack ("burr", "oti8") goes; addresses of code and heap stay
+	SAME("[COOP] CRASH raw stack: 26f9ec 669c5c 72727562 386f7469 2e9a7cc 0", "[COOP] CRASH raw stack: 26f9ec 669c5c <text> <text> 2e9a7cc 0");
+	SAME("[COOP] other 72727562", "[COOP] other 72727562");
+	return true;
+}
+
+static bool
+TestJudge(void)
+{
+	const char *clean = "[COOP] crash watch on: exception filter\n[COOP] process exits normally\n";
+	const char *crash = "[COOP] crash watch on\n[COOP] CRASH c0000005 at 00638341\n";
+	const char *frozen = "[COOP] crash watch on\n[COOP] HANG main loop still for 5 s\n";
+	const char *thawed = "[COOP] crash watch on\n[COOP] HANG main loop still for 5 s\n[COOP] HANG over after 7 s\n";
+	const char *cut = "[COOP] crash watch on\n[COOP] frame\n";
+	CHECK(CoopCrashJudge(clean, true, 0) == CRASHEND_CLEAN, "clean exit");
+	CHECK(CoopCrashJudge(crash, true, 0) == CRASHEND_CRASH, "a CRASH line");
+	CHECK(CoopCrashJudge(cut, true, 0xC0000409) == CRASHEND_CRASH, "a failed stack check writes no line, its code tells");
+	CHECK(CoopCrashJudge(cut, true, 1) == CRASHEND_KILLED, "killed");
+	CHECK(CoopCrashJudge(cut, true, 0) == CRASHEND_CLEAN, "a menu exit before the exit line: the code says clean");
+	CHECK(CoopCrashJudge(frozen, true, 1) == CRASHEND_FROZEN, "frozen, then killed");
+	CHECK(CoopCrashJudge(thawed, true, 0) == CRASHEND_CLEAN, "a hang that ended");
+	CHECK(CoopCrashJudge(cut, false, 0) == CRASHEND_KILLED, "no code, no exit line");
+	CHECK(CoopCrashJudge(clean, false, 0) == CRASHEND_CLEAN, "no code, the exit line");
+	CHECK(!CoopCrashAsked(crash), "not asked");
+	std::string asked = std::string(crash) + COOP_CRASH_ASKED_LINE " shown\n";
+	CHECK(CoopCrashAsked(asked.c_str()), "asked");
+	return true;
+}
+
+static bool
+TestReport(void)
+{
+	std::string log = "[COOP] asi loaded into GTA Vice City 1.0\n"
+		"[COOP] module: C:\\Users\\Joni\\vc\\scripts\\rainbomizer.asi\n"
+		"[COOP] module: C:\\Users\\Joni\\vc\\d3d8.dll\n"
+		"[COOP] log started, version 0.12.0, build Dec  4 2026 23:32:26, 2064 ms after the process started\n"
+		"[COOP] joining 83.12.4.200:5555\n";
+	for(int i = 0; i < 200; i++) log += "[COOP] frame line " + std::to_string(i) + "\n";
+	log += "[COOP] peer said 83.12.4.200 hello\n";
+	log += "[COOP] CRASH c0000005 at 00638341 stack: c8040c53\n";	// 83.12.4.200 as a stack word: found in the log, scrubbed
+	log += COOP_CRASH_ASKED_LINE " shown\n";
+	std::string r = CoopCrashReportMake(log.c_str(), CRASHEND_CRASH, true, 0xC0000005, "Windows 10.0.19045", Machine());
+	CHECK(r.compare(0, strlen(COOP_CRASH_REPORT_HEAD "\n"), COOP_CRASH_REPORT_HEAD "\n") == 0, "head");
+	CHECK(r.find("end: crashed\n") != std::string::npos, "end");
+	CHECK(r.find("exit code: 0xc0000005 (access violation)\n") != std::string::npos, "exit code");
+	CHECK(r.find("game: GTA Vice City 1.0\n") != std::string::npos, "game");
+	CHECK(r.find("plugin: version 0.12.0, build Dec  4 2026 23:32:26\n") != std::string::npos, "plugin");
+	CHECK(r.find("other mods: rainbomizer.asi d3d8.dll\n") != std::string::npos, "mods");
+	CHECK(r.find("--- crash and hang lines\n[COOP] CRASH c0000005 at 00638341 stack: <ip>\n") != std::string::npos, "crash lines");
+	CHECK(r.find("frame line 199\n") != std::string::npos && r.find("frame line 119\n") == std::string::npos, "the last lines only");
+	CHECK(r.find("83.12") == std::string::npos && r.find("Joni") == std::string::npos && r.find("Users") == std::string::npos,
+		"nothing of the machine: %s", r.c_str());
+	CHECK(r.find(COOP_CRASH_ASKED_LINE) == std::string::npos, "the asked line left out");
+	CoopCrashReportAddNote(r, "was driving with joni at 10.0.0.7\n", Machine());
+	CHECK(r.find("--- the player's note\nwas driving with <name> at <ip>\n") != std::string::npos, "note");
+	std::string huge;
+	for(int i = 0; i < 5000; i++) huge += "[COOP] CRASH " + std::string(300, 'x') + "\n";
+	r = CoopCrashReportMake(huge.c_str(), CRASHEND_CRASH, false, 0, "x", Machine());
+	CHECK(r.size() <= COOP_CRASH_REPORT_MAX + 64, "bounded: %zu", r.size());
+	CHECK(r.find("exit code: not seen") != std::string::npos, "no code");
+	return true;
+}
+
+const NetTest crashTests[] = {
+	{ "crash report: paths keep only the file's name", TestScrubPaths },
+	{ "crash report: IP addresses, host names, URLs and mail go, clocks and versions stay", TestScrubAddresses },
+	{ "crash report: the machine's names and addresses, text on the stack", TestScrubMachine },
+	{ "crash report: how a session ended, from the log and the exit code", TestJudge },
+	{ "crash report: the layout, the last lines, the note, the size bound", TestReport },
+};
+const int crashTestCount = (int)(sizeof(crashTests)/sizeof(crashTests[0]));

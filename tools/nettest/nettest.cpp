@@ -373,6 +373,8 @@ main(void)
 	for(int i = 0; i < linkTestCount; i++) run(linkTests[i].name, linkTests[i].fn);
 	for(int i = 0; i < wireTestCount; i++) run(wireTests[i].name, wireTests[i].fn);
 	for(int i = 0; i < pluginTestCount; i++) run(pluginTests[i].name, pluginTests[i].fn);
+	for(int i = 0; i < crashTestCount; i++) run(crashTests[i].name, crashTests[i].fn);
+	for(int i = 0; i < updateTestCount; i++) run(updateTests[i].name, updateTests[i].fn);
 	printf("%d tests, %d failed checks\n", n, failures);
 	return failures;
 }

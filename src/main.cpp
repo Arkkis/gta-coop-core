@@ -53,16 +53,23 @@ ExeBuildName(int b)
 	return n[b];
 }
 
+void CrashWatchStart(const char *log);	// crashwatch.cpp
+void UpdateStart(void);	// update.cpp
+void UpdateWaitForOld(void);
+
 BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 {
 	if(reason != DLL_PROCESS_ATTACH) return TRUE;
 	char path[MAX_PATH];	// beside the exe: the ASI loader makes scripts/ the current directory while it loads
 	GetModuleFileNameA(nullptr, path, sizeof(path));
+	const char *exe = strrchr(path, '\\');
+	if(!_stricmp(exe ? exe + 1 : path, "rundll32.exe")) return TRUE;	// the crash watcher (crashwatch.cpp): no log, no hooks
 	char *slash = strrchr(path, '\\');
 	strcpy(slash ? slash + 1 : path, "coop-asi.log");
 	extern char logPath[256];	// the shared files' SEND LOGS TO HOST reads this file
 	snprintf(logPath, sizeof(logPath), "%s", path);
 	for(char *c = logPath; *c; c++) if(*c == '\\') *c = '/';	// its name is what follows the last '/'
+	UpdateWaitForOld();
 	RotateLogs(path);
 	// the shared co-op files log with printf; binary: text mode wrote "\r\n" and checks anchored at a line's end missed (blips_short_range)
 	logFile = freopen(path, "wb", stdout);
@@ -71,6 +78,8 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 	// traffic, 200 lines a second) held frames 60-110 ms (ride_guest_drives_traffic); the hang watch flushes it 4 times a second, Log at once
 	int b = ExeBuild();
 	Log("[COOP] asi loaded into %s %s", gameInfo.name, ExeBuildName(b));
+	UpdateStart();	// whatever the build: a newer release may know this one
+	if(b) CrashWatchStart(path);
 	if(!b){
 		Log("[COOP] no hooks placed: this exe is not a known build");
 		LogModules();

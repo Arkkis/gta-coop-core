@@ -16,7 +16,7 @@ or a reference); split into this core and the two game repos on 2026-12-07.
 ## Layout
 | Path | What |
 |---|---|
-| `src/` | the game-independent core of the DLL: log, patch layer (`patch.*`), DLL entry and the build detection (`main.cpp`, by `gameInfo.entryPoints`), test thread, crash log (its pool lines from `gameInfo.pools`) and the menu frame (`core.cpp`: `CoreMenuFrame`, the module log and the tests' menu starts), the mod list and the module log (`mods.cpp`: `GameMods`, `LogModules`), the clipboard and the HUD scale beside the widescreen fix (`coreui.cpp`); `src/game.h` is the line to the game directory |
+| `src/` | the game-independent core of the DLL: log, patch layer (`patch.*`), DLL entry and the build detection (`main.cpp`, by `gameInfo.entryPoints`), test thread, crash log (its pool lines from `gameInfo.pools`) and the menu frame (`core.cpp`: `CoreMenuFrame`, the module log and the tests' menu starts), the mod list and the module log (`mods.cpp`: `GameMods`, `LogModules`), the clipboard and the HUD scale beside the widescreen fix (`coreui.cpp`), the update check (`update.cpp`, `docs/UPDATES.md`) and the Windows helpers it shares with the crash reporter (`win.cpp`: settings path, WinHTTP); `src/game.h` is the line to the game directory |
 | `shim/` | prefix header, pthread/time/dirent shims, `glad/` (the GL names the stubbed screen capture compiles against) |
 | `shared/` | **the master of the shared co-op files** (`coop*.cpp/h`; the test hooks `cooptest*.cpp`, test builds only); each game's own (`coop_game.h/.cpp`, `coop_<area>_game.cpp`, `cooptest_game.cpp/.h`) is its repo's `shared/<game>/` |
 | `test/` | the patch layer's selftest (`core/tools/asi-build.sh selftest`) |
