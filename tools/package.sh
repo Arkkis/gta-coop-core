@@ -3,21 +3,22 @@
 # built from the release plugin (<BUILD>-release/<DLL>.asi of game.env; built first when missing or older than its sources).
 # Unzips into the game folder: scripts/<plugin>.asi, scripts/<plugin>.ini.example, README.txt, LICENSE.txt, CHANGELOG.txt.
 # No exe, no dinput8.dll, no game files. Refuses while the game's changelog has entries under "## Unreleased" (or no heading for
-# VERSION); PACKAGE_DRAFT=1 packages anyway and names the zip -draft. A first argument iii|vc must name the repo's game.
+# VERSION); PACKAGE_DRAFT=1 packages anyway and names the zip -draft (a ready changelog still gives the release zip). A first argument iii|vc must name the repo's game.
 set -euo pipefail
 case "${1:-}" in iii|vc) ASI_GAME=$1;; esac
 . "$(dirname "$0")/lib/roots.sh"
 cd "$root"
 name=$DLL; label=$LABEL; changelog=$CHANGELOG; bdir=$BUILD-release
 version="$(tr -d ' \r\n' < VERSION)"
-draft="${PACKAGE_DRAFT:-}"
+draft=""	# set only when the changelog check fails: PACKAGE_DRAFT=1 on a ready changelog still packages the release
 
 # the changelog: nothing under Unreleased, a heading for this version
 unreleased="$(awk '/^## /{on = ($0 ~ /^## Unreleased/); next} on && NF' "$changelog")"
 if [ -n "$unreleased" ] || ! grep -q "^## $version\b" "$changelog"; then
 	why="$changelog has entries under '## Unreleased' or no '## $version' heading: bump the version and rename the heading first"
-	if [ -z "$draft" ]; then echo "package.sh: refused: $why (PACKAGE_DRAFT=1 packages a draft)" >&2; exit 1; fi
+	if [ -z "${PACKAGE_DRAFT:-}" ]; then echo "package.sh: refused: $why (PACKAGE_DRAFT=1 packages a draft)" >&2; exit 1; fi
 	echo "package.sh: draft: $why" >&2
+	draft=1
 fi
 
 # the release plugin, current

@@ -106,7 +106,7 @@ SoakStats(void)
 		return;
 	}
 	if((int32)(now - since) < 60000) return;
-	long rss = 0, heap = 0;
+	long rss = 0, heap = 0, inuse = -1;
 #ifdef __linux__
 	if(FILE *f = fopen("/proc/self/statm", "r")){
 		long a, b;
@@ -117,6 +117,7 @@ SoakStats(void)
 	{
 		struct mallinfo2 mi = mallinfo2();
 		heap = (long)(mi.uordblks / (1024*1024));
+		inuse = heap;
 	}
 #elif defined(_WIN32)
 	// the working set, and the committed private bytes in place of the heap (the game's own allocator, the CRT's and the plugins' together;
@@ -126,11 +127,25 @@ SoakStats(void)
 		rss = (long)(pm.WorkingSetSize / (1024*1024));
 		heap = (long)(pm.PagefileUsage / (1024*1024));
 	}
+	// what the heaps hold in use: committed bytes are a high-water mark (a heap keeps the pages it freed), so growth is judged on the busy blocks
+	{
+		HANDLE heaps[64];
+		DWORD n = GetProcessHeaps(ARRAY_SIZE(heaps), heaps);
+		uint64 busy = 0;
+		for(DWORD i = 0; i < n && i < ARRAY_SIZE(heaps); i++){
+			if(!HeapLock(heaps[i])) continue;
+			PROCESS_HEAP_ENTRY e = {};
+			while(HeapWalk(heaps[i], &e))
+				if(e.wFlags & PROCESS_HEAP_ENTRY_BUSY) busy += e.cbData;
+			HeapUnlock(heaps[i]);
+		}
+		inuse = (long)(busy / (1024*1024));
+	}
 #endif
 	int mp = 0, mv = 0;
 	for(int i = 0; i < COOP_MIRROR_PEDS; i++) if(guest.mirrorPeds[i].ped) mp++;
 	for(int i = 0; i < COOP_MIRROR_VEHS; i++) if(guest.mirrorVehs[i].veh) mv++;
-	printf("[COOP] soak: %u s, rss %ld MB, heap %ld MB, streaming %d MB, peds %d/%d, cars %d/%d, objects %d/%d, ptrnodes %d/%d, entryinfo %d/%d, dummies %d/%d, audio objects %d/%d, mirrors %d peds %d cars, owned %d, events queued %d, fps %.1f, worst frame %u ms, wanted %d, linked %d, mission %d\n",
+	printf("[COOP] soak: %u s, rss %ld MB, heap %ld MB, streaming %d MB, peds %d/%d, cars %d/%d, objects %d/%d, ptrnodes %d/%d, entryinfo %d/%d, dummies %d/%d, audio objects %d/%d, mirrors %d peds %d cars, owned %d, events queued %d, fps %.1f, worst frame %u ms, wanted %d, linked %d, mission %d, inuse %ld MB\n",
 		(now - soakStart) / 1000, rss, heap, (int)(CStreaming::ms_memoryUsed / (1024*1024)), CPools::GetPedPool()->GetNoOfUsedSpaces(),
 		CPools::GetPedPool()->GetSize(), CPools::GetVehiclePool()->GetNoOfUsedSpaces(), CPools::GetVehiclePool()->GetSize(),
 		CPools::GetObjectPool()->GetNoOfUsedSpaces(), CPools::GetObjectPool()->GetSize(), CPools::GetPtrNodePool()->GetNoOfUsedSpaces(),
@@ -139,8 +154,9 @@ SoakStats(void)
 		CPools::GetAudioScriptObjectPool()->GetNoOfUsedSpaces(), CPools::GetAudioScriptObjectPool()->GetSize(), mp, mv, host.numOwned,
 		EventsQueued(), (frames - framesThen) * 1000.0f / (now - since), worstGap,
 		FindPlayerPed() ? FindPlayerPed()->m_pWanted->GetWantedLevel() : -1, (int)(coopState == COOP_LINKED),
-		(int)CTheScripts::IsPlayerOnAMission());
-	since = now;
+		(int)CTheScripts::IsPlayerOnAMission(), inuse);
+	since = NowMs();	// the walk's own time is not a frame gap
+	lastFrameMs = since;
 	framesThen = frames;
 	worstGap = 0;
 }

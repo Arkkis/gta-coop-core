@@ -9,6 +9,7 @@ LINE = re.compile(r"\[COOP\] soak: (\d+) s, rss (\d+) MB, heap (\d+) MB, streami
                   r"events queued (\d+), fps ([\d.]+), worst frame (\d+) ms")
 KEYS = ["t", "rss", "heap", "streaming", "peds", "pedsN", "cars", "carsN", "objects", "objectsN", "ptrnodes", "ptrnodesN", "entryinfo", "entryinfoN",
         "dummies", "dummiesN", "audio", "audioN", "mped", "mveh", "owned", "events", "fps", "worst"]
+INUSE = re.compile(r", inuse (-?\d+) MB")
 # what may not keep growing: per hour, past the warm-up
 GROWTH = {"heapless": 40.0, "ptrnodes": 400.0, "entryinfo": 400.0, "audio": 10.0, "objects": 40.0}
 
@@ -16,7 +17,10 @@ def samples(path):
     out = []
     for l in open(path, errors="replace"):
         m = LINE.search(l)
-        if m: out.append(dict(zip(KEYS, [float(x) for x in m.groups()])))
+        if m:
+            out.append(dict(zip(KEYS, [float(x) for x in m.groups()])))
+            u = INUSE.search(l)
+            if u and int(u.group(1)) >= 0: out[-1]["inuse"] = float(u.group(1))
     return out
 
 def slope(xs, ys):
@@ -26,7 +30,9 @@ def slope(xs, ys):
 
 def check(side, path, warm):
     s = [x for x in samples(path) if x["t"] >= warm * 60]
-    for x in s: x["heapless"] = x["heap"] - x["streaming"]	# the streaming cache fills to its budget by design: the heap beyond it is what may not grow
+    # the heap beyond the streaming cache (which fills to its budget by design) is what may not grow; where the line has the heaps' busy bytes
+    # (Windows and Wine: "heap" there is the committed bytes, a high-water mark that freed streaming memory never brings down) those are judged
+    for x in s: x["heapless"] = x.get("inuse", x["heap"]) - x["streaming"]
     bad = []
     if len(s) < 8:
         return [f"{side}: only {len(s)} soak samples after the warm-up"]
