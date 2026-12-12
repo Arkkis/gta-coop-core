@@ -314,7 +314,9 @@ struct CoopHost {
 		uint32 crossFrame; bool crossWas, crossJust;
 		// GuestAmmo: the guest's weapon slots as its packets bring them (one slot a packet)
 		int32 ammo[COOP_WEAPON_SLOTS]; uint8 ammoType[COOP_WEAPON_SLOTS]; bool ammoKnown;
+		uint32 weaponsTakenUntil;	// GuestWeaponsTaken: till then its slots read empty (its packets still bring what it had)
 		uint8 textRoundOut;	// SendText: the round of the text list sent in several parts
+		uint32 textKeyOut;	// SendText: the texts last sent (their ids), so one that comes or goes between the full sends goes at once
 		// ScriptDriverSeatHeld: the car (handle, 0 none) a script's driver order sent the host's player into as passenger, the guest at its
 		// wheel
 		int32 scriptPassVeh;
@@ -351,6 +353,7 @@ struct CoopGuest {
 	uint32 wantedZeroSince;	// ownership rules: when my wanted level went to 0 (cops given back 3 s later)
 	CoopGuestGame game;	// what only this game has (coop_game.h)
 	bool guestActive;	// entered the host's world: local scripts and population are off
+	uint32 enteredAt;	// NowMs when GuestEnter ran: the hold's INWORLD bit waits out the landing (COOP_LAND_SETTLE_MS)
 	uint32 hostSession;	// the host's session id last seen
 	uint8 gunShots;		// the local gunner's shots so far (CCoop::GunFired)
 	// running total of local money changes (pickups, shops) not yet seen as the host's balance; sent until the host acks it
@@ -489,6 +492,7 @@ struct CoopLink {	// both sides, reset at every link start (ResetLink)
 	int numRtt;
 	uint32 rttSampleAt;
 	SeatClaimSeen claimSent;	// FillSeatClaim: my own seat claim as last logged ("I send")
+	uint32 leaveSince;	// FillSeatClaim: when my wish to leave the car (LEAVE_CAR, the car still) began, 0 none
 	uint32 avatarStraySince;	// HealStrayAvatar: the avatar on foot away from its player since
 	uint32 avatarAdriftSince;	// HealAdriftAvatar: the seated avatar out of its seat since
 };

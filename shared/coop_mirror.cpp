@@ -1118,7 +1118,11 @@ DeleteMirrorVeh(MirrorVeh *m)
 		&& (self->m_nPedState == COOP_PED_DRIVING || self->m_nPedState == COOP_PED_DRAG_FROM_CAR
 			|| self->m_nPedState == COOP_PED_EXIT_CAR)){
 		self->RemoveInCarAnims();	// (left as the seat had it, with no collision, it sat in the air and fell through the ground)
+		// the seat anim too: a bike's ride anim is not a driving anim (VC's BIKEs_Ride has no ASSOC_DRIVING), and left on the
+		// clump it outlived its anim block, unloaded with the bike's model after a host's load: the next anim update crashed
+		if(self->m_pVehicleAnim) self->m_pVehicleAnim->blendDelta = -1000.0f;
 		self->m_pVehicleAnim = nil;
+		CAnimManager::BlendAnimation(self->GetClump(), self->m_animGroup, COOP_ANIM_IDLE, 100.0f);
 		self->bUsesCollision = true;
 		self->SetPedState(COOP_PED_IDLE);
 		printf("[COOP] the car I sat in is gone from the host: out on foot\n");

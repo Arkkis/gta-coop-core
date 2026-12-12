@@ -1391,6 +1391,9 @@ GuestCamMatrix(CMatrix &m)
 // host: the garage nearest the guest serves the guest: the stand-in is the player (car, wanted level), its money is the guest's,
 // and the control lock it sets is the guest's. The host's own camera, controls and money stay as they were.
 
+#define COOP_SCRIPTMOVE_WITH_M 20.0f	// ScriptMovesHost: a guest this near the host, both on foot, goes along with a script's move of it
+#define COOP_SCRIPTMOVE_MIN_M 10.0f	// a move this long or more (a nearer one sets the host down about where it stands)
+#define COOP_SCRIPTMOVE_UP_M 4.0f	// or this far up or down (a stair door: Guardian Angels' car park roof is 7 m up, 8 m off)
 // host: a script moves the player (SET_PLAYER_COORDINATES, WARP_PLAYER_FROM_CAR_TO_COORD). A mission that ends with the car delivered into a
 // garage moves its player out of it, and the one who delivered it may be the guest: the guest could be shut in the garage with the car
 // while the script takes the host, across town, to the door. A guest inside a garage that is not open goes too, beside it
@@ -1414,6 +1417,18 @@ CCoop::ScriptMovesHost(const CVector &pos)
 		CutEvent(CUT_PLAYER_COORDINATES, 0, 0, 0, &to);
 		return;
 	}
+	// a door marker's move (VC's Treacherous Swine: the hotel's door to its roof, 32 m off): a guest on foot beside a host on foot goes
+	// along. GuestFollowHost takes only a jump over 60 m, and brings a guest only from 40 m off: the roof was in neither
+	CPlayerPed *me = FindPlayerPed();
+	if(!me || me->InVehicle() || host.sensor->InVehicle()) return;
+	CVector from = me->GetPosition();
+	if((g - from).Magnitude() > COOP_SCRIPTMOVE_WITH_M
+		|| ((pos - from).Magnitude() < COOP_SCRIPTMOVE_MIN_M && Abs(pos.z - from.z) < COOP_SCRIPTMOVE_UP_M))
+		return;
+	CVector to = pos + CVector(1.5f, 0.0f, 0.0f);
+	printf("[COOP] script moves the host %.0f m to %.0f %.0f %.0f; the guest %.0f m beside it on foot goes along\n",
+		(pos - from).Magnitude(), pos.x, pos.y, pos.z, (g - from).Magnitude());
+	CutEvent(CUT_PLAYER_COORDINATES, 0, 0, 0, &to);
 }
 
 // host: WARP_PLAYER_FROM_CAR_TO_COORD while the host is on foot and the guest sits in a car: the player the script means is the guest. A script
@@ -1848,7 +1863,13 @@ RestartLinkWithGame(void)
 	menuPending = 0;
 	holdReleased = false;
 	menuTried = false;
-	heldScript = nil;
+	if(hostWait){	// a load or new game ends the in-story host's wait: the new world is not held
+		hostWait = false;
+		GameUserPause(false);
+	}
+	// the co-op new game's story held already: its first commands ran before this init (VC's first frame runs the scripts
+	// before the co-op hook), and the first frame's init must not erase that hold
+	if(!menuMode) heldScript = nil;
 	coopState = menuMode || wasHost || wasGuest ? COOP_READY : COOP_LOCKED;
 	autoRehost = wasHost;
 	autoRejoin = wasGuest;

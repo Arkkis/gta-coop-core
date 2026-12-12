@@ -103,6 +103,61 @@ FindPickupAt(int model, const CVector &pos, const bool *skip = nil)
 	return -1;
 }
 
+// pickups a script made for one player alone (a security desk's confiscated weapons): the host's are not listed to the guest, the
+// guest's own are not the host's to list or take back. A ring of handles each, with where each lies (gone from the array when taken)
+struct OwnPick {
+	int32 handle;
+	int16 model;
+	CVector pos;
+};
+static OwnPick hostOwnPick[16], guestOwnPick[16];
+static int hostOwnNext, guestOwnNext;
+
+static bool
+OwnPickLive(const OwnPick &o)
+{
+	if(!o.handle) return false;
+	CPickup &g = CPickups::aPickUps[o.handle & 0xFFFF];
+	return g.m_eType != PICKUP_NONE && !g.m_bRemoved && g.m_nIndex == (uint16)(o.handle >> 16);
+}
+
+static bool
+IsOwnPick(const OwnPick *list, int k)
+{
+	for(int i = 0; i < 16; i++) if((list[i].handle & 0xFFFF) == k && OwnPickLive(list[i])) return true;
+	return false;
+}
+
+void
+CCoop::HostOwnPickup(int32 handle)
+{
+	if(handle < 0 || (handle & 0xFFFF) >= NUMPICKUPS) return;
+	CPickup &g = CPickups::aPickUps[handle & 0xFFFF];
+	hostOwnPick[hostOwnNext] = { handle, g.m_eModelIndex, g.m_vecPos };
+	hostOwnNext = (hostOwnNext + 1) % 16;
+	printf("[COOP] own pickup, not sent to the guest: model %d at %.0f %.0f %.0f\n", g.m_eModelIndex, g.m_vecPos.x, g.m_vecPos.y,
+		g.m_vecPos.z);
+}
+
+// guest: the host's script laid this game's player's weapon out here (the one of this model laid out before goes, as the script removes it
+// first)
+void
+GuestOwnPickup(int model, int type, int32 ammo, const CVector &pos)
+{
+	if(!guest.guestActive || model <= 0 || model >= MODELINFOSIZE || !CModelInfo::GetModelInfo(model) || !CStreaming::HasModelLoaded(model))
+		return;
+	for(int i = 0; i < 16; i++){
+		if(OwnPickLive(guestOwnPick[i]) && guestOwnPick[i].model == model) CPickups::RemovePickUp(guestOwnPick[i].handle);
+		if(guestOwnPick[i].model == model) guestOwnPick[i].handle = 0;
+	}
+	int32 handle = CPickups::GenerateNewOne(pos, model, type, ammo);
+	if(handle < 0) return;
+	guestOwnPick[guestOwnNext] = { handle, (int16)model, pos };
+	guestOwnNext = (guestOwnNext + 1) % 16;
+	// always on
+	printf("[COOP] own pickup: %s (ammo %d) at %.0f %.0f %.0f\n", CModelInfo::GetModelInfo(model)->GetModelName(), ammo, pos.x, pos.y, pos.z);
+}
+
 void
 SendPickups(void)
 {
@@ -117,7 +172,7 @@ SendPickups(void)
 	int inRange = 0;
 	for(int i = 0; i < NUMPICKUPS; i++){
 		CPickup &p = CPickups::aPickUps[i];
-		if(p.m_eType == PICKUP_NONE || p.m_bRemoved) continue;
+		if(p.m_eType == PICKUP_NONE || p.m_bRemoved || IsOwnPick(hostOwnPick, i)) continue;
 		float d2 = NearerPlayerDist2(p.m_vecPos, me, other);
 		if(d2 > r2 && !NearCutscene(p.m_vecPos)) continue;
 		inRange++;
@@ -296,6 +351,7 @@ HandlePickPacket(const uint8 *buf, int n)
 		memcpy(&e, &pk[i], sizeof(e));
 		ShowListedPickup(e, matched, nowMs);
 	}
+	for(int k = 0; k < NUMPICKUPS; k++) if(IsOwnPick(guestOwnPick, k)) matched[k] = true;	// not the host's: kept
 	RemoveUnlistedPickups(pk, h.n, matched);
 	SnapshotPickups();
 }
@@ -386,6 +442,14 @@ CCoop::PickupTaken(int model, const CVector &pos)
 		return;
 	}
 	if(!guest.guestActive) return;
+	for(int i = 0; i < 16; i++){	// this game's own: the host has no such pickup to judge
+		OwnPick &o = guestOwnPick[i];
+		if(o.handle && o.model == model && (o.pos - pos).MagnitudeSqr() < COOP_PICK_MATCH_SQ){
+			o.handle = 0;
+			printf("[COOP] own pickup taken: model %d\n", model);
+			return;
+		}
+	}
 	CoopEvent e = {};
 	e.kind = EV_TAKEN;
 	e.taken.model = model;

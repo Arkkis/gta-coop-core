@@ -222,6 +222,7 @@ extern int otherClaim;
 extern bool otherClaimDriver;
 extern uint32 otherClaimTime;
 extern int menuPending, menuMode;
+extern bool hostWait;	// coop.cpp: the in-story host waits for the friend (the world paused)
 extern bool holdReleased, menuTried;
 extern CRunningScript *heldScript;
 extern int friendBlip;
@@ -519,6 +520,7 @@ void HandleDmgPacket(const uint8 *buf, int n);
 void HandleEditPacket(const uint8 *buf, int n);
 void HandleFxPacket(const uint8 *buf, int n);
 void HandlePickPacket(const uint8 *buf, int n);
+void GuestOwnPickup(int model, int type, int32 ammo, const CVector &pos);
 void HandleWorldPacket(const uint8 *buf, int n);
 extern const bool worldLog;	// COOP_WORLDLOG (test switch, read once)
 extern const bool noSendChange;	// COOP_NOSENDCHANGE (test switch, read once)
@@ -561,6 +563,7 @@ void PurgeModelUsers(int mid);
 extern MiscDraw drawNow[COOP_MAX_DRAWS], drawSent[COOP_MAX_DRAWS];
 extern int numDrawNow, numDrawSent;
 void GuestScriptLinkLost(bool restart);
+void GuestHostLetterbox(bool on);	// guest, each state packet: the host camera's letterbox
 void ClearGuestBlips(void);
 void DropReplayedCutscene(void);
 void GuestMiscFrame(void);
@@ -572,7 +575,7 @@ void MissionStartFrame(void);	// each frame: a mission picked in the pause menu 
 extern bool guestLodHeld;
 void SendCut(void);
 void SendMisc(bool floor);
-void SendText(void);
+void SendText(bool full);
 // the game's own part (shared/<game>/coop_script_game.cpp)
 CObject* CutObj(int32 id);	// a cutscene object by the host's id (nil: none here)
 void CutMapAdd(int32 id, CObject *o);	// the guest's object for the host's cutscene object id

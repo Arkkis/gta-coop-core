@@ -341,9 +341,12 @@ CCoop::AvatarUndress(int model)
 static void
 AvatarWeapon(void)
 {
-	if(proxyWeapon != remote.weapon){
-		int mi = remote.weapon > 0
-			&& remote.weapon < COOP_WEAPON_TYPES ? CWeaponInfo::GetWeaponInfo((eWeaponType)remote.weapon)->m_nModelId : -1;
+	int mi = remote.weapon > 0
+		&& remote.weapon < COOP_WEAPON_TYPES ? CWeaponInfo::GetWeaponInfo((eWeaponType)remote.weapon)->m_nModelId : -1;
+	// on foot the weapon is in its hand again: a seat took the model off (CPed::RemoveWeaponWhenEnteringVehicle) and the puppet's way out
+	// never puts it back (a guest out of a car held its grenades with none in hand)
+	bool handEmpty = proxyWeapon == remote.weapon && mi > 0 && !proxy->bInVehicle && !proxy->m_pWeaponModel;
+	if(proxyWeapon != remote.weapon || handEmpty){
 		// in hand once loaded (an unloaded model crashed AddWeaponModel)
 		if(mi > 0 && !CStreaming::HasModelLoaded(mi)){
 			CStreaming::RequestModel(mi, STREAMFLAGS_DONT_REMOVE);

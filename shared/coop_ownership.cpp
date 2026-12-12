@@ -958,7 +958,8 @@ RequestOwnVeh(MirrorVeh *m)
 	if(!m || !m->veh || m->owned || Predicting(m->veh)) return false;
 	if(m->listOwner == 2 || (m->noOwnUntil && (int32)(m->noOwnUntil - NowMs()) > 0)) return false;	// as RequestOwn
 	TakeOwn(m);
-	m->veh->SetStatus(STATUS_PHYSICS);
+	// no driver: abandoned, as the host had it (STATUS_PHYSICS with no one at the wheel let the engine's police AI chase in an empty cop car)
+	m->veh->SetStatus(m->veh->pDriver ? STATUS_PHYSICS : STATUS_ABANDONED);
 	m->veh->bAffectedByGravity = true;
 	// the engine's police car logic keys on it (the host's flag does not travel)
 	if(CopCarModel(m->veh->GetModelIndex())) m->veh->bIsLawEnforcer = true;
@@ -1127,9 +1128,8 @@ OwnRules(void)
 		float d = (m->veh->GetPosition() - me).Magnitude(), dh = (m->veh->GetPosition() - hostAt).Magnitude();
 		// by 5 m, for 2 s before a give-back: no ping-pong between two wanted players
 		bool hostTakes = CoopHostTakes(m->hostNearerSince, m->owned && m->autoOwned == 1 && CoopHostNearer(hostWanted, dh, d), now);
-		// a police car near a wanted guest is on the chase or about to be
-		bool chasing = CopCarModel(m->veh->GetModelIndex())
-			|| IsChaseMission(m->mission);
+		// a crewed police car near a wanted guest is on the chase or about to be (a parked one with no one in it stays the host's)
+		bool chasing = m->veh->pDriver && (CopCarModel(m->veh->GetModelIndex()) || IsChaseMission(m->mission));
 		// always on: the chase reaches me on my own engine
 		if(m->owned && CopCarModel(m->veh->GetModelIndex()) && predVeh && d < 8.0f){
 			static uint32 closeSaid[COOP_MIRROR_VEHS];

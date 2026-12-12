@@ -230,6 +230,9 @@ public:
 	static bool GuestCrossJustDown(void);
 	// host: the guest's ammo of that weapon (CoopPacket.ammoSlot round robin), -1 not linked or not known
 	static int32 GuestAmmo(int weaponType);
+	static void GuestWeaponSlot(int slot, int32 *type, int32 *ammo);	// host: the guest's weapon slot (empty when not known)
+	static void GuestWeaponsTaken(void);	// host: a script took the guest's weapons (not the host's)
+	static void HostOwnPickup(int32 handle);	// host: a pickup the script made for the host's player alone: not listed to the guest
 	static bool GuestHonking(void);	// host: the guest drives a car and holds its horn (the script's IS_PLAYER_PRESSING_HORN)
 	// host: the car the guest drives counts as the player's vehicle (only-damaged-by-player cars and peds)
 	static bool IsPlayersCar(class CEntity *e);

@@ -458,6 +458,7 @@ struct CoopPacket
 	// the other side's session as this side last saw it: a guest still on the host's old one sends the old world (its event queue, handles)
 	uint32 peerSession;
 	uint8 ctrlLock;		// host: its player controls are off (MakePlayerSafe: a scripted scene, a phone call): the guest stands still too
+	uint8 letterbox;	// host: its camera's letterbox is on (TheCamera.m_WideScreenOn): the guest's bars follow it, not a script event
 	// host: its frame cap (30 or 60, the co-op menu setting); the guest runs at the same rate while linked, so both simulate alike
 	uint8 hostFps;
 	// the sender's PEDMOVE_* on foot (still, walk, run, sprint): its avatar plays the same gait (a speed from successive positions came out
@@ -544,9 +545,13 @@ enum {
 	COOP_ACT_ANSWER = 2048,
 	COOP_ACT_LEFT = 4096,
 	COOP_ACT_RIGHT = 8192,
-	COOP_ACT_TRIANGLE = 16384
+	COOP_ACT_TRIANGLE = 16384,
+	COOP_ACT_INWORLD = 32768	// the guest is in the host's world (guest.guestActive): the host's hold releases on it
 };
 // WIRE END
+
+// the guest's landing runs ~3 s after entering (its anim is 2.8 s); the host's story starts only once it is over: the INWORLD bit waits it out
+#define COOP_LAND_SETTLE_MS 3000
 
 // a received state packet of n bytes: the length of its fixed part up to its last event, its blocks filling the rest exactly; -1 when it
 // is shorter than that, counts more events than a packet carries (they would overrun the CoopPacket it is copied into) or its blocks do

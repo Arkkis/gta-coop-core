@@ -181,6 +181,7 @@ enum CutKind {
 	CUT_CAR_FIXED = 76,
 	CUT_PLAYER_COORDINATES = 77,
 	CUT_PLAYER_HEADING = 78,
+	CUT_PLAYER_GOTO = 79,
 	CUT_RC_GIVEN = 80,
 	CUT_RC_ENDED = 81,
 	CUT_RC_HIT = 82,
@@ -228,6 +229,7 @@ enum CutKind {
 	CUT_CAR_POSED = 160,
 	CUT_CAR_EXPLODED = 161,
 	CUT_BOAT_FOAM = 162,
+	CUT_OWN_PICKUP = 163,	// a pickup the host's script made for the guest alone (a, id, id2: its type, model, ammo)
 	CUT_LIGHTNING = 180,
 	CUT_LIGHTNING_END = 181,
 	CUT_GARAGE_CAMERA_MASK = 200,

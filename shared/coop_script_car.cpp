@@ -399,6 +399,32 @@ CCoop::GuestAmmo(int weaponType)
 	return n;
 }
 
+// host: what the guest carries in a weapon slot (one slot a packet), empty while not known or just taken
+void
+CCoop::GuestWeaponSlot(int slot, int32 *type, int32 *ammo)
+{
+	*type = *ammo = 0;
+	if(!IsHostLinked() || !host.link.ammoKnown || slot < 0 || slot >= COOP_WEAPON_SLOTS) return;
+	if(host.link.weaponsTakenUntil && (int32)(NowMs() - host.link.weaponsTakenUntil) < 0) return;
+	*type = host.link.ammoType[slot];
+	*ammo = host.link.ammo[slot];
+}
+
+// host: the guest's weapons go; its slots read empty until its packets have said each slot again since (2 s)
+void
+CCoop::GuestWeaponsTaken(void)
+{
+	if(!IsHostLinked()) return;
+	// (a detector takes them each frame the player stands on it: once the guest holds none, no event)
+	bool any = !host.link.ammoKnown;
+	for(int i = 0; i < COOP_WEAPON_SLOTS; i++) any = any || host.link.ammo[i] != 0;
+	if(!any) return;
+	CutEvent(CUT_REMOVE_WEAPONS);
+	memset(host.link.ammo, 0, sizeof(host.link.ammo));
+	memset(host.link.ammoType, 0, sizeof(host.link.ammoType));
+	host.link.weaponsTakenUntil = NowMs() + 2000;
+}
+
 // host: the guest drives a car and holds its horn (a mission can wait for a honk)
 bool
 CCoop::GuestHonking(void)

@@ -197,6 +197,8 @@ void GameFrameStart(void);	// CCoop::Process, first
 void GameAfterPlacing(void);	// CCoop::PostWorld, after the avatar is placed
 void GameIntroEnded(void);	// GuestEnter: the local intro was cut short (what its script would have done at its end)
 void GameResetGuestLink(void);	// GuestEnter, after guest.link: the game's own guest per-link state that guest.link.game cannot hold
+// the in-story host's wait: the exe's user pause, on while the friend has not linked, off when the wait ends
+void GameUserPause(bool on);
 // host, linked: a script moved the host player there (VC: onto an interior's floor, the area)
 void GameScriptMovesHost(const CVector &pos);
 bool GameAvatarRide(void);	// UpdateProxy: the avatar rides with its player in something only this game has (III: a train); true: placed

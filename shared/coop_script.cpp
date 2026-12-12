@@ -180,8 +180,10 @@ FillTextHeader(TextHeader &h)
 	if(guestJob) CCoop::SwapSideContexts();
 }
 
+// full false (each frame between the full sends): only when a text came or went, so a title shown for a moment (the contact's, cleared by
+// the mission's opening cutscene within the period) still reaches the guest, and its clearing at the same time
 void
-SendText(void)
+SendText(bool full)
 {
 	if(!HavePeer()) return;
 	// every channel up: four a packet (else the 5th to 9th would go nowhere and count as cleared on the guest)
@@ -192,6 +194,10 @@ SendText(void)
 	n = AddSmallText(ent, n, now);
 	n = AddHelpText(ent, n);
 	n = AddGarageText(ent, n, now);
+	uint32 key = (uint32)n;
+	for(int i = 0; i < n; i++) key = key*31u + ent[i].id + ent[i].kind;
+	if(!full && key == host.link.textKeyOut) return;
+	host.link.textKeyOut = key;
 	// four entries are 1468 bytes: a 1400-byte buffer would overrun into the statics after it
 	static uint8 out[sizeof(TextHeader) + COOP_TEXT_MAX*sizeof(TextEntry)];
 	TextHeader h;
@@ -284,6 +290,22 @@ ShowHostText(TextEntry &e, int ch, wchar *keep, wchar *keepStr)
 		printf("[COOP] text from host: kind %d style %d remain %d string %d\n", e.kind, e.style, e.remain, (int)(e.str[0] != 0));
 }
 
+// guest: the big message of this style held in buf taken off its stack; the one under it shows from now
+static void
+ClearBigFrom(int style, const wchar *buf)
+{
+	if(style < 0 || style >= NUMBIGMESSAGES) return;
+	tMessage *st = CMessages::BIGMessages[style].m_Stack;
+	const int depth = (int)ARRAY_SIZE(CMessages::BIGMessages[style].m_Stack);
+	for(int i = 0; i < depth; i++){
+		if(st[i].m_pText != buf) continue;
+		for(int j = i; j + 1 < depth; j++) st[j] = st[j + 1];
+		memset(&st[depth - 1], 0, sizeof(tMessage));
+		if(i == 0 && st[0].m_pText) st[0].m_nStartTime = CTimer::GetTimeInMilliseconds();
+		return;
+	}
+}
+
 // guest: the texts gone on the host are cleared here too (a garage message ends by itself); keep is the channels' buffers
 static void
 ClearGoneTexts(const bool *present, uint32 *shownId, wchar (*keep)[COOP_TEXT_WIDE])
@@ -296,9 +318,9 @@ ClearGoneTexts(const bool *present, uint32 *shownId, wchar (*keep)[COOP_TEXT_WID
 				continue;
 			}
 			if(ch == 0) CMessages::ClearSmallMessagesOnly();
-			// CLEAR_THIS_BIG_PRINT
+			// CLEAR_THIS_BIG_PRINT, by the channel's buffer (the exe's call left the title of a mission's opening up its full time)
 			else if(ch < TEXT_CH_HELP){
-				CMessages::ClearThisBigPrint(keep[ch]);
+				ClearBigFrom(ch - 1, keep[ch]);
 				printf("[COOP] big text %d cleared on the host: cleared here too\n", ch);
 			}
 			// CLEAR_HELP
@@ -442,11 +464,21 @@ static struct {
 } cutMap[32];
 static struct { int32 id; cAudioScriptObject *obj; } soundMap[16];
 static bool wroteHostMission;	// the host's on-a-mission flag was written into this game's script space
+// guest: the host camera's letterbox as its last state packet had it (the camera's own state: the host's bars can go off without a
+// SWITCH_WIDESCREEN, by its cutscene's end, a load). This game's own cutscene end (its clear) or an off and on in one camera step
+// (SetWideScreenOff only asks CCamera::Process to switch it off) took the letterbox, and with it the hidden HUD, off in the host's scene.
+// barsFromHost: the bars on here are the host's (its event or the keeping below), so they go when the host's go; the guest's own
+// scenes are never switched off
+static bool hostLetterbox, barsFromHost;
+// the host's last SWITCH_WIDESCREEN: its packets trail it (the camera's off waits for its next step), so they are not read for a while
+static uint32 letterboxEventAt;
+void GuestHostLetterbox(bool on) { hostLetterbox = on; }
 
 // guest: the host's looping sounds, mission flag and HUD timer stay behind otherwise (restart: the engine destroyed the
 void
 GuestScriptLinkLost(bool restart)
 {	// sound objects already: only forgotten, they were deleted a second time and filled the 16 slots)
+	hostLetterbox = barsFromHost = false;
 	for(int i = 0; i < (int)ARRAY_SIZE(soundMap); i++){
 		if(soundMap[i].obj && !restart){
 			DMAudio.DestroyLoopingScriptObject(soundMap[i].obj->AudioEntity);
@@ -814,6 +846,12 @@ CutPlayerEvent(const CutEv &e, char *name)
 			me->GetWeapon(me->GetWeaponSlot((eWeaponType)e.a)).m_nAmmoTotal);
 		break;
 	}
+	// CREATE_PICKUP_WITH_AMMO of a script that took the guest's weapons: they lie here alone
+	case CUT_OWN_PICKUP: {
+		LoadWeaponModel(e.id);
+		GuestOwnPickup(e.id, e.a, e.id2, CVector(e.x, e.y, e.z));
+		break;
+	}
 	// REMOVE_ALL_PLAYER_WEAPONS
 	case CUT_REMOVE_WEAPONS: {
 		CPlayerPed *me = FindPlayerPed();
@@ -882,6 +920,12 @@ CutPlayerEvent(const CutEv &e, char *name)
 		if(!me || me->bInVehicle) break;
 		me->m_fRotationDest = me->m_fRotationCur = DEGTORAD(e.a/10.0f);
 		me->SetHeading(DEGTORAD(e.a/10.0f));
+		break; }
+	case CUT_PLAYER_GOTO: {	// SET_CHAR_OBJ_GOTO_COORD_ON_FOOT on the player, the same: the short walk into the mission's marker
+		CPed *me = FindPlayerPed();
+		if(!me || me->bInVehicle) break;
+		me->SetObjective(OBJECTIVE_GOTO_AREA_ON_FOOT, CVector(e.x, e.y, me->GetPosition().z));
+		printf("[COOP] walked by the script to %.0f %.0f\n", e.x, e.y);
 		break; }
 	default: return false;
 	}
@@ -1115,6 +1159,8 @@ CutCameraEvent(const CutEv &e)
 		TheCamera.RestoreWithJumpCut();
 		break;
 	case CUT_WIDESCREEN:
+		hostLetterbox = barsFromHost = e.a != 0;
+		letterboxEventAt = NowMs();
 		if(e.a) TheCamera.SetWideScreenOn(); else TheCamera.SetWideScreenOff();
 		break;
 	case CUT_CAMERA_BEHIND_PLAYER:
@@ -1249,6 +1295,25 @@ EndLightning(const CutEv &e)
 	if(coopAudit) printf("[COOP] lightning: the host's burst ended, %d frames\n", e.a);
 }
 
+// guest: the exe drops a play of a mission audio slot whose stream is not loaded yet (cAudioManager::PlayLoadedMissionAudio), and the
+// host's LOAD_MISSION_AUDIO and PLAY_MISSION_AUDIO arrive in one frame: lines of a phone call or a mission talk were lost. The play is
+// asked again each frame for 3 s (a no-op once it took: playing, or done and the slot emptied) unless the slot is loaded anew or cleared.
+static uint32 missionAudioPlayAt[2];	// when the host played the slot (0 none)
+static void
+MissionAudioPlayAgain(void)
+{
+	for(int i = 0; i < ARRAY_SIZE(missionAudioPlayAt); i++){
+		if(!missionAudioPlayAt[i]) continue;
+		if(CoopWithin(NowMs(), missionAudioPlayAt[i], 3000)) DMAudio.PlayLoadedMissionAudio(COOP_AUDIO_SLOT(i));
+		else missionAudioPlayAt[i] = 0;
+	}
+}
+static void
+MissionAudioSlotPlayed(int slot, bool played)
+{
+	if(slot >= 0 && slot < ARRAY_SIZE(missionAudioPlayAt)) missionAudioPlayAt[slot] = played ? NowMs() | 1 : 0;
+}
+
 // one-shot particle effects, mission audio, script sounds, the radio channel, fire audio, the passed tune and the end music
 static bool
 CutAudioFxEvent(const CutEv &e, char *name)
@@ -1269,9 +1334,11 @@ CutAudioFxEvent(const CutEv &e, char *name)
 	case CUT_LOAD_MISSION_AUDIO:
 		LowerName(name);
 		DMAudio.PreloadMissionAudio(COOP_AUDIO_SLOT_(e.a) name);
+		MissionAudioSlotPlayed(e.a, false);
 		break;
 	case CUT_PLAY_MISSION_AUDIO:
 		DMAudio.PlayLoadedMissionAudio(COOP_AUDIO_SLOT(e.a));
+		MissionAudioSlotPlayed(e.a, true);
 		break;
 	case CUT_ONE_OFF_SOUND:	// script sounds: the guest runs no script, so it hears nothing the host's script plays
 		PlayScriptSound(e);
@@ -1287,6 +1354,7 @@ CutAudioFxEvent(const CutEv &e, char *name)
 		break;
 	case CUT_CLEAR_MISSION_AUDIO:
 		DMAudio.ClearMissionAudio(COOP_AUDIO_SLOT(e.a));
+		MissionAudioSlotPlayed(e.a, false);
 		break;
 	case CUT_POLICE_RADIO:
 		DMAudio.PlaySuspectLastSeen(e.x, e.y, e.z);
@@ -2797,10 +2865,21 @@ GuestMiscFrame(void)
 	CTheScripts::NumberOfIntroRectanglesThisFrame = 0;
 	ApplyHostTexts();
 	WatchLocateMarker();
+	bool settled = !CoopWithin(NowMs(), letterboxEventAt, 500);
+	if(settled && hostLetterbox && !TheCamera.m_WideScreenOn){
+		TheCamera.SetWideScreenOn();
+		barsFromHost = true;
+		printf("[COOP] letterbox back on: the host's camera still has it\n");
+	}else if(settled && !hostLetterbox && barsFromHost && TheCamera.m_WideScreenOn && !CCutsceneMgr::IsRunning()){
+		TheCamera.SetWideScreenOff();
+		barsFromHost = false;
+		printf("[COOP] letterbox off: the host's camera has none\n");
+	}
 	// the host's ADD_SPHERE cylinders (a race's checkpoint): the engine draws them in CTheScripts::Process, which the guest skips
 	if(numGuestSpheres) CTheScripts::DrawScriptSpheres();
 	DrawHostScriptDraws();
 	MoveGarageDoors();
+	MissionAudioPlayAgain();
 }
 
 int

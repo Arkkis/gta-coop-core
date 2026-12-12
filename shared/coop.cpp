@@ -55,6 +55,9 @@ static const char *const autoLink = TestEnv("COOP_AUTO");	// host|hostonline|joi
 char CCoop::key[32];
 static bool entryHidden;		// the box holds the saved address, shown as a label until the player edits it
 static char entryText[COOP_HOST_NAME];		// address being typed for F10
+static char joinText[COOP_HOST_NAME];		// the address being joined (shown while connecting)
+static bool addrShown;		// the waiting screens show addresses (F7); hidden by default, for streams and screenshots
+static char shownLine[160];	// the address line last drawn (LogShownLine)
 // the F keys: the default actions' numbers as FJust counts them (host, join, online; CCoop::keys is indexed from the first), and the last F
 // key number (a key above it is a character's code)
 #define COOP_ADDR_FILE "coop.txt"	// the address F10 joins, remembered from the last time
@@ -62,6 +65,10 @@ static char entryText[COOP_HOST_NAME];		// address being typed for F10
 #define COOP_KEY_JOIN 9
 #define COOP_KEY_ONLINE 10
 #define COOP_LAST_FKEY 12
+// the waiting screens' own keys, GetFJustDown's numbers (F7 shows or hides the addresses, F8 stops a join that is still connecting): clear of
+// F9-F11 and of the debug plugin's F5 and F6
+#define COOP_KEY_SHOWADDR 6
+#define COOP_KEY_CANCELJOIN 7
 // the key codes scanned for a typed address's first edit (ASCII)
 #define COOP_TYPED_KEYS 128
 // BesideHost (a host in a car): the nearest pavement node within PAVEMENT_M of a spot BEHIND_M behind the car, taken when over MIN_M from it
@@ -76,6 +83,7 @@ int8 CCoop::fpsSetting = 1;	// 60 fps unless the settings file says otherwise
 int CCoop::frameCap;
 bool holdReleased, menuTried;
 CRunningScript *heldScript;
+bool hostWait;	// the in-story host waits for the friend: the world paused, the waiting screen up, until linked
 // the script commands' replay (coop_script.cpp and the games' script code write them)
 bool CCoop::scriptHoldsPlayer;
 bool CCoop::playerHidden;
@@ -181,13 +189,22 @@ CCoop::StatusText(void)
 	else snprintf(buf, sizeof(buf), "%s, %.0f MS, %d FPS", isHost ? "HOST" : "GUEST", rttMs, frameCap ? frameCap : RsGlobal.maxFPS);
 	return buf;
 }
+// the friend is really in this game's world: the host has the guest's INWORLD act bit (guestActive is only ever this game's own)
+static bool
+FriendIn(void)
+{
+	return coopState == COOP_LINKED && (isHost ? haveRemote && (remote.act & COOP_ACT_INWORLD) : guest.guestActive);
+}
+
 static void LeaveHold(void)
 {
 	holdReleased = true;
 	if(heldScript){
+		printf("[COOP] hold: waking %s at ip %d (wake was %u, game time %u)\n",
+			heldScript->m_abScriptName, (int)heldScript->m_nIp, heldScript->m_nWakeTime, (uint32)CTimer::GetTimeInMilliseconds());
 		heldScript->m_nWakeTime = 0;
 		heldScript = nil;
-	}
+	}else printf("[COOP] hold: released with no held script\n");
 }
 
 
@@ -275,6 +292,9 @@ CCoop::IsAvatarHarmless(CEntity *attacker)
 void
 CCoop::MenuStart(int mode)
 {
+	// menuMode at once, not at the new game's CCoop::Init: the story's first commands run before the first frame
+	// (the hold must catch the main script's CREATE_PLAYER on VC, where it is its very first command)
+	menuMode = mode;
 	menuPending = mode;
 	FrontEndMenuManager.DoSettingsBeforeStartingAGame();
 }
@@ -521,6 +541,7 @@ ResetGuestLink(void)
 	memset(&guest.link, 0, sizeof(guest.link));
 	GameResetGuestLink();
 	guest.guestActive = true;
+	guest.enteredAt = NowMs();
 	enteredFrame = frames;
 	// shared wallet: start counting local changes from here, the balance arrives with the next packet
 	guest.moneyShown = CWorld::Players[0].m_nMoney;
@@ -582,6 +603,53 @@ LocalAddress(void)
 	return addr;
 }
 
+// an address as the waiting screens show it: itself after F7, else every character but the separators starred
+static const char*
+ShownAddress(const char *a, char *out, size_t n)
+{
+	if(addrShown) return a;
+	size_t i = 0;
+	for(; a[i] && i < n - 1; i++) out[i] = (a[i] == '.' || a[i] == ':') ? a[i] : '*';
+	out[i] = 0;
+	return out;
+}
+
+// the address box's text as shown: the saved address untouched so far is a label while the addresses are hidden, itself after F7
+static const char*
+EntryShown(char *out, size_t n)
+{
+	if(entryHidden && !addrShown) return "(SAVED, HIDDEN)";
+	return ShownAddress(entryText, out, n);
+}
+
+// a status line (the router's) as shown: its dotted numbers starred until F7
+static const char*
+ShownStatus(const char *s, char *out, size_t n)
+{
+	size_t i = 0;
+	for(; s[i] && i < n - 1; i++){
+		bool inIp = false;	// a digit of a run of digits and dots holding a dot
+		if(!addrShown && s[i] >= '0' && s[i] <= '9'){
+			size_t b = i, e = i;
+			while(b > 0 && ((s[b-1] >= '0' && s[b-1] <= '9') || s[b-1] == '.')) b--;
+			while((s[e] >= '0' && s[e] <= '9') || s[e] == '.') e++;
+			for(size_t k = b; k < e; k++) if(s[k] == '.') inIp = true;
+		}
+		out[i] = inIp ? '*' : s[i];
+	}
+	out[i] = 0;
+	return out;
+}
+
+// the line that shows an address on a waiting screen or in the bottom left, logged as it changes (starred until F7)
+static void
+LogShownLine(const char *line)
+{
+	if(!strcmp(shownLine, line)) return;
+	snprintf(shownLine, sizeof(shownLine), "%s", line);
+	printf("[COOP] address line: %s\n", line);
+}
+
 // a line of text in the bottom left while setting up the link
 void
 CCoop::DrawHud(void)
@@ -592,23 +660,28 @@ CCoop::DrawHud(void)
 	if(lastState != coopState && coopState == COOP_READY) readyAt = NowMs();
 	lastState = coopState;
 	if(FrontEndMenuManager.m_bMenuActive || CCutsceneMgr::IsRunning()) return;
-	if(HoldMode() && !(coopState == COOP_LINKED && guest.guestActive)){	// waiting screen: the world behind it is not ready
+	if((HoldMode() || hostWait) && !FriendIn()){	// waiting screen: the world behind it is not ready
 		CSprite2d::DrawRect(CRect(0.0f, 0.0f, SCREEN_WIDTH, SCREEN_HEIGHT), CRGBA(0, 0, 0, 255));
-		char l1[160], l2[160], l3[160];
+		char l1[160], l2[160], l3[160], ma[COOP_HOST_NAME], mu[160];
 		l3[0] = 0;
+		const char *toggle = addrShown ? "F7 = HIDE ADDRESS" : "F7 = SHOW ADDRESS";
 		if(menuMode == 3){
 			snprintf(l1, sizeof(l1), "CO-OP: JOINING A FRIEND'S NEW GAME");
-			if(coopState == COOP_ENTERING) snprintf(l2, sizeof(l2), "HOST ADDRESS: %s_", entryHidden ? "(SAVED, HIDDEN)" : entryText);
-			else if(coopState == COOP_JOINING) snprintf(l2, sizeof(l2), "CONNECTING...");
+			if(coopState == COOP_ENTERING)
+				snprintf(l2, sizeof(l2), "HOST ADDRESS: %s_", EntryShown(ma, sizeof(ma)));
+			else if(coopState == COOP_JOINING) snprintf(l2, sizeof(l2), "CONNECTING TO %s...", ShownAddress(joinText, ma, sizeof(ma)));
 			else snprintf(l2, sizeof(l2), "...");
-			snprintf(l3, sizeof(l3), "ENTER = CONNECT   ESC = PLAY ALONE   CTRL+V = PASTE");
+			if(coopState == COOP_JOINING) snprintf(l3, sizeof(l3), "F8 = CANCEL, PLAY ALONE   %s", toggle);
+			else snprintf(l3, sizeof(l3), "ENTER = CONNECT   ESC = PLAY ALONE   CTRL+V = PASTE   %s", toggle);
 		}else{
-			const char *up = CoopUpnpStatus();
+			const char *up = ShownStatus(CoopUpnpStatus(), mu, sizeof(mu));
+			const char *lan = ShownAddress(LocalAddress(), ma, sizeof(ma));
 			snprintf(l1, sizeof(l1), "CO-OP: WAITING FOR YOUR FRIEND TO JOIN");
-			if(up[0]) snprintf(l2, sizeof(l2), "LAN %s   %s%s", LocalAddress(), up, CCoop::key[0] ? "   KEY SET" : "");
-			else snprintf(l2, sizeof(l2), "ADDRESS %s%s", LocalAddress(), CCoop::key[0] ? "   KEY SET (FRIEND ADDS /KEY)" : "");
-			snprintf(l3, sizeof(l3), "ENTER = START WITHOUT THEM");
+			if(up[0]) snprintf(l2, sizeof(l2), "LAN %s   %s%s", lan, up, CCoop::key[0] ? "   KEY SET" : "");
+			else snprintf(l2, sizeof(l2), "ADDRESS %s%s", lan, CCoop::key[0] ? "   KEY SET (FRIEND ADDS /KEY)" : "");
+			snprintf(l3, sizeof(l3), "ENTER = START WITHOUT THEM   %s", toggle);
 		}
+		LogShownLine(l2);
 		static wchar wb[160];
 		HudFontPlain();
 		CFont::SetCentreOn();
@@ -627,7 +700,8 @@ CCoop::DrawHud(void)
 		CFont::SetCentreOff();
 		return;
 	}
-	char text[160];
+	char text[160], ma[COOP_HOST_NAME], mu[160];
+	const char *toggle = addrShown ? "F7 = HIDE" : "F7 = SHOW";
 	switch(coopState){
 	case COOP_READY:
 		if((!readyAt || (int32)(NowMs() - readyAt) > 40000)) return;	// don't nag forever
@@ -635,22 +709,26 @@ CCoop::DrawHud(void)
 			CCoop::KeyName(1), CCoop::KeyName(2));
 		break;
 	case COOP_ENTERING:
-		snprintf(text, sizeof(text), "JOIN ADDRESS: %s_    ENTER = JOIN   ESC = CANCEL   CTRL+V = PASTE", entryHidden ? "(SAVED, HIDDEN)" : entryText);
+		snprintf(text, sizeof(text), "JOIN ADDRESS: %s_    ENTER = JOIN   ESC = CANCEL   CTRL+V = PASTE   %s",
+			EntryShown(ma, sizeof(ma)), toggle);
 		break;
 	case COOP_HOSTING:{
-		const char *up = CoopUpnpStatus();
-		if(up[0]) snprintf(text, sizeof(text), "HOSTING: LAN %s | %s%s", LocalAddress(), up, CCoop::key[0] ? " | KEY SET" : "");
+		const char *up = ShownStatus(CoopUpnpStatus(), mu, sizeof(mu));
+		const char *lan = ShownAddress(LocalAddress(), ma, sizeof(ma));
+		if(up[0]) snprintf(text, sizeof(text), "HOSTING: LAN %s | %s%s   %s", lan, up, CCoop::key[0] ? " | KEY SET" : "", toggle);
 		else
-			snprintf(text, sizeof(text), "HOSTING CO-OP: FRIEND ON YOUR NETWORK JOINS %s%s   (%s = ONLINE)", LocalAddress(),
-				CCoop::key[0] ? " (KEY SET: THEY ADD /KEY)" : "", CCoop::KeyName(2));
+			snprintf(text, sizeof(text), "HOSTING CO-OP: FRIEND ON YOUR NETWORK JOINS %s%s   (%s = ONLINE, %s)", lan,
+				CCoop::key[0] ? " (KEY SET: THEY ADD /KEY)" : "", CCoop::KeyName(2), toggle);
 		break;
 	}
 	case COOP_JOINING:
-		snprintf(text, sizeof(text), "JOINING CO-OP HOST...   (%s = TYPE ANOTHER ADDRESS)", CCoop::KeyName(1));
+		snprintf(text, sizeof(text), "JOINING %s...   F8 = CANCEL   %s = TYPE ANOTHER ADDRESS   %s", ShownAddress(joinText, ma, sizeof(ma)),
+			CCoop::KeyName(1), toggle);
 		break;
 	default:
 		return;
 	}
+	LogShownLine(text);
 	static wchar buf[160];
 	AsciiToUnicode(text, buf);
 	HudFontPlain();
@@ -786,10 +864,12 @@ StartJoin(const char *text, uint32 now)
 	char addr[COOP_HOST_NAME];
 	snprintf(addr, sizeof(addr), "%s", text);
 	if(char *k = strchr(addr, '/')){
+		snprintf(joinText, sizeof(joinText), "%.*s", (int)(k - addr), addr);	// the key is never shown
 		*k++ = 0;
 		snprintf(CCoop::key, sizeof(CCoop::key), "%s", k);
 		printf("[COOP] session key taken from the address\n");
 	}
+	if(!strchr(text, '/')) snprintf(joinText, sizeof(joinText), "%s", addr);
 	int r = ResolvePeer(addr);
 	if(r == 0){
 		JoinFailed("COULD NOT FIND THAT ADDRESS.");
@@ -936,7 +1016,7 @@ HostTimedSends(uint32 now)
 	const TimedSend sends[] = {
 		{&host.link.lastCutSend, COOP_CUT_MS, false, [](bool){ SendCut(); }},
 		{&host.link.lastMiscSend, COOP_MISC_MS, true, SendMisc},	// in between: the parts whose key changed
-		{&host.link.lastTextSend, COOP_TEXT_MS, false, [](bool){ SendText(); }},
+		{&host.link.lastTextSend, COOP_TEXT_MS, true, SendText},	// in between: a text that came or went
 		{&host.link.lastPickSend, COOP_PICK_MS, false, [](bool){ SendPickups(); }},
 		{&host.link.lastFxSend, COOP_FX_MS, false, [](bool){ SendFx(); }},
 		{&host.link.lastEditSend, COOP_EDIT_MS, false, [](bool){ SendEdits(); }},
@@ -1063,7 +1143,8 @@ FramePrelude(void)
 	++frames;
 	CoopTest::RecordFrame();
 	NetStats(MyName(), rttMs, NetTypeName);
-	cutCenterOn = isHost && CCutsceneMgr::IsRunning();
+	// a scripted scene (the script's camera, which the guest copies) counts too: Four Iron's golfers 330 m off were never sent
+	cutCenterOn = isHost && (CCutsceneMgr::IsRunning() || !TheCamera.m_bLookingAtPlayer);
 	if(cutCenterOn) cutCenter = TheCamera.GetPosition();
 	if(isHost && drawLog){
 		static int framesWith, framesAll;
@@ -1155,6 +1236,45 @@ ReopenAddressBox(CPad *pad)
 	return false;
 }
 
+// guest: no join after all (Esc in the address box, F8 while connecting): back to READY; the co-op new game's held story starts alone
+static void
+PlayAlone(bool wasConnecting)
+{
+	if(wasConnecting){
+		CloseSocket();
+		haveRemote = false;
+		autoRejoin = false;
+		printf("[COOP] joining cancelled by the player\n");
+	}
+	coopState = COOP_READY;
+	menuTried = false;
+	char t[48];
+	if(CCoop::HoldMode()){
+		menuMode = 0;
+		LeaveHold();
+		snprintf(t, sizeof(t), "PLAYING ALONE. %s TO JOIN LATER.", CCoop::KeyName(1));
+		Say(t);
+	}else if(wasConnecting){
+		snprintf(t, sizeof(t), "JOIN CANCELLED. %s TO JOIN AGAIN.", CCoop::KeyName(1));
+		Say(t);
+	}
+}
+
+// both, not linked: F7 shows or hides the waiting screens' addresses; the guest's F8 stops a join still connecting. True when it stopped one
+static bool
+WaitingKeys(CPad *pad)
+{
+	if(coopState != COOP_LINKED && pad->GetFJustDown(COOP_KEY_SHOWADDR)){
+		addrShown = !addrShown;
+		printf("[COOP] addresses %s\n", addrShown ? "shown" : "hidden");
+	}
+	if(coopState == COOP_JOINING && pad->GetFJustDown(COOP_KEY_CANCELJOIN)){
+		PlayAlone(true);
+		return true;
+	}
+	return false;
+}
+
 // guest: typing the host's address in the box; Enter joins it (and remembers it), Esc or an empty box plays alone
 static void
 AddressEntryFrame(CPad *pad, uint32 now)
@@ -1193,14 +1313,7 @@ AddressEntryFrame(CPad *pad, uint32 now)
 	if(enter || esc){
 		pad->DisablePlayerControls &= ~PLAYERCONTROL_PLAYERINFO;
 		if(esc || !entryText[0]){
-			coopState = COOP_READY;
-			if(CCoop::HoldMode()){
-				menuMode = 0;
-				LeaveHold();
-				char t[48];
-				snprintf(t, sizeof(t), "PLAYING ALONE. %s TO JOIN LATER.", CCoop::KeyName(1));
-				Say(t);
-			}
+			PlayAlone(false);
 			return;
 		}
 		FILE *f = fopen(COOP_ADDR_FILE, "w");	// remembered for next time
@@ -1253,6 +1366,8 @@ ReadyFrame(CPad *pad, uint32 now)
 	if(hosted){
 		coopState = COOP_HOSTING;
 		isHost = true;
+		if((FJust(pad, COOP_KEY_HOST) || FJust(pad, COOP_KEY_ONLINE)) && !CCoop::HoldMode())
+			hostWait = true;	// the in-story host waits for the friend; the co-op new game holds on its own
 		Say("HOSTING CO-OP. WAITING FOR FRIEND.");
 		printf("[COOP] hosting\n");
 		if(wantOnline) CoopUpnpStart(COOP_PORT);
@@ -1299,15 +1414,37 @@ ResolveJoin(uint32 now)
 static void
 HoldFrame(void)
 {
+	if(hostWait){	// the in-story host waits for the friend: the world paused until the friend is in, or the host starts without them
+		if(isHost && (coopState == COOP_HOSTING || coopState == COOP_LINKED) && !FriendIn()){
+			// paused only until the link: the paused exe skips CWorld::Process, and with it PostWorld's state sends, so the guest
+			// never heard the host, never entered and never set INWORLD (both waited for ever). Linked, the world runs behind the
+			// waiting screen for the guest's landing. Every frame: the exe lifts its pause when the player closes the pause menu
+			GameUserPause(coopState == COOP_HOSTING);
+			if(!FrontEndMenuManager.m_bMenuActive && CPad::NewKeyState.ENTER && !CPad::OldKeyState.ENTER){
+				hostWait = false;
+				GameUserPause(false);
+				printf("[COOP] hold released by Enter\n");
+				if(coopState == COOP_HOSTING) Say("STARTED WITHOUT A FRIEND. THEY CAN STILL JOIN.");
+			}
+		}else{	// the friend is in (or the wait lost its ground: hosting stopped, this game is not the host)
+			hostWait = false;
+			GameUserPause(false);
+		}
+	}
 	if(CCoop::HoldMode()){	// the co-op new game starts when the friend is here (or the host gives up waiting)
-		if(coopState == COOP_LINKED){
+		// released only once the friend is really in: a cutscene of this game must not start before it (the guest cannot
+		// enter while one runs, and the held story has not started one). The guest's word is its INWORLD act bit (guestActive
+		// is only ever this game's own)
+		if(FriendIn()){
+			printf("[COOP] hold released: the friend is in the world\n");
 			if(isHost) LeaveHold();
 			// the guest never runs the story
-			else if(guest.guestActive){
+			else{
 				holdReleased = true;
 				heldScript = nil;
 			}
 		}else if(isHost && coopState == COOP_HOSTING && CPad::NewKeyState.ENTER && !CPad::OldKeyState.ENTER){
+			printf("[COOP] hold released by Enter\n");
 			LeaveHold();
 			Say("STARTED WITHOUT A FRIEND. THEY CAN STILL JOIN.");
 		}
@@ -1370,6 +1507,7 @@ LinkLostFrame(uint32 now)
 		RemoveProxy();
 		ClearMirrors();
 		guest.guestActive = false;
+		guest.enteredAt = 0;
 		host.guestCurVeh = -1;
 		// the next guest's count is adopted as it comes
 		host.guestMoneyGiven = 0;
@@ -1454,6 +1592,9 @@ struct AfterReceivePoint {
 void
 CCoop::Process(void)
 {
+	// the exe skips its HUD pass while the screen is faded out, and the held story is what would fade it in: lift the fade
+	// while waiting, so the waiting screen and the address box show (the screen's own black rect covers the quiet world)
+	if((CCoop::HoldMode() || hostWait) && TheCamera.GetScreenFadeStatus() != FADE_0) TheCamera.Fade(1.0f, FADE_IN);
 	CoopPluginsStart();	// the extras register before co-op's first frame can host or join
 	AfterReceivePoint point;
 	FramePrelude();
@@ -1470,6 +1611,7 @@ CCoop::Process(void)
 	if(LockedFrame()) return;
 	CPad *pad = CPad::GetPad(0);
 	uint32 now = NowMs();
+	if(WaitingKeys(pad)) return;
 	if(ReopenAddressBox(pad)) return;
 	if(coopState == COOP_LINKED && AnyCoopKey(pad)){
 		static uint32 lastTell2;

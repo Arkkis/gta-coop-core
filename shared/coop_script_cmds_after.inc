@@ -58,7 +58,9 @@
 		if(P[0] == 0) CCoop::CutEvent(CUT_APPLY_BRAKES, P[1] != 0);
 		break;
 	case OP_SET_PLAYER_HEALTH:
-		if(P[0] == 0) CCoop::CutEvent(CUT_PLAYER_HEALTH, P[1]);
+		// the health the handler gave the host: VC's caps it at the player's max health (the guest's is the same, a perk is shared), the
+		// save point's 200 after a load gave the guest 200
+		if(P[0] == 0 && CWorld::Players[0].m_pPed) CCoop::CutEvent(CUT_PLAYER_HEALTH, (int)CWorld::Players[0].m_pPed->m_fHealth);
 		break;
 	case OP_SET_CAR_HEALTH:
 		CCoop::CutEvent(CUT_CAR_HEALTH, 0, P[1]);

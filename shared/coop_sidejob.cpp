@@ -1274,6 +1274,7 @@ CCoop::RunScriptCommand(CRunningScript *s)
 		int8 r = s->ProcessOneCommandInner();
 		if(HoldScript(s)){
 			s->m_nWakeTime = 0xFFFFFFFF;
+			printf("[COOP] hold: the story stops at CREATE_PLAYER until the friend is in\n");
 			return 1;
 		}
 		return r;

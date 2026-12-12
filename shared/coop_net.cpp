@@ -575,13 +575,17 @@ FillSeatClaim(CoopPacket &p)
 		p.claimDriver = FindPlayerPed() && FindPlayerPed()->m_objective == OBJECTIVE_ENTER_CAR_AS_DRIVER;
 	// the objective waits while the car moves (SetExitCar refuses): the other side takes the avatar out of its seat, and the DESYNC check
 	// would throw the player out at speed
-	p.exiting = FindPlayerPed() && FindPlayerPed()->bInVehicle
-		&& (FindPlayerPed()->m_nPedState == COOP_PED_EXIT_CAR || FindPlayerPed()->m_objective == OBJECTIVE_LEAVE_CAR
-			&& FindPlayerPed()->m_pMyVehicle && CoopCanExitCar(FindPlayerPed()->m_pMyVehicle));
+	// The car standing still is not all SetExitCar asks (a blocked door, a wedged car): a wish to leave that has not become an exit within
+	// a second is no exit, and the other side seats the avatar back (the soak's guest sat 20 s in a car the host had it out of: DESYNC)
+	uint32 &leaveSince = coopLink.leaveSince;
+	CPed *me = FindPlayerPed();
+	bool wish = me && me->bInVehicle && me->m_objective == OBJECTIVE_LEAVE_CAR && me->m_pMyVehicle && CoopCanExitCar(me->m_pMyVehicle);
+	if(!wish) leaveSince = 0;
+	else if(!leaveSince) leaveSince = NowMs() | 1;
+	p.exiting = me && me->bInVehicle && (me->m_nPedState == COOP_PED_EXIT_CAR || wish && (int32)(NowMs() - leaveSince) < 1000);
 	{	// my own seat claim, logged on every change (seat trouble is read from both logs)
 		const SeatClaimSeen &c = coopLink.claimSent;
 		if(coopLink.claimSent.Changed(p.guestVeh, p.guestSeat, p.exiting, p.claimVeh, p.claimDriver)){
-			CPed *me = FindPlayerPed();
 			printf("[COOP] I send: veh %d seat %d exiting %d claim %d driver %d (my state %d objective %d inVeh %d) at wall %u\n",
 				c.veh, c.seat, c.exiting, c.claimVeh, c.driver, me ? me->m_nPedState : -1, me ? me->m_objective : -1,
 				me ? (int)me->bInVehicle : -1, NowMs());
@@ -701,6 +705,7 @@ FillActions(CoopPacket &p)
 	p.area = CoopArea();	// each side its own: the host runs its pass around the guest in the guest's area
 	// a side mission the guest runs holds the guest only
 	p.ctrlLock = isHost && (hostScene || CCoop::scriptHoldsPlayer || guestMissionHold || CCoop::guestOnlyHold || CCoop::GuestSideHold());
+	p.letterbox = isHost && TheCamera.m_WideScreenOn;
 	p.session = hostSession;
 	p.peerSession = evPeerSession;
 	strncpy(p.outfit, LocalOutfit(), sizeof(p.outfit) - 1);
@@ -808,6 +813,9 @@ Send(uint32 hello)
 	FillGuestVitals(p);
 	FillSeatClaim(p);
 	FillActions(p);
+	// the host's hold releases on this, not on the link alone: the bit waits out the landing, so the host's story starts on a guest on its feet
+	if(!isHost && guest.guestActive && guest.enteredAt && (int32)(NowMs() - guest.enteredAt) >= COOP_LAND_SETTLE_MS)
+		p.act |= COOP_ACT_INWORLD;
 	if(BothInWorld() && CoopTest::LocalPlaced()) p.act |= COOP_ACT_READY;
 	p.evictVeh = host.evictVeh;
 	p.evictSeq = host.evictSeq;
@@ -959,6 +967,7 @@ static void
 GuestTakesHostState(const CoopPacket &p)
 {
 		// the host's script holds its player: hold this one too, and let go the moment it does (an event could be missed, this cannot)
+		GuestHostLetterbox(p.letterbox != 0);
 		if(p.ctrlLock != guest.lastCtrlLock){
 			static uint32 heldAt;
 			guest.lastCtrlLock = p.ctrlLock;

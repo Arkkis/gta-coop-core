@@ -3,6 +3,9 @@
 #include "coop_internal.h"
 #include "coop_test_access.h"
 #include "cooptest_internal.h"
+#ifdef _WIN32
+#include <psapi.h>	// GetProcessMemoryInfo (kernel32's K32 entry from Windows 7 on)
+#endif
 
 namespace CoopTest {
 
@@ -114,6 +117,14 @@ SoakStats(void)
 	{
 		struct mallinfo2 mi = mallinfo2();
 		heap = (long)(mi.uordblks / (1024*1024));
+	}
+#elif defined(_WIN32)
+	// the working set, and the committed private bytes in place of the heap (the game's own allocator, the CRT's and the plugins' together;
+	// PagefileUsage, which Wine fills, where PrivateUsage stays 0)
+	PROCESS_MEMORY_COUNTERS pm = { sizeof(pm) };
+	if(GetProcessMemoryInfo(GetCurrentProcess(), &pm, sizeof(pm))){
+		rss = (long)(pm.WorkingSetSize / (1024*1024));
+		heap = (long)(pm.PagefileUsage / (1024*1024));
 	}
 #endif
 	int mp = 0, mv = 0;
