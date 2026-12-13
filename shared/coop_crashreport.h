@@ -33,9 +33,9 @@ struct CoopCrashScrub {
 // one line, in place
 void CoopCrashScrubLine(std::string &line, const CoopCrashScrub &scrub);
 // the whole report: its head, how it ended, the game and plugin lines, the other mods by file name, every CRASH and HANG line and the
-// log's last lines, each scrubbed (the IPv4 addresses anywhere in the log are added to the scrub's own first). system: one line on the OS,
-// made by the caller. At most COOP_CRASH_REPORT_MAX bytes.
-#define COOP_CRASH_REPORT_MAX (48 * 1024)
+// log (its last lines when it is too long), each scrubbed (the IPv4 addresses anywhere in the log are added to the scrub's own first).
+// system: one line on the OS, made by the caller. At most COOP_CRASH_REPORT_MAX bytes.
+#define COOP_CRASH_REPORT_MAX (240 * 1024)	// the server takes 256 KB
 std::string CoopCrashReportMake(const char *log, int end, bool haveExitCode, uint32_t exitCode, const char *system,
 	const CoopCrashScrub &scrub);
 // the player's own note, scrubbed the same way, after the report

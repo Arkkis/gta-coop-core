@@ -111,7 +111,8 @@ TestReport(void)
 	CHECK(r.find("plugin: version 0.12.0, build Dec  4 2026 23:32:26\n") != std::string::npos, "plugin");
 	CHECK(r.find("other mods: rainbomizer.asi d3d8.dll\n") != std::string::npos, "mods");
 	CHECK(r.find("--- crash and hang lines\n[COOP] CRASH c0000005 at 00638341 stack: <ip>\n") != std::string::npos, "crash lines");
-	CHECK(r.find("frame line 199\n") != std::string::npos && r.find("frame line 119\n") == std::string::npos, "the last lines only");
+	CHECK(r.find("--- the log\n") != std::string::npos && r.find("frame line 0\n") != std::string::npos
+		&& r.find("frame line 199\n") != std::string::npos, "the whole log");
 	CHECK(r.find("83.12") == std::string::npos && r.find("Joni") == std::string::npos && r.find("Users") == std::string::npos,
 		"nothing of the machine: %s", r.c_str());
 	CHECK(r.find(COOP_CRASH_ASKED_LINE) == std::string::npos, "the asked line left out");
@@ -122,6 +123,12 @@ TestReport(void)
 	r = CoopCrashReportMake(huge.c_str(), CRASHEND_CRASH, false, 0, "x", Machine());
 	CHECK(r.size() <= COOP_CRASH_REPORT_MAX + 64, "bounded: %zu", r.size());
 	CHECK(r.find("exit code: not seen") != std::string::npos, "no code");
+	std::string longLog;
+	for(int i = 0; i < 20000; i++) longLog += "[COOP] frame line " + std::to_string(i) + " " + std::string(40, 'y') + "\n";
+	r = CoopCrashReportMake(longLog.c_str(), CRASHEND_CRASH, true, 0xC0000005, "x", Machine());
+	CHECK(r.size() <= COOP_CRASH_REPORT_MAX, "a long log bounded: %zu", r.size());
+	CHECK(r.find("frame line 19999 ") != std::string::npos && r.find("frame line 0 ") == std::string::npos
+		&& r.find("--- the log's last ") != std::string::npos, "a long log keeps its last lines");
 	return true;
 }
 
@@ -130,6 +137,6 @@ const NetTest crashTests[] = {
 	{ "crash report: IP addresses, host names, URLs and mail go, clocks and versions stay", TestScrubAddresses },
 	{ "crash report: the machine's names and addresses, text on the stack", TestScrubMachine },
 	{ "crash report: how a session ended, from the log and the exit code", TestJudge },
-	{ "crash report: the layout, the last lines, the note, the size bound", TestReport },
+	{ "crash report: the layout, the whole log or its last lines, the note, the size bound", TestReport },
 };
 const int crashTestCount = (int)(sizeof(crashTests)/sizeof(crashTests[0]));

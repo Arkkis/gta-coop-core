@@ -8,7 +8,7 @@ How a crash gets from a player to the developer.
   exit code and the log. A crash that took the watcher with it is caught at the next start (`prev`: the rotated log, unless it already holds
   a `[COOP] crash report:` line).
 - The report (`shared/coop_crashreport.cpp`, unit tests `tools/nettest/crashreport.cpp`): the ending, exit code, Windows/Wine version,
-  game, plugin version, other mods' file names, the crash and freeze lines, the log's last lines. Taken out before it is shown: user and
+  game, plugin version, other mods' file names, the crash and freeze lines, the whole log (its last lines when it is over about 230 KB). Taken out before it is shown: user and
   computer names, user folders, every path, IPv4 addresses (also as hex words), mail addresses and URLs, and stack words that are ASCII text.
   No minidump, no save, no player names (the log never holds them), no session key.
 - The player sees the report word for word, can add a note, and presses Send or Don't send. A copy is left beside the log as

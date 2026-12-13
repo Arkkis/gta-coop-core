@@ -12,7 +12,7 @@
 #define EXIT_LINE "[COOP] process exits normally"
 #define WATCH_LINE "[COOP] crash watch on"
 #define COOP_CRASH_LINES_MAX 60	// CRASH and HANG lines in a report: a crash writes about ten, a long freeze one per return
-#define COOP_CRASH_TAIL_LINES 80	// the log's last lines: what the session did up to the end
+#define COOP_CRASH_NOTE_ROOM (8 * 1024)	// kept free under COOP_CRASH_REPORT_MAX for the player's note
 #define COOP_CRASH_LINE_MAX 1200	// one line's bytes in a report (a raw stack line is about 900)
 #define COOP_CRASH_MIN_WORD 3	// a machine name shorter than this would eat ordinary words
 
@@ -374,6 +374,31 @@ IsCrashLine(const std::string &line)
 	return line.find(CRASH_LINE) != std::string::npos || line.find(HANG_LINE) != std::string::npos;
 }
 
+// the whole log, scrubbed: what the session did up to the end is what finds a bug; a log too long for the report keeps its last lines
+static void
+AddLog(std::string &report, const std::vector<std::string> &lines, const CoopCrashScrub &scrub)
+{
+	std::vector<std::string> kept;
+	for(const std::string &line : lines){
+		if(IsCrashLine(line) || line.find(COOP_CRASH_ASKED_LINE) != std::string::npos || line.empty()) continue;
+		kept.push_back(line);
+		if(kept.back().size() > COOP_CRASH_LINE_MAX) kept.back().resize(COOP_CRASH_LINE_MAX);
+		CoopCrashScrubLine(kept.back(), scrub);
+	}
+	size_t budget = COOP_CRASH_REPORT_MAX - COOP_CRASH_NOTE_ROOM, headRoom = report.size() + 64;	// 64: the section's own head line
+	size_t room = headRoom < budget ? budget - headRoom : 0;
+	size_t from = kept.size(), used = 0;
+	while(from > 0 && used + kept[from - 1].size() + 1 <= room) used += kept[--from].size() + 1;
+	char head[96];
+	if(from == 0) snprintf(head, sizeof(head), "--- the log\n");
+	else snprintf(head, sizeof(head), "--- the log's last %zu of %zu lines\n", kept.size() - from, kept.size());
+	report += head;
+	for(size_t i = from; i < kept.size(); i++){
+		report += kept[i];
+		report += '\n';
+	}
+}
+
 std::string
 CoopCrashReportMake(const char *log, int end, bool haveExitCode, uint32_t exitCode, const char *system, const CoopCrashScrub &scrub)
 {
@@ -398,11 +423,7 @@ CoopCrashReportMake(const char *log, int end, bool haveExitCode, uint32_t exitCo
 	int said = 0;
 	for(const std::string &line : lines)
 		if(IsCrashLine(line) && said++ < COOP_CRASH_LINES_MAX) AddLine(report, line, all);
-	report += "--- the log's last lines\n";
-	size_t from = lines.size() > COOP_CRASH_TAIL_LINES ? lines.size() - COOP_CRASH_TAIL_LINES : 0;
-	for(size_t i = from; i < lines.size(); i++)
-		if(!IsCrashLine(lines[i]) && lines[i].find(COOP_CRASH_ASKED_LINE) == std::string::npos && !lines[i].empty())
-			AddLine(report, lines[i], all);
+	AddLog(report, lines, all);
 	return report;
 }
 
