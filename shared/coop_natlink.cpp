@@ -30,6 +30,10 @@
 #define NAT_SERVER_LIST 256
 #define NAT_LOCAL_ADDRS 8
 #define NAT_NOTICE 96
+#define NAT_REGISTER_EVERY_MS 120000	// the code server forgets a short code 5 minutes after its last registration
+#define NAT_REGISTER_RETRY_MS 30000	// after a failed registration (the long code is shown meanwhile)
+#define NAT_CODE_SERVER_MS 10000	// one registration or lookup
+#define NAT_CODE_ANSWER 64
 
 enum NatRole {
 	NAT_OFF,
@@ -83,6 +87,9 @@ static struct {
 	bool adoptedLan;
 	sockaddr_in adopted;	// the address the guest last took the host's packets from (sin_port 0: none)
 	char notice[NAT_NOTICE];
+	char owner[40];	// the host's name for its short code's registration
+	char registeredFor[COOP_INVITE_LEN + 1];	// the long code the last registration carried
+	uint32 registerAt;	// the next registration (0: none yet)
 } nat;
 
 // the threads' hand-over, under natLock
@@ -96,6 +103,12 @@ static struct {
 	int lineCount;
 	uint32 lineIp[NAT_POLL_LINES];
 	uint16 linePort[NAT_POLL_LINES];
+	bool registering;	// a registration is on its way
+	int registered;	// the short code: 1 the server gave one (shortCode), -1 the last registration failed, 0 none answered yet
+	char shortCode[COOP_SHORT_CHARS + 1];
+	unsigned lookupGen;	// the lookup asked for last (a new one, or NatStop, drops an older answer)
+	int lookup;	// NatLookupPoll's answer
+	CoopInvite lookupCode;
 } shared;
 
 static bool
@@ -298,6 +311,148 @@ SignalTopicUrl(SignalJob *j)
 	snprintf(j->url, sizeof(j->url), "%s/%s", nat.signalUrl, nat.topic);
 }
 
+// ---- the code server: the host's short code and the guest's lookup of one
+struct CodeJob {
+	unsigned gen;
+	char url[NAT_URL + 16];
+	char body[80];	// a registration's "<owner> <long code>", or "<owner> -" to drop it
+};
+
+static void
+SignalUrl(char *out, size_t size)
+{
+	const char *url = TestEnv("COOP_SIGNALURL");
+	if(url) snprintf(out, size, "%s", url);
+	else CoopIniString("net", "signal", COOP_SIGNAL_URL, out, (int)size);
+}
+
+static void *
+DropRun(void *arg)
+{
+	CodeJob *j = (CodeJob*)arg;
+	char answer[NAT_CODE_ANSWER];
+	int status = 0;
+	CoopHttpRequest("POST", j->url, j->body, NAT_CODE_SERVER_MS, &status, answer, sizeof(answer));
+	delete j;
+	return NULL;
+}
+
+static void *
+RegisterRun(void *arg)
+{
+	CodeJob *j = (CodeJob*)arg;
+	char answer[NAT_CODE_ANSWER];
+	char plain[COOP_SHORT_CHARS + 1];
+	int status = 0;
+	bool ok = CoopHttpRequest("POST", j->url, j->body, NAT_CODE_SERVER_MS, &status, answer, sizeof(answer)) && status == 200
+		&& CoopShortAnswer(answer, plain, sizeof(plain));
+	pthread_mutex_lock(&natLock);
+	bool live = shared.gen == j->gen;
+	bool first = live && ok && shared.registered != 1;
+	bool failNew = live && !ok && shared.registered == 0;
+	if(live){
+		shared.registering = false;
+		if(ok) snprintf(shared.shortCode, sizeof(shared.shortCode), "%s", plain);
+		if(ok || shared.registered != 1) shared.registered = ok ? 1 : -1;
+	}
+	pthread_mutex_unlock(&natLock);
+	if(first) printf("[COOP] invite: the code server gave a short code\n");
+	if(failNew) printf("[COOP] invite: the code server took no code (status %d): the long code is shown\n", status);
+	if(ok && !live){	// hosting stopped while it was on its way: the code goes now, not in 5 minutes
+		char *space = strchr(j->body, ' ');
+		if(space) snprintf(space, sizeof(j->body) - (size_t)(space - j->body), " -");
+		DropRun(j);
+		return NULL;
+	}
+	delete j;
+	return NULL;
+}
+
+static void *
+LookupRun(void *arg)
+{
+	CodeJob *j = (CodeJob*)arg;
+	char answer[NAT_CODE_ANSWER];
+	int status = 0;
+	CoopInvite code = {};
+	bool answered = CoopHttpRequest("GET", j->url, NULL, NAT_CODE_SERVER_MS, &status, answer, sizeof(answer));
+	int result = answered && status == 200 && CoopLookupAnswer(answer, &code) ? 1 : answered && status == 404 ? 0 : -1;
+	pthread_mutex_lock(&natLock);
+	if(shared.lookupGen == j->gen){
+		shared.lookup = result;
+		shared.lookupCode = code;
+	}
+	pthread_mutex_unlock(&natLock);
+	if(result == -1) printf("[COOP] invite: the code server did not answer the lookup (status %d)\n", status);
+	delete j;
+	return NULL;
+}
+
+// the host, each frame it has a long code: registered again when it changed or the last registration ages
+static void
+RegisterFrame(uint32 now)
+{
+	char code[COOP_INVITE_LEN + 1];
+	CoopInvite invite = { nat.codeIp, nat.codePort, nat.secret };
+	if(!nat.codeIp || !CoopInviteEncode(invite, code, sizeof(code))) return;
+	bool due = strcmp(code, nat.registeredFor) || !nat.registerAt || (int32)(now - nat.registerAt) >= 0;
+	if(!due) return;
+	CodeJob *j = new CodeJob;
+	if(!CoopInviteServerUrl(nat.signalUrl, j->url, sizeof(j->url))){
+		delete j;
+		return;
+	}
+	pthread_mutex_lock(&natLock);
+	bool busy = shared.registering;
+	j->gen = shared.gen;
+	if(!busy) shared.registering = true;
+	int registered = shared.registered;
+	pthread_mutex_unlock(&natLock);
+	if(busy){
+		delete j;
+		return;
+	}
+	if(strcmp(code, nat.registeredFor) && nat.registeredFor[0] && registered == 1)
+		printf("[COOP] invite: the short code follows the moved public address\n");
+	snprintf(j->body, sizeof(j->body), "%s %s", nat.owner, code);
+	snprintf(nat.registeredFor, sizeof(nat.registeredFor), "%s", code);
+	nat.registerAt = now + (registered == -1 ? NAT_REGISTER_RETRY_MS : NAT_REGISTER_EVERY_MS);
+	StartThread(RegisterRun, j);
+}
+
+void
+NatLookupStart(const char *plain)
+{
+	CodeJob *j = new CodeJob;
+	char signal[NAT_URL], base[NAT_URL];
+	SignalUrl(signal, sizeof(signal));
+	pthread_mutex_lock(&natLock);
+	j->gen = ++shared.lookupGen;
+	shared.lookup = 2;
+	pthread_mutex_unlock(&natLock);
+	if(!CoopInviteServerUrl(signal, base, sizeof(base))){
+		pthread_mutex_lock(&natLock);
+		shared.lookup = -1;
+		pthread_mutex_unlock(&natLock);
+		printf("[COOP] invite: no code server beside the signal server's address\n");
+		delete j;
+		return;
+	}
+	snprintf(j->url, sizeof(j->url), "%s/%s", base, plain);
+	StartThread(LookupRun, j);
+}
+
+int
+NatLookupPoll(CoopInvite *code)
+{
+	pthread_mutex_lock(&natLock);
+	int result = shared.lookup;
+	if(result == 1) *code = shared.lookupCode;
+	if(result != 2) shared.lookup = 0;
+	pthread_mutex_unlock(&natLock);
+	return result;
+}
+
 // ---- the main thread
 static void
 NewRound(void)
@@ -320,9 +475,10 @@ Begin(int role, uint64 secret, uint32 now)
 	CoopInviteKey(secret, nat.key, sizeof(nat.key));
 	CoopInviteTopic(nat.key, nat.topic, sizeof(nat.topic));
 	nat.tag = CoopInviteTag(nat.key);
-	const char *url = TestEnv("COOP_SIGNALURL");
-	if(url) snprintf(nat.signalUrl, sizeof(nat.signalUrl), "%s", url);
-	else CoopIniString("net", "signal", COOP_SIGNAL_URL, nat.signalUrl, sizeof(nat.signalUrl));
+	SignalUrl(nat.signalUrl, sizeof(nat.signalUrl));
+	CoopInviteOwner(nat.key, nat.owner, sizeof(nat.owner));
+	nat.registeredFor[0] = 0;
+	nat.registerAt = 0;
 	nat.punchAny = TestEnv("COOP_PUNCHANY") != NULL;
 	memset(nat.stun, 0, sizeof(nat.stun));
 	nat.stunCount = 0;
@@ -345,6 +501,9 @@ Begin(int role, uint64 secret, uint32 now)
 	shared.stunCount = 0;
 	shared.lineCount = 0;
 	shared.pollWanted = role == NAT_HOST;
+	shared.registering = false;
+	shared.registered = 0;
+	shared.shortCode[0] = 0;
 	pthread_mutex_unlock(&natLock);
 	ResolveStun(gen);
 	return gen;
@@ -398,14 +557,28 @@ NatJoinStart(const CoopInvite &code, uint32 now)
 void
 NatStop(void)
 {
+	pthread_mutex_lock(&natLock);
+	shared.lookupGen++;	// a lookup still on its way is dropped
+	shared.lookup = 0;
+	pthread_mutex_unlock(&natLock);
 	if(nat.role == NAT_OFF) return;
-	nat.role = NAT_OFF;
-	nat.codeIp = 0;
 	pthread_mutex_lock(&natLock);
 	shared.gen++;
 	shared.pollWanted = false;
 	shared.lineCount = 0;
+	bool registered = shared.registered == 1;
+	shared.registered = 0;
+	shared.registering = false;
 	pthread_mutex_unlock(&natLock);
+	CodeJob *drop = new CodeJob;
+	if(nat.role == NAT_HOST && registered && CoopInviteServerUrl(nat.signalUrl, drop->url, sizeof(drop->url))){
+		drop->gen = 0;
+		snprintf(drop->body, sizeof(drop->body), "%s -", nat.owner);
+		StartThread(DropRun, drop);
+	}else
+		delete drop;
+	nat.role = NAT_OFF;
+	nat.codeIp = 0;
 	printf("[COOP] invite: stopped\n");
 }
 
@@ -415,8 +588,19 @@ bool
 NatInviteText(char *out, int size)
 {
 	if(nat.role != NAT_HOST || !nat.codeIp) return false;
+	pthread_mutex_lock(&natLock);
+	int registered = shared.registered;
+	char plain[COOP_SHORT_CHARS + 1];
+	snprintf(plain, sizeof(plain), "%s", shared.shortCode);
+	pthread_mutex_unlock(&natLock);
+	if(registered == 1){
+		CoopShortShow(plain, out, (size_t)size);
+		return true;
+	}
 	CoopInvite code = { nat.codeIp, nat.codePort, nat.secret };
-	return CoopInviteEncode(code, out, (size_t)size);
+	char server[NAT_URL];
+	bool waitForShort = registered == 0 && CoopInviteServerUrl(nat.signalUrl, server, sizeof(server));
+	return !waitForShort && CoopInviteEncode(code, out, (size_t)size);
 }
 
 bool
@@ -678,6 +862,7 @@ NatFrame(uint32 now, bool hosting, bool joining)
 		if(!hosting) return;
 		StunFrame(now);
 		HostCodeFrame();
+		RegisterFrame(now);
 		TakePunchLines(now);
 		PunchFrame(now);
 	}else if(joining){

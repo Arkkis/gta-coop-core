@@ -132,6 +132,44 @@ TestSignalLine(void)
 }
 
 static bool
+TestShortCode(void)
+{
+	char plain[16], shown[16], found[32], line[96];
+	CHECK(CoopShortRead("K7QM-4XPA", plain, sizeof(plain)) && !strcmp(plain, "K7QM4XPA"), "dashed: %s", plain);
+	CHECK(CoopShortRead("k7qm 4xpa", plain, sizeof(plain)) && !strcmp(plain, "K7QM4XPA"), "lower case, space: %s", plain);
+	CHECK(CoopShortRead("o1il-0000", plain, sizeof(plain)) && !strcmp(plain, "01110000"), "O, I and L read: %s", plain);
+	const char *junk[] = { "K7QM-4XP", "K7QM-4XPAB", "K7QU-4XPA", "10.0.0.1", "", "host:27015" };
+	for(const char *j : junk) CHECK(!CoopShortRead(j, plain, sizeof(plain)), "\"%s\" taken", j);
+	CHECK(!CoopShortRead("K7QM4XPA", plain, 8), "a buffer without room for the end taken");
+	CoopShortShow("K7QM4XPA", shown, sizeof(shown));
+	CHECK(!strcmp(shown, "K7QM-4XPA"), "shown as %s", shown);
+	CHECK(CoopInviteFind("join me: K7QM-4XPA now", found, sizeof(found)) && !strcmp(found, "K7QM-4XPA"), "short code in a chat line: %s", found);
+	CHECK(!CoopInviteFind("see you tomorrow", found, sizeof(found)), "a word taken as a short code: %s", found);
+	CoopInvite in = { 0xC6336407u, 27015, 0xA1B2C3D4E5F6ull }, out = {};
+	char longCode[32];
+	CHECK(CoopInviteEncode(in, longCode, sizeof(longCode)), "encode");
+	snprintf(line, sizeof(line), "K7QM-4XPA then %s", longCode);
+	CHECK(CoopInviteFind(line, found, sizeof(found)) && !strcmp(found, longCode), "the long code first: %s", found);
+	snprintf(line, sizeof(line), "code K7QM-4XPA, ab-cdef-ghij");
+	CoopInviteStar(line);
+	CHECK(!strcmp(line, "code ****-****, ab-cdef-ghij"), "starred: %s", line);
+	char owner[40], other[40];
+	CoopInviteOwner("a1b2c3d4e5f6", owner, sizeof(owner));
+	CoopInviteOwner("a1b2c3d4e5f7", other, sizeof(other));
+	CHECK(strlen(owner) == 32 && strcmp(owner, other) && strspn(owner, "0123456789abcdef") == 32, "owner %s", owner);
+	char url[96];
+	CHECK(CoopInviteServerUrl("https://crash.arkkis.com/v1/signal", url, sizeof(url)) && !strcmp(url, "https://crash.arkkis.com/v1/invite"),
+		"server url %s", url);
+	CHECK(!CoopInviteServerUrl("https://example.com/hook", url, sizeof(url)), "another address taken");
+	CHECK(CoopShortAnswer("ok K7QM4XPA\n", plain, sizeof(plain)) && !strcmp(plain, "K7QM4XPA"), "register answer");
+	CHECK(!CoopShortAnswer("too many, try later", plain, sizeof(plain)) && !CoopShortAnswer("ok", plain, sizeof(plain)), "a refusal taken");
+	snprintf(line, sizeof(line), "code %s\n", longCode);
+	CHECK(CoopLookupAnswer(line, &out) && out.ip == in.ip && out.port == in.port && out.secret == in.secret, "lookup answer");
+	CHECK(!CoopLookupAnswer("unknown code", &out) && !CoopLookupAnswer("code 00000-00000-00000-00000", &out), "a bad lookup answer taken");
+	return true;
+}
+
+static bool
 TestInviteStar(void)
 {
 	char line[] = "joining AB3DE-FGH1J-KM4NP-QRS5T now, 1A2B3-C4D5E-F6G7H-J8K9M";
@@ -167,6 +205,7 @@ const NetTest natTests[] = {
 	{ "nat: invite code round trip, loose typing, junk, key, topic and tag", TestInviteCode },
 	{ "nat: the signal line", TestSignalLine },
 	{ "nat: a code in a log line starred", TestInviteStar },
+	{ "nat: short code reading, showing, finding and starring; owner, server address and answers", TestShortCode },
 	{ "nat: public addresses, symmetric NAT, the code's address", TestAddresses },
 };
 const int natTestCount = sizeof(natTests) / sizeof(natTests[0]);

@@ -18,6 +18,10 @@ void NatJoinStart(const CoopInvite &code, uint32 now);	// a guest joining by cod
 void NatStop(void);	// hosting or joining stopped: STUN, the poll and the punches end (the host's secret stays for the next hosting)
 // each frame the socket is open, after Receive: the side packets, STUN, punches and the LAN search
 void NatFrame(uint32 now, bool hosting, bool joining);
-bool NatInviteText(char *out, int size);	// the host's code once its public address is known
+// the host's code once its public address is known: the short code once the code server gave one, the long one when it gave none
+bool NatInviteText(char *out, int size);
+// a guest's lookup of a short code (8 characters, CoopShortRead) on the code server, on a thread; NatStop drops it
+void NatLookupStart(const char *plain);
+int NatLookupPoll(CoopInvite *code);	// 2 still asking, 1 found (code), 0 the server knows no such code, -1 no answer; then 0
 const char *NatInviteKey(void);	// the session key of the host's code ("" while not hosting online)
 bool NatTakeNotice(char *out, int size);	// a line for the player, once

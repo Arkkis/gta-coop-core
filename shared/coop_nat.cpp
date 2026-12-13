@@ -152,23 +152,29 @@ CoopInviteDecode(const char *text, CoopInvite *code)
 	return code->ip && code->port;
 }
 
+// a code's shape at t: groups of letters and digits joined by single dashes (len characters in all, a dash every group + 1), standing alone
 static bool
-InviteAt(const char *t)
+CodeShapeAt(const char *text, const char *t, int len, int group)
 {
-	for(int i = 0; i < COOP_INVITE_LEN; i++){
-		bool dash = i % 6 == 5;
+	if(t != text && (isalnum((unsigned char)t[-1]) || t[-1] == '-')) return false;
+	for(int i = 0; i < len; i++){
+		bool dash = i % (group + 1) == group;
 		if(dash ? t[i] != '-' : !isalnum((unsigned char)t[i])) return false;
 	}
-	return !isalnum((unsigned char)t[COOP_INVITE_LEN]) && t[COOP_INVITE_LEN] != '-';
+	return !isalnum((unsigned char)t[len]) && t[len] != '-';
 }
+
+static bool InviteAt(const char *text, const char *t) { return CodeShapeAt(text, t, COOP_INVITE_LEN, INVITE_GROUP); }
+static bool ShortAt(const char *text, const char *t) { return CodeShapeAt(text, t, COOP_SHORT_LEN, COOP_SHORT_CHARS / 2); }
 
 void
 CoopInviteStar(char *text)
 {
 	for(char *t = text; *t; t++){
-		if((t != text && (isalnum((unsigned char)t[-1]) || t[-1] == '-')) || !InviteAt(t)) continue;
-		for(int i = 0; i < COOP_INVITE_LEN; i++) if(t[i] != '-') t[i] = '*';
-		t += COOP_INVITE_LEN - 1;
+		int len = InviteAt(text, t) ? COOP_INVITE_LEN : ShortAt(text, t) ? COOP_SHORT_LEN : 0;
+		if(!len) continue;
+		for(int i = 0; i < len; i++) if(t[i] != '-') t[i] = '*';
+		t += len - 1;
 	}
 }
 
@@ -177,14 +183,82 @@ CoopInviteFind(const char *text, char *out, size_t outSize)
 {
 	if(!text || outSize < COOP_INVITE_LEN + 1) return false;
 	for(const char *t = text; *t; t++){
-		if((t != text && (isalnum((unsigned char)t[-1]) || t[-1] == '-')) || !InviteAt(t)) continue;
+		if(!InviteAt(text, t)) continue;
 		CoopInvite code;
 		snprintf(out, outSize, "%.*s", COOP_INVITE_LEN, t);
 		if(CoopInviteDecode(out, &code)) return true;
 		t += COOP_INVITE_LEN - 1;
 	}
+	for(const char *t = text; *t; t++){
+		char plain[COOP_SHORT_CHARS + 1];
+		if(!ShortAt(text, t)) continue;
+		snprintf(out, outSize, "%.*s", COOP_SHORT_LEN, t);
+		if(CoopShortRead(out, plain, sizeof(plain))) return true;
+		t += COOP_SHORT_LEN - 1;
+	}
 	out[0] = 0;
 	return false;
+}
+
+bool
+CoopShortRead(const char *text, char *out, size_t outSize)
+{
+	if(!text || outSize < COOP_SHORT_CHARS + 1) return false;
+	int n = 0;
+	for(const char *c = text; *c; c++){
+		if(*c == '-' || *c == ' ') continue;
+		int v = CrockfordValue(*c);
+		if(v < 0 || n == COOP_SHORT_CHARS) return false;
+		out[n++] = crockford[v];
+	}
+	out[n] = 0;
+	return n == COOP_SHORT_CHARS;
+}
+
+void
+CoopShortShow(const char *plain, char *out, size_t outSize)
+{
+	snprintf(out, outSize, "%.4s-%.4s", plain, plain + strnlen(plain, 4));
+}
+
+void
+CoopInviteOwner(const char *key, char *out, size_t outSize)
+{
+	std::string text = std::string("coop invite owner 1 ") + key;
+	std::string hash = CoopSha256Hex(text.data(), text.size());
+	snprintf(out, outSize, "%.32s", hash.c_str());
+}
+
+bool
+CoopInviteServerUrl(const char *signalUrl, char *out, size_t outSize)
+{
+	static const char tail[] = "/signal";
+	size_t len = signalUrl ? strlen(signalUrl) : 0;
+	if(len < sizeof(tail) - 1 || strcmp(signalUrl + len - (sizeof(tail) - 1), tail)) return false;
+	int n = snprintf(out, outSize, "%.*s/invite", (int)(len - (sizeof(tail) - 1)), signalUrl);
+	return n > 0 && (size_t)n < outSize;
+}
+
+bool
+CoopShortAnswer(const char *answer, char *plain, size_t plainSize)
+{
+	if(!answer || strncmp(answer, "ok ", 3)) return false;
+	char code[COOP_SHORT_CHARS + 2];
+	snprintf(code, sizeof(code), "%s", answer + 3);
+	size_t len = strlen(code);
+	while(len && (code[len - 1] == '\n' || code[len - 1] == '\r')) code[--len] = 0;
+	return len == COOP_SHORT_CHARS && CoopShortRead(code, plain, plainSize);
+}
+
+bool
+CoopLookupAnswer(const char *answer, CoopInvite *code)
+{
+	if(!answer || strncmp(answer, "code ", 5)) return false;
+	char text[COOP_INVITE_LEN + 2];
+	snprintf(text, sizeof(text), "%s", answer + 5);
+	size_t len = strlen(text);
+	while(len && (text[len - 1] == '\n' || text[len - 1] == '\r')) text[--len] = 0;
+	return len == COOP_INVITE_LEN && CoopInviteDecode(text, code);
 }
 
 void

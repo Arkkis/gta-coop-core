@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """crashd.py -- receives the crash reports players choose to send (docs/CRASHREPORTS.md). Python 3 standard library only.
 
-  crashd.py serve [--port 8740] [--bind 127.0.0.1] [--dir reports] [--per-hour 30] [--signal-per-hour 120]
+  crashd.py serve [--port 8740] [--bind 127.0.0.1] [--dir reports] [--per-hour 30] [--signal-per-hour 120] [--invite-per-hour 60]
+                  [--lookup-per-hour 30] [--test-code XXXXXXXX]
       POST /v1/report: a plain-text body of at most 256 KB that starts with "coop crash report 1" is stored as
       <dir>/<game>/YYYY-MM-DD/HHMMSS-<sha8>.txt (game: iii, vc, sa or other, from the report's "game:" line) and answered "ok <id>". Nothing about the sender is stored or logged: not the
       address (it only keys an in-memory hourly limit, as a salted hash that changes each start), not the headers.
@@ -12,6 +13,12 @@
       "punch a.b.c.d:port", its public address), answered "ok"; GET /v1/signal/<topic>?after=N holds up to 25 s until the topic has a
       line newer than N and answers "seq M" (the newest), then "<seq> <line>" per newer line. Lines live 2 minutes in memory only, at most
       8 per topic and 10000 topics; posts count against their own hourly limit (--signal-per-hour).
+      POST /v1/invite: "<owner> <invite code>" (owner: 32 hex digits the host derives from its code's key; the code: the game's 20
+      characters in four groups) gives that host a short code of 8 Crockford characters, answered "ok XXXXXXXX"; the same owner posting
+      again keeps its short code and refreshes it (the long code may change: its public port moved). "<owner> -" drops it. A short code
+      lives 5 minutes after its last post, in memory only, at most 10000; posts count against --invite-per-hour.
+      GET /v1/invite/XXXXXXXX answers "code <invite code>" or 404; lookups count against --lookup-per-hour, so 40 bits are not guessed.
+      --test-code (tests only): a new short code is this one while it is free.
       Run it behind a TLS proxy (Caddy, nginx) on a public name; it binds to localhost by default.
   crashd.py top [--dir reports] [--days 30]
       The crashes grouped by game, where they happened (the first "CRASH ... at X" line) and plugin version, most first.
@@ -61,6 +68,13 @@ SIGNAL_PER_TOPIC = 8
 SIGNAL_TOPICS = 10000
 SIGNAL_WAIT = 25
 
+CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+INVITE_SHORT = re.compile(r"^/v1/invite/([0-9A-HJKMNP-TV-Z]{8})$")
+INVITE_POST = re.compile(r"^([0-9a-f]{32}) ([0-9A-HJKMNP-TV-Z]{5}(?:-[0-9A-HJKMNP-TV-Z]{5}){3}|-)$")
+INVITE_LINE = 64
+INVITE_KEEP = 300
+INVITE_CODES = 10000
+
 
 class Signals:
     """The invite code's meeting point: per topic, the last few lines posted, each with a sequence number."""
@@ -101,6 +115,46 @@ class Signals:
             return max([after] + [x[0] for x in lines]), [(x[0], x[1]) for x in lines]
 
 
+class Invites:
+    """The short codes: per short code its owner, the long code and when it was posted last; per owner its short code."""
+
+    def __init__(self, test_code):
+        self.lock, self.codes, self.owners, self.test_code = threading.Lock(), {}, {}, test_code
+
+    def expire(self, now):
+        for short, (owner, _, at) in list(self.codes.items()):
+            if now - at >= INVITE_KEEP:
+                del self.codes[short]
+                self.owners.pop(owner, None)
+
+    def post(self, owner, code):
+        """The owner's short code (None: the table is full), or "" when code is "-" (dropped)."""
+        with self.lock:
+            now = time.monotonic()
+            self.expire(now)
+            short = self.owners.get(owner)
+            if code == "-":
+                if short:
+                    del self.codes[short]
+                    del self.owners[owner]
+                return ""
+            if short is None:
+                if len(self.codes) >= INVITE_CODES:
+                    return None
+                short = self.test_code if self.test_code and self.test_code not in self.codes else None
+                while short is None or short in self.codes:
+                    short = "".join(secrets.choice(CROCKFORD) for _ in range(8))
+                self.owners[owner] = short
+            self.codes[short] = (owner, code, now)
+            return short
+
+    def find(self, short):
+        with self.lock:
+            self.expire(time.monotonic())
+            entry = self.codes.get(short)
+            return entry[1] if entry else None
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "crashd/1"
     sys_version = ""
@@ -117,6 +171,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        m = INVITE_SHORT.match(self.path)
+        if m:
+            if not self.server.lookup_limits.allow(self.sender()):
+                return self.reply(429, "too many, try later")
+            code = self.server.invites.find(m.group(1))
+            return self.reply(200, "code " + code) if code else self.reply(404, "unknown code")
         m = SIGNAL_TOPIC.match(self.path)
         if m:
             seq, lines = self.server.signals.wait(m.group(1), int(m.group(2) or 0), SIGNAL_WAIT)
@@ -143,7 +203,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(503, "busy, try later")
         self.reply(200, "ok")
 
+    def post_invite(self):
+        try:
+            size = int(self.headers.get("Content-Length", "-1"))
+        except ValueError:
+            size = -1
+        if size < 1 or size > INVITE_LINE:
+            return self.reply(413, "one line of at most %d bytes" % INVITE_LINE)
+        if not self.server.invite_limits.allow(self.sender()):
+            return self.reply(429, "too many, try later")
+        m = INVITE_POST.match(self.rfile.read(size).decode("ascii", "replace").strip())
+        if not m:
+            return self.reply(400, "not an owner and an invite code")
+        short = self.server.invites.post(m.group(1), m.group(2))
+        if short is None:
+            return self.reply(503, "busy, try later")
+        self.reply(200, ("ok " + short) if short else "ok")
+
     def do_POST(self):
+        if self.path == "/v1/invite":
+            return self.post_invite()
         m = SIGNAL_TOPIC.match(self.path)
         if m and not m.group(2):
             return self.post_signal(m.group(1))
@@ -199,6 +278,7 @@ def serve(a):
     srv = http.server.ThreadingHTTPServer((a.bind, a.port), Handler)
     srv.dir, srv.limits = a.dir, Limits(a.per_hour)
     srv.signals, srv.signal_limits = Signals(), Limits(a.signal_per_hour)
+    srv.invites, srv.invite_limits, srv.lookup_limits = Invites(a.test_code), Limits(a.invite_per_hour), Limits(a.lookup_per_hour)
     srv.daemon_threads = True
     os.makedirs(a.dir, exist_ok=True)
     print("crashd: %s:%d, reports in %s" % (a.bind, a.port, os.path.abspath(a.dir)), flush=True)
@@ -255,6 +335,12 @@ def bugs(a):
         print("%s  %s  %-28s %s" % (bid, when, " ".join(f[:-4] for f in files), note[:100]))
 
 
+def short_code(text):
+    if not re.fullmatch(r"[0-9A-HJKMNP-TV-Z]{8}", text):
+        raise argparse.ArgumentTypeError("8 Crockford characters, upper case")
+    return text
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -264,6 +350,9 @@ def main():
     s.add_argument("--dir", default="reports")
     s.add_argument("--per-hour", type=int, default=30)
     s.add_argument("--signal-per-hour", type=int, default=120)
+    s.add_argument("--invite-per-hour", type=int, default=60)
+    s.add_argument("--lookup-per-hour", type=int, default=30)
+    s.add_argument("--test-code", type=short_code)
     t = sub.add_parser("top")
     t.add_argument("--dir", default="reports")
     t.add_argument("--days", type=int, default=30)

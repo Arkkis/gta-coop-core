@@ -56,6 +56,8 @@ char CCoop::key[32];
 static bool entryHidden;		// the box holds the saved address, shown as a label until the player edits it
 static char entryText[COOP_HOST_NAME];		// address being typed for F10
 static char joinText[COOP_HOST_NAME];		// the address being joined (shown while connecting)
+static bool codeLookup;		// joining by short code: the code server is being asked for the host's invite code
+static char lookupText[COOP_HOST_NAME];	// what was typed: a short code without its dash may be a host name after all
 static bool addrShown;		// the waiting screens show addresses (F7); hidden by default, for streams and screenshots
 static char shownLine[160];	// the address line last drawn (LogShownLine)
 // the F keys: the default actions' numbers as FJust counts them (host, join, online; CCoop::keys is indexed from the first), and the last F
@@ -912,15 +914,10 @@ StartJoinByCode(const CoopInvite &code, uint32 now)
 	printf("[COOP] joining by invite code\n");
 }
 
-static void
 // "host[:port][/key]": the key is the host's the settings file [CoOp] Key (mixed into the version: without it nothing links)
-StartJoin(const char *text, uint32 now)
+static void
+StartJoinAddress(const char *text, uint32 now)
 {
-	CoopInvite code;
-	if(CoopInviteDecode(text, &code)){
-		StartJoinByCode(code, now);
-		return;
-	}
 	char addr[COOP_HOST_NAME];
 	snprintf(addr, sizeof(addr), "%s", text);
 	if(char *k = strchr(addr, '/')){
@@ -948,6 +945,52 @@ StartJoin(const char *text, uint32 now)
 		printf("[COOP] joining %s\n", addr);
 	}else
 		JoinFailed("COULD NOT OPEN A CONNECTION.");
+}
+
+// an invite code, a short code (looked up on the code server: ResolveJoin) or an address
+static void
+StartJoin(const char *text, uint32 now)
+{
+	CoopInvite code;
+	char plain[COOP_SHORT_CHARS + 1];
+	codeLookup = false;
+	if(CoopInviteDecode(text, &code)){
+		StartJoinByCode(code, now);
+		return;
+	}
+	if(!CoopShortRead(text, plain, sizeof(plain))){
+		StartJoinAddress(text, now);
+		return;
+	}
+	snprintf(lookupText, sizeof(lookupText), "%s", text);
+	snprintf(joinText, sizeof(joinText), "%s", "INVITE CODE");
+	codeLookup = true;
+	coopState = COOP_JOINING;
+	isHost = false;
+	NatLookupStart(plain);
+	Say("LOOKING UP THE INVITE CODE.");
+	printf("[COOP] joining by short invite code: asking the code server\n");
+}
+
+// guest: the code server's answer to a short code: the invite code joins; a code it does not know may still be a host name typed
+// without a dot
+static void
+LookupFrame(uint32 now)
+{
+	CoopInvite code;
+	int r = NatLookupPoll(&code);
+	if(r == 2) return;
+	codeLookup = false;
+	if(r == 1){
+		printf("[COOP] invite: the code server knew the short code\n");
+		StartJoinByCode(code, now);
+	}else if(r == 0 && !strchr(lookupText, '-')){
+		printf("[COOP] invite: the code server knows no such short code: joining it as a name\n");
+		StartJoinAddress(lookupText, now);
+	}else{
+		printf("[COOP] invite: %s\n", r == 0 ? "the code server knows no such short code" : "no answer from the code server");
+		JoinFailed(r == 0 ? "UNKNOWN INVITE CODE." : "COULD NOT REACH THE CODE SERVER.");
+	}
 }
 
 // aimlock (test builds): an instant-hit shot's target, from the game's shot line
@@ -1464,6 +1507,11 @@ ReadyFrame(CPad *pad, uint32 now)
 static bool
 ResolveJoin(uint32 now)
 {
+	if(codeLookup){
+		if(coopState == COOP_JOINING) LookupFrame(now);
+		else codeLookup = false;
+		return true;
+	}
 	if(coopState == COOP_JOINING && !HavePeer()){
 		int r = ResolvePoll();
 		if(r == 2) return true;

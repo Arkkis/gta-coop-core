@@ -1,6 +1,7 @@
 // tools/nettest: joining by invite code on the game socket (shared/coop_natlink.cpp) against tools/fake-stun.py and the local crashd's
 // /v1/signal (server/crashd.py), all on 127.0.0.1: the host's code from STUN, its punch towards a posted guest, its answer to a LAN search,
-// the symmetric router's notice; the guest's post of its public address and its LAN search finding the host.
+// the symmetric router's notice; the short code from the code server (/v1/invite), its lookup and its end, the long code without it; the
+// guest's post of its public address and its LAN search finding the host.
 #include "nettest.h"
 #include "../../shared/coop_natlink.h"
 #include <fcntl.h>
@@ -129,11 +130,20 @@ HostSide(NatServers &s, int gamePort)
 	setenv("COOP_STUN", stunAt, 1);
 	CHECK(OpenSocket(true), "the host's socket did not open on port %d", gamePort);
 	NatHostStart(NowMs());
-	char code[32] = "";
-	for(int i = 0; i < 300 && !NatInviteText(code, sizeof(code)); i++) Pump(true, false);
-	CHECK(code[0], "no invite code within 3 s of STUN");
-	CoopInvite decoded;
-	CHECK(CoopInviteDecode(code, &decoded), "the host's code does not decode: %s", code);
+	char shown[32] = "";
+	for(int i = 0; i < 300 && !NatInviteText(shown, sizeof(shown)); i++) Pump(true, false);
+	CHECK(shown[0], "no invite code within 3 s of STUN");
+	// the code server gave a short code; a lookup of it answers the long one
+	char plain[COOP_SHORT_CHARS + 1];
+	CHECK(strlen(shown) == COOP_SHORT_LEN && CoopShortRead(shown, plain, sizeof(plain)), "the host shows no short code: %s", shown);
+	CoopInvite decoded = {};
+	int found = 2;
+	NatLookupStart(plain);
+	for(int i = 0; i < 300 && found == 2; i++){
+		Nap(10);
+		found = NatLookupPoll(&decoded);
+	}
+	CHECK(found == 1, "the short code's lookup answered %d", found);
 	CHECK(decoded.ip == 0xCB007107u && decoded.port == gamePort, "the code names %08x:%u, not 203.0.113.7:%d", decoded.ip, decoded.port, gamePort);
 	CHECK(decoded.secret == 0xABCDEF012345ull, "the code's secret %llx is not COOP_INVITESECRET's", (unsigned long long)decoded.secret);
 	char key[16];
@@ -178,10 +188,21 @@ HostSide(NatServers &s, int gamePort)
 	close(guestSocket);
 	CHECK(answers == 1, "%d LAN answers, not one (the wrong tag answered, or the right one not)", answers);
 	NatStop();
+	// hosting stopped: the short code is gone from the server
+	found = 2;
+	for(int round = 0; round < 20 && found != 0; round++){
+		NatLookupStart(plain);
+		for(int i = 0; i < 300 && (found = NatLookupPoll(&decoded)) == 2; i++) Nap(10);
+		if(found) Nap(50);
+	}
+	CHECK(found == 0, "the short code outlived the hosting (lookup %d)", found);
 
-	// a router that maps each destination to its own port: the host is told
+	// a router that maps each destination to its own port: the host is told; a code server that does not answer: the long code is shown
 	snprintf(stunAt, sizeof(stunAt), "127.0.0.1:%d,127.0.0.1:%d", s.base + 2, s.base + 3);
 	setenv("COOP_STUN", stunAt, 1);
+	char deadUrl[64];
+	snprintf(deadUrl, sizeof(deadUrl), "http://127.0.0.1:%d/v1/signal", s.base + 5);
+	setenv("COOP_SIGNALURL", deadUrl, 1);
 	NatHostStart(NowMs());
 	bool told = false;
 	for(int i = 0; i < 300 && !told; i++){
@@ -189,6 +210,10 @@ HostSide(NatServers &s, int gamePort)
 		told = NatTakeNotice(notice, sizeof(notice));
 	}
 	CHECK(told && strstr(notice, "CHANGES PORTS"), "no notice for a symmetric router");
+	shown[0] = 0;
+	for(int i = 0; i < 300 && !NatInviteText(shown, sizeof(shown)); i++) Pump(true, false);
+	CHECK(strlen(shown) == COOP_INVITE_LEN && CoopInviteDecode(shown, &decoded), "no long code without the code server: [%s]", shown);
+	setenv("COOP_SIGNALURL", s.signalUrl, 1);
 	NatStop();
 	CloseSocket();
 	return true;
@@ -256,7 +281,7 @@ TestNatLink(void)
 	setenv("COOP_INVITESECRET", "abcdef012345", 1);
 	setenv("COOP_PUNCHANY", "1", 1);
 	bool ok = COOP_PORT == s.base + 6;
-	if(!ok) printf("    FAIL: COOP_PORT was read (%d) before this test set it\n", COOP_PORT);
+	if(!ok) printf("    FAIL: COOP_PORT was read (%d) before this test set it\n", COOP_PORT);	// style-ok: log-prefix, a test result line
 	ok = ok && HostSide(s, s.base + 6) && GuestSide(s);
 	StopServers(s);
 	unsetenv("COOP_STUN");
@@ -267,6 +292,6 @@ TestNatLink(void)
 }
 
 const NetTest natlinkTests[] = {
-	{ "invite code on the socket: STUN, signal post and punch, LAN search, symmetric notice (fake-stun.py, crashd)", TestNatLink },
+	{ "invite code on the socket: STUN, short code, signal post and punch, LAN search, symmetric notice (fake-stun.py, crashd)", TestNatLink },
 };
 const int natlinkTestCount = sizeof(natlinkTests) / sizeof(natlinkTests[0]);

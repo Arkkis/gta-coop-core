@@ -33,10 +33,11 @@ bool CoopInviteEncode(const CoopInvite &code, char *out, size_t outSize);
 // the dashes, spaces and case do not count, O reads as 0, I and L as 1; false for another length, U or any other character, another
 // version, address 0 or port 0
 bool CoopInviteDecode(const char *text, CoopInvite *code);
-// every invite code in a line of text starred (XXXXX-XXXXX-XXXXX-XXXXX of letters and digits): a log never holds one
+// every invite code in a line of text starred (XXXXX-XXXXX-XXXXX-XXXXX of letters and digits, and the short XXXX-XXXX): a log never
+// holds one
 void CoopInviteStar(char *text);
-// the first invite code that decodes in a text (a pasted chat line: "join me: abcde-..."), copied to out (COOP_INVITE_LEN + 1);
-// false when there is none
+// the first invite code that decodes in a text (a pasted chat line: "join me: abcde-..."), else the first short code in its XXXX-XXXX
+// shape, copied to out (COOP_INVITE_LEN + 1); false when there is none
 bool CoopInviteFind(const char *text, char *out, size_t outSize);
 // the session key of a code's link: the secret's 12 lower-case hex characters (out holds 13)
 void CoopInviteKey(uint64_t secret, char *out, size_t outSize);
@@ -44,6 +45,20 @@ void CoopInviteKey(uint64_t secret, char *out, size_t outSize);
 void CoopInviteTopic(const char *key, char *out, size_t outSize);
 // the tag a punch or LAN packet carries: 8 bytes of SHA-256 over "coop punch 1 <key>", so a stray packet is not taken as the host
 uint64_t CoopInviteTag(const char *key);
+
+// ---- the short code: 8 Crockford characters the code server (the crash server's /v1/invite) maps to the host's invite code while the
+// host keeps it registered; shown and typed as XXXX-XXXX
+#define COOP_SHORT_CHARS 8
+#define COOP_SHORT_LEN 9	// with its dash
+// typed text as a short code: case, dashes and spaces ignored, O read as 0 and I or L as 1; out gets the 8 characters, no dash
+bool CoopShortRead(const char *text, char *out, size_t outSize);
+void CoopShortShow(const char *plain, char *out, size_t outSize);	// the 8 characters as XXXX-XXXX
+// the host's name for its registration (32 hex digits from the code's key: only the host that holds the key refreshes or drops it)
+void CoopInviteOwner(const char *key, char *out, size_t outSize);
+// the code server's address beside the signal server's: ".../signal" -> ".../invite"; false for any other address
+bool CoopInviteServerUrl(const char *signalUrl, char *out, size_t outSize);
+bool CoopShortAnswer(const char *answer, char *plain, size_t plainSize);	// the server's "ok XXXXXXXX" to a registration
+bool CoopLookupAnswer(const char *answer, CoopInvite *code);	// its "code <invite code>" to a lookup
 
 // ---- the packets beside the link's: magic, then the code's tag (CoopInviteTag), then for a LAN packet its kind
 #define COOP_PUNCH_MAGIC 0x314E5550u	// "PUN1": the host towards the guest's public address, opening its router for the guest's packets
