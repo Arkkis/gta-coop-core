@@ -41,8 +41,19 @@ TrackPlayerModel(void)
 	for(; name[i] && i < (int)sizeof(outfit) - 1; i++) outfit[i] = tolower(name[i]);
 	outfit[i] = '\0';
 }
+// an extra's model for the avatar (CoopApi.avatarModel), "": none
+static char extraModel[24];
+bool
+PluginAvatarModel(const char *name)
+{
+	if(name && !HaveSpecial(name)) return false;
+	snprintf(extraModel, sizeof(extraModel), "%s", name ? name : "");
+	return true;
+}
+
 // a mission's outfit change: the guest's packets say so a round trip later
 static const char *RemoteOutfit(void) {
+	if(extraModel[0]) return extraModel;
 	if(isHost && host.link.guestOutfitAt && (int32)(NowMs() - host.link.guestOutfitAt) < 1500) return host.link.guestOutfit;
 	return remote.outfit[0] ? remote.outfit : "player";
 }

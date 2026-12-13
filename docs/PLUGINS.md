@@ -37,6 +37,10 @@ per-frame path allocates. Vice City is the judged game; the III plugin carries t
 - Queries: `role()` (none, host, guest), `linked()`, `localPed()` and `otherPed()` (script handles, `CPools::GetPedRef`; -1: none; the
   other player's is its avatar here), `nowMs()` (co-op's wall clock: runs in menus and cutscenes, never 0), `log(id, text)` (one line
   `[name] text` in co-op's log).
+- The avatar's model: `avatarModel(id, name)` dresses the other player's avatar here in the ped model `name` (a special model in the
+  game's image, found as a mission's outfit is) in place of the outfit the other player's packets name; `NULL` or `""` gives it back.
+  1: taken; 0 (logged): no such model here, or not a model name. Co-op keeps it until it is set again (a lost link does not clear it).
+  Added within interface 1, so an older co-op's table ends before it: use it only when `size` reaches past it.
 
 Refused, logged as `[COOP] plugin <name> refused (interface N): <why>`: a newer interface, a bad name or one taken, a bit, tag or kind
 outside its range or another extra's, a block or events without a feature bit or their callbacks, more than `COOP_PLUGINS_MAX` (8), and
@@ -73,6 +77,7 @@ table is where they are handed out; first come, never reused.
 |---|---|---|---|
 | sample (`sample/coopsample.c`, test only) | 31 | 255 | 255 |
 | 100% checklist (`Arkkis/gta-100-progress-asi`: `gta3-100`, `gtavc-100`) | 16 | 128 | none |
+| Player Select, player models (`Arkkis/playerselect`: `playerselect-iii`, `playerselect-vc`) | 17 | none | 128 |
 
 ## What each extra needs (the COOP_EXTRAS code before it left the shared files)
 | extra | uses | still missing |
@@ -80,7 +85,7 @@ table is where they are handed out; first come, never reused.
 | autosave after a mission | a frame point (the extra watches `CStats::MissionsPassed` itself, as the plugin's `MissionPassedWatch`), `role()` (the host saves) | nothing |
 | rear-mirror key | `COOP_POINT_POST_WORLD` (the pose after the world step), its own keys | nothing (local only) |
 | package and stunt hints | a block or event (host -> guest: the areas), `role()` | a draw point: the hint areas are drawn on the radar, inside a draw co-op's plugin already hooks |
-| skins / player models | `localPed()`, `otherPed()`, an event (the skin's name, <= 28 bytes) | the avatar is re-dressed by co-op (`DressAvatar`): a way to name the avatar's model; the original exe has no skinned player models |
+| skins / player models | `localPed()`, `otherPed()`, an event (the skin's name, <= 28 bytes) `avatarModel()` | none (standard ped models only: the original exe has no skinned player models) |
 | partner in cutscenes | `otherPed()`, `role()` | a cutscene notification and a way to add a body to the guest's replayed cutscene: co-op's cutscene replay patches the cutscene manager's sites |
 | Dodo flare runs | a block (spots, flares, the plane's path) and events (a purchase), frame points, both peds | a charge on the shared wallet, keeping its plane out of the host's mirror list (each game flies its own), a draw point (radar marks, the spots' pickups) |
 

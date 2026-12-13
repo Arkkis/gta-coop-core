@@ -32,5 +32,7 @@ int PluginRole(void);	// COOP_ROLE_*: hosting or linked as the host, joining or 
 bool PluginLinked(void);
 int32 PluginLocalPed(void);	// the local player's ped as a script handle, -1: none
 int32 PluginOtherPed(void);	// the other player's avatar here, -1: none
+// the avatar wears the special model `name` in place of the other player's outfit (nil: the outfit again); false: no such model
+bool PluginAvatarModel(const char *name);
 uint32 NowMs(void);
 void PluginScan(void);	// every module of the process exporting CoopPluginInit gets it called with CoopPluginApiFor's export

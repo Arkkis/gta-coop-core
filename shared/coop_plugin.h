@@ -91,6 +91,11 @@ typedef struct CoopApi {
 	int32_t (COOP_PLUGIN_CALL *otherPed)(void);	/* the other player's avatar ped here, -1: none */
 	uint32_t (COOP_PLUGIN_CALL *nowMs)(void);	/* co-op's wall clock in ms (runs in menus and cutscenes; never 0) */
 	void (COOP_PLUGIN_CALL *log)(int32_t id, const char *text);	/* one line in co-op's log: "[name] text" */
+	/* Added within interface 1: present when size reaches past it (an older co-op's table ends before it).
+	 * The other player's avatar here wears the ped model of this name (a special model in the game's image, as a mission's outfit is)
+	 * in place of the outfit the other player's packets name; NULL or "" gives the avatar back to its outfit. 1: taken; 0 (logged): no
+	 * such model here, or a name co-op refuses. Not cleared by co-op (set it again after a link is lost if it should change) */
+	int32_t (COOP_PLUGIN_CALL *avatarModel)(int32_t id, const char *name);
 } CoopApi;
 
 typedef const CoopApi *(COOP_PLUGIN_CALL *CoopPluginApiFn)(uint32_t interfaceVersion);

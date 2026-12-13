@@ -53,6 +53,14 @@ int PluginRole(void) { return fakeRole; }
 bool PluginLinked(void) { return fakeLinked; }
 int32 PluginLocalPed(void) { return 7; }
 int32 PluginOtherPed(void) { return 9; }
+static char avatarModel[24];	// what the registry last gave the avatar's model ("": the outfit)
+bool
+PluginAvatarModel(const char *name)
+{
+	if(name && !strcmp(name, "missing")) return false;
+	snprintf(avatarModel, sizeof(avatarModel), "%s", name ? name : "");
+	return true;
+}
 void PluginScan(void) { scans++; }
 
 // ---- an extra
@@ -288,11 +296,26 @@ TestLinkEvents(void)
 	return true;
 }
 
+static bool
+TestAvatarModel(void)
+{
+	CHECK(api->size >= offsetof(CoopApi, avatarModel) + sizeof(api->avatarModel), "the table reaches the avatar model call");
+	CHECK(api->avatarModel(sample, "nico") == 1 && !strcmp(avatarModel, "nico"), "the avatar wears an extra's model");
+	CHECK(api->avatarModel(sample, "missing") == 0 && !strcmp(avatarModel, "nico"), "a model not here is refused, the last kept");
+	CHECK(api->avatarModel(sample, "bad name") == 0 && api->avatarModel(sample, "a123456789012345678901234") == 0,
+		"a name with a space or too long is refused");
+	CHECK(api->avatarModel(-1, "nico") == 0 && api->avatarModel(99, "nico") == 0, "an id the registry does not have is refused");
+	CHECK(api->avatarModel(sample, "") == 1 && !avatarModel[0], "an empty name gives the avatar back to its outfit");
+	CHECK(api->avatarModel(sample, "nico") == 1 && api->avatarModel(sample, NULL) == 1 && !avatarModel[0], "so does NULL");
+	return true;
+}
+
 const NetTest pluginTests[] = {
 	{ "extras: the interface version (an extra built for a newer one gets no table)", TestApiVersion },
 	{ "extras: every refusal of a registration, ranges and names taken, the registry full", TestRefusals },
 	{ "extras: an extra's block bounded both ways, only from a player who has it", TestBlockBounds },
 	{ "extras: events sent only to a player who has it, kinds and lengths checked, 28 bytes in", TestEvents },
 	{ "extras: link events from the role and the link, frame points", TestLinkEvents },
+	{ "extras: an extra names the avatar's model (a model not here, a bad name, an unknown id refused; empty gives it back)", TestAvatarModel },
 };
 const int pluginTestCount = (int)(sizeof(pluginTests)/sizeof(pluginTests[0]));

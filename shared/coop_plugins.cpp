@@ -34,6 +34,7 @@ static int32 COOP_PLUGIN_CALL LocalPed(void) { return PluginLocalPed(); }
 static int32 COOP_PLUGIN_CALL OtherPed(void) { return PluginOtherPed(); }
 static uint32 COOP_PLUGIN_CALL Now(void) { return NowMs(); }
 static void COOP_PLUGIN_CALL PluginLog(int32 id, const char *text);
+static int32 COOP_PLUGIN_CALL AvatarModel(int32 id, const char *name);
 
 static const CoopApi api = {
 	COOP_PLUGIN_INTERFACE,
@@ -46,7 +47,8 @@ static const CoopApi api = {
 	LocalPed,
 	OtherPed,
 	Now,
-	PluginLog
+	PluginLog,
+	AvatarModel
 };
 
 const CoopApi *
@@ -229,6 +231,24 @@ PluginLog(int32 id, const char *text)
 	snprintf(line, sizeof(line), "%s", text ? text : "");
 	for(char *c = line; *c; c++) if((unsigned char)*c < ' ') *c = ' ';	// one line each: no newline of the extra's splits it
 	printf("[%s] %s\n", p ? p->name : "unregistered extra", line);	// style-ok: log-prefix: an extra's own line carries its name
+}
+
+static int32 COOP_PLUGIN_CALL
+AvatarModel(int32 id, const char *name)
+{
+	PluginRow *p = Row(id);
+	if(!p) return 0;
+	if(name && !name[0]) name = NULL;
+	if(name && !NameOK(name)){	// a model name is at most 23 characters, as an extra's name is
+		printf("[COOP] plugin %s: avatar model refused: not a model name\n", p->name);
+		return 0;
+	}
+	if(!PluginAvatarModel(name)){
+		printf("[COOP] plugin %s: avatar model %s refused: no such model here\n", p->name, name);
+		return 0;
+	}
+	printf("[COOP] plugin %s: the avatar wears %s\n", p->name, name ? name : "the other player's outfit");
+	return 1;
 }
 
 // every extra's link callback
