@@ -46,8 +46,8 @@ static_assert(offsetof(CoopPacket, shake) == sizeof(CoopWireHead), "the handshak
 
 // what must be the same in both games for any link: the game, its data files and the session key. The protocol and the features are
 // agreed in the handshake (Receive), not hashed: a build that only adds optional data still links with the one before
-uint32
-MyVersion(void)
+static uint32
+VersionWithKey(const char *key)
 {
 	// fixed for the process. The session key is mixed in per call (it changes with the join address)
 	static uint32 base;
@@ -65,7 +65,31 @@ MyVersion(void)
 		base = CoopVersionBase(COOP_GAME_NAME, sizes, 2);
 	}
 	// the session key: a peer without the same one reads as a version mismatch and is dropped before it is adopted (COOP_FAKEVERSION: test only)
-	return CoopVersionMix(base, CCoop::key, fakeVersion);
+	return CoopVersionMix(base, key, fakeVersion);
+}
+
+uint32 MyVersion(void) { return VersionWithKey(CCoop::key); }
+
+// a host waiting online with a code takes a guest that joined by the code as well as one with its own key: the code's secret is then this
+// link's key (both sides mix it into every packet's version)
+static bool
+TakesInviteKey(uint32 version)
+{
+	const char *inviteKey = NatInviteKey();
+	if(!isHost || coopState != COOP_HOSTING || HavePeer() || !inviteKey[0] || version != VersionWithKey(inviteKey)) return false;
+	if(!host.inviteKeyTaken) snprintf(host.keyBeforeInvite, sizeof(host.keyBeforeInvite), "%s", CCoop::key);
+	host.inviteKeyTaken = true;
+	snprintf(CCoop::key, sizeof(CCoop::key), "%s", inviteKey);
+	printf("[COOP] a guest joined by the invite code: the code's key is this link's\n");
+	return true;
+}
+
+void
+RestoreKeyAfterInvite(void)
+{
+	if(!host.inviteKeyTaken) return;
+	host.inviteKeyTaken = false;
+	snprintf(CCoop::key, sizeof(CCoop::key), "%s", host.keyBeforeInvite);
 }
 
 // ---------------------------------------------------------------- the wire: what this side advertises, what both have, the blocks
@@ -1239,7 +1263,8 @@ Receive(void)
 			dbgBadPeer++;
 			continue;
 		}
-		if(head.version != MyVersion()){	// another game, other game files or another key: refuse instead of showing a subtly wrong world
+		// another game, other game files or another key: refuse instead of showing a subtly wrong world
+		if(head.version != MyVersion() && !TakesInviteKey(head.version)){
 			if(SayVersionMismatch())
 				printf("[COOP] VERSION MISMATCH: theirs %08x, mine %08x (version " COOP_VERSION ")\n", head.version, MyVersion());
 			continue;

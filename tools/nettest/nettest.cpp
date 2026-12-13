@@ -412,6 +412,8 @@ main(void)
 	for(int i = 0; i < pluginTestCount; i++) run(pluginTests[i].name, pluginTests[i].fn);
 	for(int i = 0; i < crashTestCount; i++) run(crashTests[i].name, crashTests[i].fn);
 	for(int i = 0; i < updateTestCount; i++) run(updateTests[i].name, updateTests[i].fn);
+	for(int i = 0; i < natTestCount; i++) run(natTests[i].name, natTests[i].fn);
+	for(int i = 0; i < natlinkTestCount; i++) run(natlinkTests[i].name, natlinkTests[i].fn);
 	printf("%d tests, %d failed checks\n", n, failures);
 	return failures;
 }

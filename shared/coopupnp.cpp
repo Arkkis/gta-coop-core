@@ -14,6 +14,7 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static std::string status;
 static bool running, mapped;
 static int mappedPort;
+static uint32_t externalIp;	// host order, 0 unknown; under lock
 struct Endpoint { std::string host, path, svc; int port; };	// the router's control URL and service (Soap)
 static Endpoint ep;	// written by the worker before Done(), read under the lock after
 static pthread_t thread;
@@ -36,6 +37,15 @@ Done(bool isMapped, int port)
 	mappedPort = port;
 	running = false;
 	pthread_mutex_unlock(&lock);
+}
+
+bool
+CoopUpnpExternal(uint32_t *ip)
+{
+	pthread_mutex_lock(&lock);
+	*ip = mapped ? externalIp : 0;
+	pthread_mutex_unlock(&lock);
+	return *ip != 0;
 }
 
 const char*
@@ -392,6 +402,12 @@ SayExternalAddress(int port, const Endpoint &mine)
 	char tmp[200];
 	std::string r = Soap(mine, "GetExternalIPAddress", "");
 	std::string ip = Between(r, "<NewExternalIPAddress>", "</NewExternalIPAddress>");
+	in_addr a;
+	if(!ip.empty() && inet_pton(AF_INET, ip.c_str(), &a) == 1){
+		pthread_mutex_lock(&lock);
+		externalIp = ntohl(a.s_addr);
+		pthread_mutex_unlock(&lock);
+	}
 	if(ip.empty()){
 		snprintf(tmp, sizeof(tmp), "PORT OPEN, BUT THE ROUTER WOULD NOT SAY ITS ADDRESS.");
 	}else if(PrivateAddress(ip)){
@@ -454,6 +470,7 @@ TakeMapping(void)	// nil: nothing mapped
 	pthread_mutex_lock(&lock);
 	StopJob *j = mapped ? new StopJob{ ep, mappedPort } : NULL;
 	mapped = false;
+	externalIp = 0;
 	pthread_mutex_unlock(&lock);
 	if(j) SetStatus("");
 	return j;

@@ -148,6 +148,9 @@ struct SeatClaimSeen {
 // Who owns what. The host runs the world and the guest's stand-ins, the guest keeps the mirrors. New state goes to the side that writes it, or stays a plain
 // static when both sides do.
 struct CoopHost {
+	// a guest joined by the invite code: the code's key became this link's (TakesInviteKey); the host's own is given back when it ends
+	char keyBeforeInvite[32];
+	bool inviteKeyTaken;
 	// (the engine remembers 20 collected: NUMCOLLECTEDPICKUPS; 32 divides the uint8 count's wrap)
 	// pickups the guest took (HAS_PICKUP_BEEN_COLLECTED ids): their info help goes to the guest
 	uint32 guestPickups[32]; uint8 guestPickupAt;

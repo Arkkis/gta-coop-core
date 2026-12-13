@@ -32,6 +32,33 @@ CoopIniInt(const char *section, const char *key, int def)
 }
 
 void
+CoopIniString(const char *section, const char *key, const char *def, char *out, int size)
+{
+	snprintf(out, size, "%s", def);
+	HMODULE self = NULL;
+	char path[MAX_PATH];
+	if(!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)CoopIniInt, &self)
+		|| !GetModuleFileNameA(self, path, sizeof(path)))
+		return;
+	char *dot = strrchr(path, '.');
+	if(!dot) return;
+	snprintf(dot, sizeof(path) - (size_t)(dot - path), ".ini");
+	GetPrivateProfileStringA(section, key, def, out, (DWORD)size, path);
+}
+
+bool
+CoopRandom(void *out, int size)
+{
+	// RtlGenRandom, advapi32's SystemFunction036: no import library needed, there since XP
+	typedef BOOLEAN (WINAPI *GenRandom)(PVOID, ULONG);
+	HMODULE m = LoadLibraryA("advapi32.dll");	// asked once a hosting: no need to keep the function
+	GenRandom gen = m ? (GenRandom)GetProcAddress(m, "SystemFunction036") : NULL;
+	return gen && gen(out, (ULONG)size);
+}
+
+void CoopSleepMs(int ms) { Sleep(ms); }
+
+void
 CoopNonBlock(int fd)
 {
 	u_long on = 1;
@@ -404,6 +431,19 @@ CoopDpiAware(void)	// the first call sets it; later ones return what that did
 
 void CoopNetInit(void) {}
 int CoopIniInt(const char *, const char *, int def) { return def; }
+void CoopIniString(const char *, const char *, const char *def, char *out, int size) { snprintf(out, size, "%s", def); }
+
+bool
+CoopRandom(void *out, int size)
+{
+	FILE *f = fopen("/dev/urandom", "rb");
+	if(!f) return false;
+	bool ok = fread(out, 1, size, f) == (size_t)size;
+	fclose(f);
+	return ok;
+}
+
+void CoopSleepMs(int ms) { usleep(ms * 1000); }
 
 void
 CoopMkdir(const char *dir)

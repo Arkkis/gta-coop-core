@@ -1,6 +1,7 @@
 // The co-op transport (coop_transport.h): socket, net thread, peer, address lookup, packing, test lag and loss, byte counts, wall clock.
 #include "coop_transport.h"
 #include "coop_rules.h"	// the time compares (CoopWithin, CoopEveryAt)
+#include "coop_nat.h"	// what a side packet looks like
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -196,8 +197,81 @@ UnzipZeros(const uint8 *in, int n, uint8 *out, int cap)
 	return o;
 }
 
-int	// the next packet for Receive: from the thread's ring, else the socket; unpacked; sets arrivedMs
+// side packets, read on the main thread only (NextPacket sets them aside as it meets them)
+struct SidePacket {
+	int len;
+	sockaddr_in from;
+	uint8 data[COOP_SIDE_PACKET];
+};
+#define SIDE_QUEUE 8
+static SidePacket sideQueue[SIDE_QUEUE];
+static int sideCount;
+
+static bool
+IsSidePacket(const uint8 *buf, int n)
+{
+	uint32 magic = 0;
+	if(n >= 4) memcpy(&magic, buf, 4);
+	if(magic == COOP_PUNCH_MAGIC || magic == COOP_LAN_MAGIC) return true;
+	// a STUN message's length field counts what follows its head: a game packet matching cookie and length by chance is not a worry
+	return CoopStunLooksLike(buf, n) && (buf[2] << 8 | buf[3]) == n - COOP_STUN_HEAD;
+}
+
+static void
+KeepSidePacket(const uint8 *buf, int n, const sockaddr_in &from)
+{
+	if(sideCount == SIDE_QUEUE) return;	// nobody is reading them: the oldest are kept, they are as good as these
+	SidePacket &p = sideQueue[sideCount++];
+	p.len = n < COOP_SIDE_PACKET ? n : COOP_SIDE_PACKET;
+	memcpy(p.data, buf, p.len);
+	p.from = from;
+}
+
+int
+NextSidePacket(uint8 *buf, int cap, sockaddr_in &from)
+{
+	if(!sideCount) return -1;
+	int n = sideQueue[0].len < cap ? sideQueue[0].len : cap;
+	memcpy(buf, sideQueue[0].data, n);
+	from = sideQueue[0].from;
+	sideCount--;
+	memmove(sideQueue, sideQueue + 1, sideCount * sizeof(sideQueue[0]));
+	return n;
+}
+
+bool SocketOpen(void) { return sock >= 0; }
+
+bool
+SendTo(const void *buf, int len, const sockaddr_in &to)
+{
+	if(sock < 0 || len < 4) return false;
+	uint32 magic;
+	memcpy(&magic, buf, 4);
+	CountOut(magic, len, len);
+	return sendto(sock, (const char*)buf, len, 0, (const sockaddr*)&to, sizeof(to)) == len;
+}
+
+void
+AllowBroadcast(void)
+{
+	int on = 1;
+	if(sock >= 0) setsockopt(sock, SOL_SOCKET, SO_BROADCAST, (const char*)&on, sizeof(on));
+}
+
+static int NextLinkPacket(uint8 *buf, int cap, sockaddr_in &from);
+
+int	// the next packet for Receive, side packets set aside
 NextPacket(uint8 *buf, int cap, sockaddr_in &from)
+{
+	for(;;){
+		int n = NextLinkPacket(buf, cap, from);
+		if(n < 0 || !IsSidePacket(buf, n)) return n;
+		KeepSidePacket(buf, n, from);
+	}
+}
+
+static int	// the next packet: from the thread's ring, else the socket; unpacked; sets arrivedMs
+NextLinkPacket(uint8 *buf, int cap, sockaddr_in &from)
 {
 	int n = -1;
 	if(!netThreadOn){
@@ -366,6 +440,7 @@ CloseSocket(void)
 	if(sock >= 0) CoopCloseSock(sock);
 	sock = -1;
 	havePeer = false;
+	sideCount = 0;
 	lagCount = 0;	// the test lag queue's packets were the old link's: a relink sent them to the new peer
 }
 

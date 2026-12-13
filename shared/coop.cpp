@@ -68,6 +68,7 @@ static char shownLine[160];	// the address line last drawn (LogShownLine)
 // the waiting screens' own keys, GetFJustDown's numbers (F7 shows or hides the addresses, F8 stops a join that is still connecting): clear of
 // F9-F11 and of the debug plugin's F5 and F6
 #define COOP_KEY_SHOWADDR 6
+#define COOP_KEY_COPY 'C'	// with Ctrl: the host copies its invite code
 #define COOP_KEY_CANCELJOIN 7
 // BesideHost (a host in a car): the nearest pavement node within PAVEMENT_M of a spot BEHIND_M behind the car, taken when over MIN_M from it
 #define COOP_BESIDE_PAVEMENT_M 30.0f
@@ -164,6 +165,8 @@ CCoop::Disconnect(void)
 		CloseSocket();
 		haveRemote = false;
 		CoopUpnpStop();
+		NatStop();
+		RestoreKeyAfterInvite();
 		autoRejoin = autoRehost = false;
 		rehostAt = 0;
 		coopState = COOP_READY;
@@ -645,7 +648,22 @@ LogShownLine(const char *line)
 {
 	if(!strcmp(shownLine, line)) return;
 	snprintf(shownLine, sizeof(shownLine), "%s", line);
-	printf("[COOP] address line: %s\n", line);
+	char logged[sizeof(shownLine)];
+	snprintf(logged, sizeof(logged), "%s", line);
+	CoopInviteStar(logged);	// the code is the host's address and key: never in a log, F7 or not
+	printf("[COOP] address line: %s\n", logged);
+}
+
+// the host's invite code as the waiting screens show it: itself after F7, else starred; "" while hosting on the network only
+static const char*
+ShownInvite(char *out, size_t n)
+{
+	if(!NatInviteKey()[0]) return "";
+	char code[COOP_INVITE_LEN + 1];
+	if(!NatInviteText(code, sizeof(code))) return "CODE: ASKING FOR THE PUBLIC ADDRESS...";
+	if(!addrShown) CoopInviteStar(code);
+	snprintf(out, n, "CODE %s   CTRL+C = COPY CODE", code);
+	return out;
 }
 
 #define COOP_HUD_LINE 320	// the bottom left line: the bug report's note (200 characters) and its keys fit
@@ -678,13 +696,13 @@ CCoop::DrawHud(void)
 	if(FrontEndMenuManager.m_bMenuActive || CCutsceneMgr::IsRunning()) return;
 	if((HoldMode() || hostWait) && !FriendIn()){	// waiting screen: the world behind it is not ready
 		CSprite2d::DrawRect(CRect(0.0f, 0.0f, SCREEN_WIDTH, SCREEN_HEIGHT), CRGBA(0, 0, 0, 255));
-		char l1[160], l2[160], l3[160], ma[COOP_HOST_NAME], mu[160];
+		char l1[160], l2[160], l3[160], ma[COOP_HOST_NAME], mu[160], mc[80];
 		l3[0] = 0;
 		const char *toggle = addrShown ? "F7 = HIDE ADDRESS" : "F7 = SHOW ADDRESS";
 		if(menuMode == 3){
 			snprintf(l1, sizeof(l1), "CO-OP: JOINING A FRIEND'S NEW GAME");
 			if(coopState == COOP_ENTERING)
-				snprintf(l2, sizeof(l2), "HOST ADDRESS: %s_", EntryShown(ma, sizeof(ma)));
+				snprintf(l2, sizeof(l2), "HOST ADDRESS OR CODE: %s_", EntryShown(ma, sizeof(ma)));
 			else if(coopState == COOP_JOINING) snprintf(l2, sizeof(l2), "CONNECTING TO %s...", ShownAddress(joinText, ma, sizeof(ma)));
 			else snprintf(l2, sizeof(l2), "...");
 			if(coopState == COOP_JOINING) snprintf(l3, sizeof(l3), "F8 = CANCEL, PLAY ALONE   %s", toggle);
@@ -692,8 +710,10 @@ CCoop::DrawHud(void)
 		}else{
 			const char *up = ShownStatus(CoopUpnpStatus(), mu, sizeof(mu));
 			const char *lan = ShownAddress(LocalAddress(), ma, sizeof(ma));
+			const char *code = ShownInvite(mc, sizeof(mc));
 			snprintf(l1, sizeof(l1), "CO-OP: WAITING FOR YOUR FRIEND TO JOIN");
-			if(up[0]) snprintf(l2, sizeof(l2), "LAN %s   %s%s", lan, up, CCoop::key[0] ? "   KEY SET" : "");
+			if(code[0]) snprintf(l2, sizeof(l2), "%s   LAN %s", code, lan);
+			else if(up[0]) snprintf(l2, sizeof(l2), "LAN %s   %s%s", lan, up, CCoop::key[0] ? "   KEY SET" : "");
 			else snprintf(l2, sizeof(l2), "ADDRESS %s%s", lan, CCoop::key[0] ? "   KEY SET (FRIEND ADDS /KEY)" : "");
 			snprintf(l3, sizeof(l3), "ENTER = START WITHOUT THEM   %s", toggle);
 		}
@@ -729,13 +749,16 @@ CCoop::DrawHud(void)
 			CCoop::KeyName(1), CCoop::KeyName(2));
 		break;
 	case COOP_ENTERING:
-		snprintf(text, sizeof(text), "JOIN ADDRESS: %s_    ENTER = JOIN   ESC = CANCEL   CTRL+V = PASTE   %s",
+		snprintf(text, sizeof(text), "JOIN ADDRESS OR CODE: %s_    ENTER = JOIN   ESC = CANCEL   CTRL+V = PASTE   %s",
 			EntryShown(ma, sizeof(ma)), toggle);
 		break;
 	case COOP_HOSTING:{
 		const char *up = ShownStatus(CoopUpnpStatus(), mu, sizeof(mu));
 		const char *lan = ShownAddress(LocalAddress(), ma, sizeof(ma));
-		if(up[0]) snprintf(text, sizeof(text), "HOSTING: LAN %s | %s%s   %s", lan, up, CCoop::key[0] ? " | KEY SET" : "", toggle);
+		char mc[80];
+		const char *code = ShownInvite(mc, sizeof(mc));
+		if(code[0]) snprintf(text, sizeof(text), "HOSTING: %s | LAN %s   %s", code, lan, toggle);
+		else if(up[0]) snprintf(text, sizeof(text), "HOSTING: LAN %s | %s%s   %s", lan, up, CCoop::key[0] ? " | KEY SET" : "", toggle);
 		else
 			snprintf(text, sizeof(text), "HOSTING CO-OP: FRIEND ON YOUR NETWORK JOINS %s%s   (%s = ONLINE, %s)", lan,
 				CCoop::key[0] ? " (KEY SET: THEY ADD /KEY)" : "", CCoop::KeyName(2), toggle);
@@ -864,14 +887,40 @@ static void
 JoinFailed(const char *msg)
 {
 	Say(msg);
+	NatStop();
 	menuTried = false;
 	coopState = COOP_READY;
+}
+
+// an invite code: the host's public address, its port and the session key in one; the code itself is never logged or shown
+static void
+StartJoinByCode(const CoopInvite &code, uint32 now)
+{
+	CoopInviteKey(code.secret, CCoop::key, sizeof(CCoop::key));
+	char addr[COOP_HOST_NAME];
+	CoopFormatIPv4(code.ip, addr, sizeof(addr));
+	snprintf(addr + strlen(addr), sizeof(addr) - strlen(addr), ":%u", code.port);
+	snprintf(joinText, sizeof(joinText), "%s", "INVITE CODE");
+	if(ResolvePeer(addr) != 1 || !Join(now)){
+		JoinFailed("COULD NOT OPEN A CONNECTION.");
+		return;
+	}
+	coopState = COOP_JOINING;
+	isHost = false;
+	NatJoinStart(code, now);
+	Say("JOINING CO-OP HOST BY INVITE CODE.");
+	printf("[COOP] joining by invite code\n");
 }
 
 static void
 // "host[:port][/key]": the key is the host's the settings file [CoOp] Key (mixed into the version: without it nothing links)
 StartJoin(const char *text, uint32 now)
 {
+	CoopInvite code;
+	if(CoopInviteDecode(text, &code)){
+		StartJoinByCode(code, now);
+		return;
+	}
 	char addr[COOP_HOST_NAME];
 	snprintf(addr, sizeof(addr), "%s", text);
 	if(char *k = strchr(addr, '/')){
@@ -1238,6 +1287,7 @@ ReopenAddressBox(CPad *pad)
 	if(coopState == COOP_JOINING && FJust(pad, COOP_KEY_JOIN)){	// still waiting for a host: let the player type another address
 		CloseSocket();
 		haveRemote = false;
+		NatStop();
 		snprintf(entryText, sizeof(entryText), "%s", "");
 		entryHidden = false;
 		coopState = COOP_ENTERING;
@@ -1255,6 +1305,7 @@ PlayAlone(bool wasConnecting)
 		CloseSocket();
 		haveRemote = false;
 		autoRejoin = false;
+		NatStop();
 		printf("[COOP] joining cancelled by the player\n");
 	}
 	coopState = COOP_READY;
@@ -1381,7 +1432,10 @@ ReadyFrame(CPad *pad, uint32 now)
 			hostWait = true;	// the in-story host waits for the friend; the co-op new game holds on its own
 		Say("HOSTING CO-OP. WAITING FOR FRIEND.");
 		printf("[COOP] hosting\n");
-		if(wantOnline) CoopUpnpStart(COOP_PORT);
+		if(wantOnline){
+			CoopUpnpStart(COOP_PORT);
+			NatHostStart(now);
+		}
 	}else if(wantJoin){
 		char savedAddress[COOP_HOST_NAME] = "";
 		FILE *f = fopen(COOP_ADDR_FILE, "r");
@@ -1503,6 +1557,31 @@ GuestForcedExit(uint32 now)
 	}
 }
 
+// host: Ctrl+C copies the invite code (hidden or shown) for a chat message. True when it took the key
+static bool
+InviteCopyFrame(CPad *pad)
+{
+	CKeyboardState &k = CPad::NewKeyState, &o = CPad::OldKeyState;
+	if(coopState != COOP_HOSTING || !(k.LCTRL || k.RCTRL) || !k.VK_KEYS[COOP_KEY_COPY] || o.VK_KEYS[COOP_KEY_COPY]) return false;
+	char code[COOP_INVITE_LEN + 1];
+	if(!NatInviteText(code, sizeof(code))) Say(NatInviteKey()[0] ? "NO CODE YET: ASKING FOR THE PUBLIC ADDRESS." : "HOST ONLINE FOR A CODE.");
+	else if(CoopClipboardSet(code)){
+		Say("INVITE CODE COPIED.");
+		printf("[COOP] invite code copied to the clipboard\n");
+	}else
+		Say("COULD NOT COPY THE CODE.");
+	return true;
+}
+
+// both, setting up: the invite code's side packets, STUN, punches and LAN search; its notices go on screen
+static void
+InviteFrame(uint32 now)
+{
+	NatFrame(now, coopState == COOP_HOSTING, coopState == COOP_JOINING);
+	char notice[160];
+	if(NatTakeNotice(notice, sizeof(notice))) Say(notice);
+}
+
 // both: the other player went silent or this player disconnected: everything of the link dropped, re-host or rejoin set up. True then
 static bool
 LinkLostFrame(uint32 now)
@@ -1548,7 +1627,11 @@ LinkLostFrame(uint32 now)
 		}
 		CloseSocket();
 		haveRemote = false;
-		if(!rehostOnline) CoopUpnpStop();
+		RestoreKeyAfterInvite();
+		if(!rehostOnline){
+			CoopUpnpStop();
+			if(isHost) NatStop();	// a guest's rejoin starts its own again from the remembered code
+		}
 		coopState = COOP_READY;
 		UpdateFriendBlip();
 		Say(left ? "DISCONNECTED." : "CO-OP PLAYER LEFT.");
@@ -1639,10 +1722,15 @@ CCoop::Process(void)
 		ReadyFrame(pad, now);
 		return;
 	}
-	if(coopState == COOP_HOSTING && (FJust(pad, COOP_KEY_ONLINE)) && !CoopUpnpStatus()[0]) CoopUpnpStart(COOP_PORT);
+	if(coopState == COOP_HOSTING && (FJust(pad, COOP_KEY_ONLINE)) && !CoopUpnpStatus()[0]){
+		CoopUpnpStart(COOP_PORT);
+		NatHostStart(now);
+	}
+	if(InviteCopyFrame(pad)) return;
 	if(ResolveJoin(now)) return;
 	CoopTest::BeforeReceive();
 	Receive();
+	InviteFrame(now);
 	HoldFrame();
 	GuestSeatAgreement(now);
 	UpdateSteal();

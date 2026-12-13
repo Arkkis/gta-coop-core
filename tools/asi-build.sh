@@ -25,7 +25,7 @@ fi
 dll=$DLL; out="$root/$BUILD$rel"; [ -z "${ASI_OBJDIR:-}" ] || out=$ASI_OBJDIR	# each game its own output
 mkdir -p "$out"; cd "$out"
 X="$core/shared"; G="$root/shared/$game"	# the shared co-op files and this game's own (coop_game.h, coop_game.cpp, coop_*_game.cpp, cooptest_game.cpp)
-shared=("$X/coop_transport.cpp" "$X/coop_channel.cpp" "$X/coop_os.cpp" "$X/coop_rules.cpp" "$X/coop_plugins.cpp" "$X/coop_crashreport.cpp" "$X/coop_update.cpp")
+shared=("$X/coop_transport.cpp" "$X/coop_channel.cpp" "$X/coop_os.cpp" "$X/coop_rules.cpp" "$X/coop_plugins.cpp" "$X/coop_crashreport.cpp" "$X/coop_update.cpp" "$X/coop_nat.cpp" "$X/coop_natlink.cpp")
 objs=()	# shared files take the prefix header, so they compile apart from the tree's own
 for f in "${shared[@]}"; do o="$(basename "$f" .cpp).obj"; "${cc[@]}" /c $TH /FI "$core/shim/prefix.h" /I "$core/shim" /I "$G" /I "$X" "$f" /Fo:"$o"; objs+=("$o"); done
 # the engine-facing ones, against this game's own engine headers ($game/engine, committed: tools/asi-headers.py and asi-opcodes.py write them from plugin-sdk)

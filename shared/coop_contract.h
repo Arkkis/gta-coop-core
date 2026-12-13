@@ -226,6 +226,9 @@ bool GameSaveSlot(int slot);	// PcSaveHelper.SaveSlot, true: saved
 
 // ---- the plugin (core/src and the game's directory)
 extern const char *CoopClipboard(void);	// the plugin's core/src/coreui.cpp
+bool CoopClipboardSet(const char *text);	// core/src/coreui.cpp: the text onto the clipboard, true: it is there
+// core/src/win.cpp: one HTTP request for coop_natlink.cpp (declared in coop_natlink.h; tools/nettest/http.cpp in the unit tests)
+bool CoopHttpRequest(const char *method, const char *url, const char *body, int timeoutMs, int *status, char *answer, int answerSize);
 // the plugin's core/src/crashwatch.cpp: this game's bug report (its log, scrubbed) sent on a thread of its own; an empty id gets a new
 // one written back; false while a report is still being sent
 bool CoopBugReportStart(char *id, size_t idSize, const char *side, const char *note);

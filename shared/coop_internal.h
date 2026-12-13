@@ -32,6 +32,7 @@
 #define COOP_STEPS_PER_S 50.0f
 #define COOP_AHEAD_COS 0.866f	// cos 30 degrees: a ped is "ahead" of my car inside a cone of 30 degrees either side of its heading
 #include "coopupnp.h"
+#include "coop_natlink.h"	// the invite code: STUN, the signal server, punching and the LAN search (no engine)
 #include "Radar.h"
 #include "Sprite2d.h"
 #include "SpecialFX.h"
@@ -240,6 +241,7 @@ extern float remoteSpeed;
 // coop_net.cpp: the peer is silent, or spoke again less than timeout ago: nothing it lists expires
 bool ListsStalled(uint32 now, int timeout);
 uint32 MyVersion(void);
+void RestoreKeyAfterInvite(void);	// the host's own session key back once a link by invite code ended
 // the wire (docs/WIRE.md): every packet's head as this side sends it; the features both sides have and the protocol both speak (0 until
 // a state packet of the other side agreed on them)
 void WireHead(CoopWireHead &head, uint32 magic);

@@ -21,6 +21,27 @@ const char *CoopClipboard(void)
 	return buf;
 }
 
+// the host's invite code onto the clipboard (Ctrl+C on the hosting screen)
+bool
+CoopClipboardSet(const char *text)
+{
+	size_t len = strlen(text) + 1;
+	HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, len);
+	if(!mem) return false;
+	if(char *p = (char *)GlobalLock(mem)){
+		memcpy(p, text, len);
+		GlobalUnlock(mem);
+	}
+	bool ok = false;
+	if(OpenClipboard(nullptr)){
+		EmptyClipboard();
+		ok = SetClipboardData(CF_TEXT, mem) != nullptr;
+		CloseClipboard();
+	}
+	if(!ok) GlobalFree(mem);
+	return ok;
+}
+
 // The widescreen fix (ThirteenAG's, gameInfo.widescreenFix: GTA3.WidescreenFix.asi and so on) draws the HUD in 4:3 proportions at any
 // aspect, sized by its ini's HudWidthScale/HudHeightScale (0.8 its default, the exe's own size): the co-op line follows it, or it
 // stretched across the width.

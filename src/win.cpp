@@ -101,3 +101,17 @@ WinHttp(const char *method, const char *url, const wchar_t *headers, const std::
 	if(s) WinHttpCloseHandle(s);
 	return ok;
 }
+
+// the shared coop_natlink.cpp's HTTP (shared/coop_contract.h): the signal server's poll and post
+bool
+CoopHttpRequest(const char *method, const char *url, const char *body, int timeoutMs, int *status, char *answer, int answerSize)
+{
+	DWORD code = 0;
+	std::string got;
+	char err[160];
+	bool ok = WinHttp(method, url, body ? L"Content-Type: text/plain\r\n" : nullptr, body ? body : "", timeoutMs,
+		(size_t)(answerSize > 1 ? answerSize - 1 : 0), code, got, err, sizeof(err));
+	*status = (int)code;
+	snprintf(answer, answerSize, "%s", got.c_str());
+	return ok;
+}

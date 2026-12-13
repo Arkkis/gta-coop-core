@@ -43,6 +43,13 @@ int PackedLength(const void *buf, int len);	// the bytes Out puts on the wire fo
 // once packed: n when all do, else fewer (0 when not even one does); the senders cut their lists with it
 int WireFitCount(const uint8 *buf, int fixedLen, int entrySize, int n);
 void Out(const void *buf, int len);	// every packet goes out here: packed, counted, held by the test lag
+// the packets that are not the link's (coop_natlink.cpp): STUN answers and the punch and LAN packets (coop_nat.h's magics). NextPacket sets
+// them aside, NextSidePacket hands them out (-1 when none); SendTo puts one raw on the wire to any address (none while no socket is open)
+#define COOP_SIDE_PACKET 64	// the longest side packet kept (a STUN answer from a server that adds attributes is cut, its head kept)
+int NextSidePacket(uint8 *buf, int cap, sockaddr_in &from);
+bool SendTo(const void *buf, int len, const sockaddr_in &to);
+bool SocketOpen(void);
+void AllowBroadcast(void);	// the socket may send to a broadcast address (the LAN search)
 void NetStats(const char *side, float rttMs, const char *(*typeName)(uint32 magic));	// once a second: the COOP_NETSTATS line, then the counts start over
 
 // A packet put together in the caller's buffer: the header, then lists of entries, in the order they are added. Add writes nothing and

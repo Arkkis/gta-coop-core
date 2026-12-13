@@ -13,6 +13,8 @@ core/shared/coop_bugreport.cpp	net
 core/shared/coop_content.cpp	net mods
 core/shared/coop_os.*	net
 core/shared/coopupnp.*	net
+core/shared/coop_nat.*	net
+core/shared/coop_natlink.*	net
 core/shared/coop.cpp	all
 core/shared/coop.h	all
 core/shared/coop_internal.h	all

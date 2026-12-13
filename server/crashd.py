@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """crashd.py -- receives the crash reports players choose to send (docs/CRASHREPORTS.md). Python 3 standard library only.
 
-  crashd.py serve [--port 8740] [--bind 127.0.0.1] [--dir reports] [--per-hour 30]
+  crashd.py serve [--port 8740] [--bind 127.0.0.1] [--dir reports] [--per-hour 30] [--signal-per-hour 120]
       POST /v1/report: a plain-text body of at most 256 KB that starts with "coop crash report 1" is stored as
       <dir>/<game>/YYYY-MM-DD/HHMMSS-<sha8>.txt (game: iii, vc, sa or other, from the report's "game:" line) and answered "ok <id>". Nothing about the sender is stored or logged: not the
       address (it only keys an in-memory hourly limit, as a salted hash that changes each start), not the headers.
       A bug report (REPORT BUG in the game's CO-OP menu) starts with "coop bug report 1", may be 1000 KB and counts against the same
       limit; it is stored as <dir>/bugs/<id>/<game>-<side>.txt (id: the report's "bug:" line, 16 hex digits; side: host, guest or alone),
       so the two games of one link that report the same moment land in one folder.
+      POST /v1/signal/<topic> (topic: 32 hex digits): one printable line of at most 100 bytes (a guest joining by invite code posts
+      "punch a.b.c.d:port", its public address), answered "ok"; GET /v1/signal/<topic>?after=N holds up to 25 s until the topic has a
+      line newer than N and answers "seq M" (the newest), then "<seq> <line>" per newer line. Lines live 2 minutes in memory only, at most
+      8 per topic and 10000 topics; posts count against their own hourly limit (--signal-per-hour).
       Run it behind a TLS proxy (Caddy, nginx) on a public name; it binds to localhost by default.
   crashd.py top [--dir reports] [--days 30]
       The crashes grouped by game, where they happened (the first "CRASH ... at X" line) and plugin version, most first.
@@ -50,6 +54,53 @@ class Limits:
             return ok
 
 
+SIGNAL_TOPIC = re.compile(r"^/v1/signal/([0-9a-f]{32})(?:\?after=(\d+))?$")
+SIGNAL_LINE = 100
+SIGNAL_KEEP = 120
+SIGNAL_PER_TOPIC = 8
+SIGNAL_TOPICS = 10000
+SIGNAL_WAIT = 25
+
+
+class Signals:
+    """The invite code's meeting point: per topic, the last few lines posted, each with a sequence number."""
+
+    def __init__(self):
+        self.cond, self.seq, self.topics = threading.Condition(), 0, {}
+
+    def expire(self, now):
+        for topic in list(self.topics):
+            lines = [x for x in self.topics[topic] if now - x[2] < SIGNAL_KEEP]
+            if lines:
+                self.topics[topic] = lines
+            else:
+                del self.topics[topic]
+
+    def post(self, topic, line):
+        with self.cond:
+            now = time.monotonic()
+            self.expire(now)
+            if topic not in self.topics and len(self.topics) >= SIGNAL_TOPICS:
+                return False
+            self.seq += 1
+            self.topics.setdefault(topic, []).append((self.seq, line, now))
+            self.topics[topic] = self.topics[topic][-SIGNAL_PER_TOPIC:]
+            self.cond.notify_all()
+            return True
+
+    def wait(self, topic, after, timeout):
+        end = time.monotonic() + timeout
+        with self.cond:
+            while True:
+                now = time.monotonic()
+                self.expire(now)
+                lines = [x for x in self.topics.get(topic, []) if x[0] > after]
+                if lines or now >= end:
+                    break
+                self.cond.wait(end - now)
+            return max([after] + [x[0] for x in lines]), [(x[0], x[1]) for x in lines]
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "crashd/1"
     sys_version = ""
@@ -66,9 +117,36 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        m = SIGNAL_TOPIC.match(self.path)
+        if m:
+            seq, lines = self.server.signals.wait(m.group(1), int(m.group(2) or 0), SIGNAL_WAIT)
+            return self.reply(200, "\n".join(["seq %d" % seq] + ["%d %s" % x for x in lines]))
         self.reply(200 if self.path == "/v1/health" else 404, "ok" if self.path == "/v1/health" else "not found")
 
+    def sender(self):
+        # behind a proxy the sender is the last X-Forwarded-For entry: the proxy appends it (the first ones are the sender's own)
+        return (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[-1].strip()
+
+    def post_signal(self, topic):
+        try:
+            size = int(self.headers.get("Content-Length", "-1"))
+        except ValueError:
+            size = -1
+        if size < 1 or size > SIGNAL_LINE:
+            return self.reply(413, "one line of at most %d bytes" % SIGNAL_LINE)
+        if not self.server.signal_limits.allow(self.sender()):
+            return self.reply(429, "too many, try later")
+        line = self.rfile.read(size).decode("ascii", "replace").strip()
+        if not line or "\n" in line or not line.isprintable():
+            return self.reply(400, "not one printable line")
+        if not self.server.signals.post(topic, line):
+            return self.reply(503, "busy, try later")
+        self.reply(200, "ok")
+
     def do_POST(self):
+        m = SIGNAL_TOPIC.match(self.path)
+        if m and not m.group(2):
+            return self.post_signal(m.group(1))
         if self.path != "/v1/report":
             return self.reply(404, "not found")
         try:
@@ -77,9 +155,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             size = -1
         if size < 0 or size > BUG_MAX_BODY:
             return self.reply(413, "too big or no length")
-        # behind a proxy the sender is the last X-Forwarded-For entry: the proxy appends it (the first ones are the sender's own)
-        sender = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[-1].strip()
-        if not self.server.limits.allow(sender):
+        if not self.server.limits.allow(self.sender()):
             return self.reply(429, "too many reports, try later")
         body = self.rfile.read(size)
         bug = body.startswith(BUG_HEAD)
@@ -122,6 +198,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 def serve(a):
     srv = http.server.ThreadingHTTPServer((a.bind, a.port), Handler)
     srv.dir, srv.limits = a.dir, Limits(a.per_hour)
+    srv.signals, srv.signal_limits = Signals(), Limits(a.signal_per_hour)
+    srv.daemon_threads = True
     os.makedirs(a.dir, exist_ok=True)
     print("crashd: %s:%d, reports in %s" % (a.bind, a.port, os.path.abspath(a.dir)), flush=True)
     srv.serve_forever()
@@ -185,6 +263,7 @@ def main():
     s.add_argument("--bind", default="127.0.0.1")
     s.add_argument("--dir", default="reports")
     s.add_argument("--per-hour", type=int, default=30)
+    s.add_argument("--signal-per-hour", type=int, default=120)
     t = sub.add_parser("top")
     t.add_argument("--dir", default="reports")
     t.add_argument("--days", type=int, default=30)

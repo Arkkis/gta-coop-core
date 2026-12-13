@@ -1,0 +1,74 @@
+// coop_nat.h -- the plain parts of joining across the internet without a router port (engine-free, tools/nettest/nat.cpp):
+// the STUN binding request and its answer, the invite code, the line the signal server relays and the choice of the address a code carries.
+// Addresses here are host order: a.b.c.d is a<<24 | b<<16 | c<<8 | d, the port a plain number. The socket side is coop_natlink.cpp.
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+
+// ---- STUN (RFC 5389): a binding request asks a server which address and port it saw this socket's packet come from
+#define COOP_STUN_COOKIE 0x2112A442u
+#define COOP_STUN_HEAD 20	// type, length, cookie, transaction id
+#define COOP_STUN_TXID 12
+
+void CoopStunRequest(uint8_t out[COOP_STUN_HEAD], const uint8_t txid[COOP_STUN_TXID]);
+// a datagram that is a STUN message at all (the cookie in its place): the socket sets those aside from the game's own packets
+bool CoopStunLooksLike(const uint8_t *buf, int len);
+// a binding success answer to our request txid: the mapped address (XOR-MAPPED-ADDRESS, else the old MAPPED-ADDRESS). False for anything
+// else: another txid, an error answer, a truncated or malformed message, an IPv6 address
+bool CoopStunParse(const uint8_t *buf, int len, const uint8_t txid[COOP_STUN_TXID], uint32_t *ip, uint16_t *port);
+
+// ---- the invite code: the host's public address and port and a 48-bit secret, 20 Crockford base32 characters in four groups of five
+// (100 bits: a 4-bit version, the address, the port, the secret). The secret is the session key of the link it starts and names the
+// signal topic; the code is the only place the address is shown.
+#define COOP_INVITE_VERSION 1
+#define COOP_INVITE_LEN 23	// 20 characters and three dashes
+#define COOP_INVITE_SECRET_MASK 0xFFFFFFFFFFFFull
+struct CoopInvite {
+	uint32_t ip;	// host order
+	uint16_t port;
+	uint64_t secret;	// 48 bits
+};
+// out holds COOP_INVITE_LEN + 1; false when the address, port or secret cannot be in a code (0, or a secret over 48 bits)
+bool CoopInviteEncode(const CoopInvite &code, char *out, size_t outSize);
+// the dashes, spaces and case do not count, O reads as 0, I and L as 1; false for another length, U or any other character, another
+// version, address 0 or port 0
+bool CoopInviteDecode(const char *text, CoopInvite *code);
+// the session key of a code's link: the secret's 12 lower-case hex characters (out holds 13)
+// every invite code in a line of text starred (XXXXX-XXXXX-XXXXX-XXXXX of letters and digits): a log never holds one
+void CoopInviteStar(char *text);
+void CoopInviteKey(uint64_t secret, char *out, size_t outSize);
+// the signal topic: 32 hex characters of SHA-256 over "coop signal 1 <key>" (out holds 33). The server sees only this
+void CoopInviteTopic(const char *key, char *out, size_t outSize);
+// the tag a punch or LAN packet carries: 8 bytes of SHA-256 over "coop punch 1 <key>", so a stray packet is not taken as the host
+uint64_t CoopInviteTag(const char *key);
+
+// ---- the packets beside the link's: magic, then the code's tag (CoopInviteTag), then for a LAN packet its kind
+#define COOP_PUNCH_MAGIC 0x314E5550u	// "PUN1": the host towards the guest's public address, opening its router for the guest's packets
+#define COOP_LAN_MAGIC 0x314E414Cu	// "LAN1": the guest's broadcast on its own network, and the host's answer
+#define COOP_NAT_PACKET 13	// magic, tag, kind
+enum CoopLanKind {
+	LAN_SEARCH = 0,	// the guest asks who hosts this code
+	LAN_HERE = 1,	// the host answers from its own address
+	LAN_PUNCH = 2,	// the kind of a punch packet
+};
+void CoopNatPacket(uint32_t magic, uint64_t tag, int kind, uint8_t out[COOP_NAT_PACKET]);
+// a punch or LAN packet carrying this tag: its kind, else -1
+int CoopNatPacketKind(const uint8_t *buf, int len, uint32_t magic, uint64_t tag);
+
+// ---- the signal server's line: "punch a.b.c.d:port", the guest's public address for the host to punch towards
+#define COOP_SIGNAL_LINE 40
+bool CoopSignalLine(uint32_t ip, uint16_t port, char *out, size_t outSize);
+bool CoopSignalParse(const char *line, uint32_t *ip, uint16_t *port);
+
+// ---- addresses
+// an address on the public internet: not private, loopback, link-local, shared (100.64/10), multicast, broadcast, reserved or 0
+bool CoopPublicUnicast(uint32_t ip);
+bool CoopParseIPv4(const char *text, uint32_t *ip);	// dotted quad only
+void CoopFormatIPv4(uint32_t ip, char *out, size_t outSize);
+// two servers saw this socket from other ports: the router picks a new port per destination, and the code's port is not the one a
+// guest's packet will meet
+bool CoopNatSymmetric(uint16_t portA, uint16_t portB);
+// the address a code carries: the router's own (UPnP) with the game's port, when it maps that port and STUN sees the same address;
+// else what STUN saw (address and port); false with neither
+bool CoopInviteAddress(uint32_t upnpIp, bool upnpMapped, uint16_t gamePort, uint32_t stunIp, uint16_t stunPort, uint32_t *ip,
+	uint16_t *port);
