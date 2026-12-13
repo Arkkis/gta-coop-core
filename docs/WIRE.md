@@ -54,14 +54,25 @@ The player line (`lineSeq`, `line`: the sample the local player last said, for t
 (`COOP_BLOCK_PLAYER_LINE`) behind feature bit 0 (`COOP_FEAT_PLAYER_LINE`), sent for 2 s after a new line (`COOP_LINE_RESEND_MS`),
 nothing otherwise. A build without the feature links and its avatar stays silent.
 
-## Bytes per second (VC, COOP_NETSTATS=1, mean over linked seconds; archC plugin before, archD after)
+## Wire limit
+Every datagram is kept within `WireLimit()`: 1200 bytes by default (`COOP_WIRE_LIMIT`), the plugin ini's `[net] mtu=` sets it, never below
+576 (`COOP_WIRE_LIMIT_MIN`); the start logs it. `COOP_MAX_PACKET` (1472) stays the buffers' size. Senders cut by the packed size (`PackedLength`,
+`WireFitCount`): the state packet sends fewer events (the rest go next) and leaves its blocks out only when even that is over; the lists send
+fewer entries a packet and more packets, nothing on the wire changed. The misc parts and the edit list are snapshots without part fields:
+under a limit they do not fit they are still dropped whole (at 576 the garages part, `garage` fails). `COOP_SIMMTU=<n>` (test) drops every
+datagram over n; `COOP_NETSTATS` lists the largest datagram per type sent, built (unpacked) and the count over the limit.
+
+Largest packed datagram per type, full VC suite: log 1252 (SEND LOGS: over 1200 before, its chunk is cut to the limit now), npc 1094,
+misc 981, world 781, text 738, own 736, state 577, pick 451, cut 444, fx 420, dmg 298, brk 280, task 151, edit 76.
+
+## Bytes per second (VC, COOP_NETSTATS=1, mean over linked seconds; before and after the wire limit)
 | scenario | host total | host state | guest |
 |---|---|---|---|
-| player_lines | 38162 -> 37772 | 13600 -> 13490 | 13872 -> 13672 |
-| ride_guest_drives | 38495 -> 36702 | 13075 -> 12520 | 14618 -> 13424 |
-| drive_predict | 36915 -> 36730 | 13905 -> 14033 | 18155 -> 15635 |
+| player_lines | 31738 -> 31941 | 13617 -> 13927 | 13795 -> 13758 |
+| ride_guest_drives | 30878 -> 27826 | 14859 -> 12747 | 12257 -> 14090 |
+| drive_predict | 27578 -> 27441 | 14173 -> 14086 | 14093 -> 14609 |
 
-The differences are run-to-run (packets per second vary with frame rate); the fixed part grew by 8 bytes before zero packing, the line block costs 6 bytes only while a line is fresh.
+The differences are run-to-run (packets per second vary with frame rate): at 1200 no list but the logs needed a second packet in these runs.
 
 ## Tests
 - `tools/nettest.sh` (`tools/nettest/wire.cpp`): handshake both ways (same, older but spoken, too old, too new with a compatible
