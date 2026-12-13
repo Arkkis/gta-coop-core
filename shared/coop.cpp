@@ -1363,10 +1363,14 @@ AddressEntryFrame(CPad *pad, uint32 now)
 	if((k.LCTRL || k.RCTRL) && k.VK_KEYS[CCoop::keys[3]] && !o.VK_KEYS[CCoop::keys[3]]){	// paste
 		const char *clip = CoopClipboard();
 		len = 0;
-		for(; clip && *clip && len < sizeof(entryText) - 1; clip++)
-			if(AddrChar(*clip) || (*clip >= 'a' && *clip <= 'z'))
-				entryText[len++] = *clip;
-		entryText[len] = 0;
+		if(CoopInviteFind(clip, entryText, sizeof(entryText))) clip = nullptr;	// a code inside a chat line pastes alone
+		else{
+			for(; clip && *clip && len < sizeof(entryText) - 1; clip++)
+				if(AddrChar(*clip) || (*clip >= 'a' && *clip <= 'z'))
+					entryText[len++] = *clip;
+			entryText[len] = 0;
+		}
+		len = strlen(entryText);
 	}
 	if(k.BACKSP && !o.BACKSP && len > 0) entryText[len-1] = 0;
 	bool enter = (k.ENTER && !o.ENTER) || (k.EXTENTER && !o.EXTENTER)

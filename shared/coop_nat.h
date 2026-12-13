@@ -33,9 +33,12 @@ bool CoopInviteEncode(const CoopInvite &code, char *out, size_t outSize);
 // the dashes, spaces and case do not count, O reads as 0, I and L as 1; false for another length, U or any other character, another
 // version, address 0 or port 0
 bool CoopInviteDecode(const char *text, CoopInvite *code);
-// the session key of a code's link: the secret's 12 lower-case hex characters (out holds 13)
 // every invite code in a line of text starred (XXXXX-XXXXX-XXXXX-XXXXX of letters and digits): a log never holds one
 void CoopInviteStar(char *text);
+// the first invite code that decodes in a text (a pasted chat line: "join me: abcde-..."), copied to out (COOP_INVITE_LEN + 1);
+// false when there is none
+bool CoopInviteFind(const char *text, char *out, size_t outSize);
+// the session key of a code's link: the secret's 12 lower-case hex characters (out holds 13)
 void CoopInviteKey(uint64_t secret, char *out, size_t outSize);
 // the signal topic: 32 hex characters of SHA-256 over "coop signal 1 <key>" (out holds 33). The server sees only this
 void CoopInviteTopic(const char *key, char *out, size_t outSize);

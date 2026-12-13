@@ -92,6 +92,13 @@ TestInviteCode(void)
 	static const char *junk[] = { "", "ABCDE", "12345-12345-12345-1234", "12345-12345-12345-123456", "UUUUU-UUUUU-UUUUU-UUUUU",
 		"192.168.1.10", "abcde_abcde-abcde-abcde" };
 	for(const char *j : junk) CHECK(!CoopInviteDecode(j, &out), "\"%s\" taken", j);
+	char found[COOP_INVITE_LEN + 1], line[128];
+	snprintf(line, sizeof(line), "join me: %s (port 27015)\r\n", text);
+	CHECK(CoopInviteFind(line, found, sizeof(found)) && !strcmp(found, text), "code in a chat line: %s", found);
+	CHECK(CoopInviteFind(text, found, sizeof(found)) && !strcmp(found, text), "bare code: %s", found);
+	snprintf(line, sizeof(line), "UUUUU-UUUUU-UUUUU-UUUUU then %s", text);
+	CHECK(CoopInviteFind(line, found, sizeof(found)) && !strcmp(found, text), "after a code-shaped word: %s", found);
+	CHECK(!CoopInviteFind("192.168.1.10:27015", found, sizeof(found)) && !found[0], "an address taken as a code");
 	CoopInvite zero = in;
 	zero.port = 0;
 	CHECK(!CoopInviteEncode(zero, text, sizeof(text)), "port 0 encoded");

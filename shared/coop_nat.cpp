@@ -172,6 +172,21 @@ CoopInviteStar(char *text)
 	}
 }
 
+bool
+CoopInviteFind(const char *text, char *out, size_t outSize)
+{
+	if(!text || outSize < COOP_INVITE_LEN + 1) return false;
+	for(const char *t = text; *t; t++){
+		if((t != text && (isalnum((unsigned char)t[-1]) || t[-1] == '-')) || !InviteAt(t)) continue;
+		CoopInvite code;
+		snprintf(out, outSize, "%.*s", COOP_INVITE_LEN, t);
+		if(CoopInviteDecode(out, &code)) return true;
+		t += COOP_INVITE_LEN - 1;
+	}
+	out[0] = 0;
+	return false;
+}
+
 void
 CoopInviteKey(uint64_t secret, char *out, size_t outSize)
 {
