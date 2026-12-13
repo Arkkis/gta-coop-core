@@ -35,8 +35,6 @@ typedef uint16_t wchar;	// as common.h (TextEntry)
 #define COOP_NPC_MAGIC 0x4E504331
 #define COOP_PICK_MAGIC 0x50494B31
 #define COOP_TEXT_MAGIC 0x54585431
-#define COOP_LOG_MAGIC 0x4C4F4731	// the guest's log files to the host (pause CO-OP page, SEND LOGS TO HOST), and the host's acks
-#define COOP_LOG_CHUNK 1200
 #define COOP_PICK_PER_PACKET 60
 #define COOP_FX_MAGIC 0x46583031
 #define COOP_FX_PER_PACKET 30
@@ -607,16 +605,6 @@ struct TextEntry {
 	wchar str[COOP_TEXT_STR];
 };
 
-// + len bytes; ack 1: host to guest, offset = bytes received in order
-struct LogHeader {
-	CoopWireHead head;
-	uint32 id;
-	uint8 file, nfiles, ack, pad;
-	uint32 total, offset;
-	uint16 len, pad2;
-	char name[24];
-};
-
 struct TextHeader {
 	// pad: bits 0-3 this part, 4-7 the parts of the list (0 or 1: one packet), 8-15 the list's round
 	CoopWireHead head;
@@ -888,7 +876,11 @@ enum {	// the core's block tags
 	COOP_BLOCK_PLAYER_LINE = 1
 };
 enum {	// the core's feature bits (CoopHandshake.features)
-	COOP_FEAT_PLAYER_LINE = 1	// the player line block: the other player's avatar says the lines its player says
+	COOP_FEAT_PLAYER_LINE = 1,	// the player line block: the other player's avatar says the lines its player says
+	COOP_FEAT_BUG_REPORT = 2	// EV_BUG_REPORT: a bug report asks the other game for its log
+};
+enum {	// the core's optional event kinds (from COOP_EV_OPTIONAL)
+	EV_BUG_REPORT = COOP_EV_OPTIONAL	// EvBugReport, behind COOP_FEAT_BUG_REPORT
 };
 // COOP_BLOCK_PLAYER_LINE: the player line (its sample) the sender's player last said, and how many it has said; the avatar says each new
 // one where it stands. In every state packet for 2 s after a new line (COOP_LINE_RESEND_MS), while both have the feature: a lost packet

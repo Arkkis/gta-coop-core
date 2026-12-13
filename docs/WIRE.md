@@ -54,6 +54,11 @@ The player line (`lineSeq`, `line`: the sample the local player last said, for t
 (`COOP_BLOCK_PLAYER_LINE`) behind feature bit 0 (`COOP_FEAT_PLAYER_LINE`), sent for 2 s after a new line (`COOP_LINE_RESEND_MS`),
 nothing otherwise. A build without the feature links and its avatar stays silent.
 
+## Optional events
+The bug report id (`EV_BUG_REPORT`, the first optional core kind, `COOP_EV_OPTIONAL`) goes behind feature bit 2 (`COOP_FEAT_BUG_REPORT`):
+the game where REPORT BUG was pressed tells the other the id its report went under, and the other sends its own log under it. The
+log packet type of SEND LOGS is gone (VC protocol 80, III 70, each its own minimum).
+
 ## Wire limit
 Every datagram is kept within `WireLimit()`: 1200 bytes by default (`COOP_WIRE_LIMIT`), the plugin ini's `[net] mtu=` sets it, never below
 576 (`COOP_WIRE_LIMIT_MIN`); the start logs it. `COOP_MAX_PACKET` (1472) stays the buffers' size. Senders cut by the packed size (`PackedLength`,
@@ -62,7 +67,7 @@ fewer entries a packet and more packets, nothing on the wire changed. The misc p
 under a limit they do not fit they are still dropped whole (at 576 the garages part, `garage` fails). `COOP_SIMMTU=<n>` (test) drops every
 datagram over n; `COOP_NETSTATS` lists the largest datagram per type sent, built (unpacked) and the count over the limit.
 
-Largest packed datagram per type, full VC suite: log 1252 (SEND LOGS: over 1200 before, its chunk is cut to the limit now), npc 1094,
+Largest packed datagram per type, full VC suite: npc 1094,
 misc 981, world 781, text 738, own 736, state 577, pick 451, cut 444, fx 420, dmg 298, brk 280, task 151, edit 76.
 
 ## Bytes per second (VC, COOP_NETSTATS=1, mean over linked seconds; before and after the wire limit)

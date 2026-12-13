@@ -290,11 +290,11 @@ CoreMenuFrame(void)
 const unsigned short *
 CoreMenuText(const char *key)
 {
-	static const char *keys[] = { "CO_MENU", "CO_HOST", "CO_ONLN", "CO_JOIN", "CO_DISC" },
-		*texts[] = { "CO-OP", "HOST", "HOST ONLINE", "JOIN", "DISCONNECT" };
-	static unsigned short wide[5][16];
+	static const char *keys[] = { "CO_MENU", "CO_HOST", "CO_ONLN", "CO_JOIN", "CO_DISC", "CO_BUG" },
+		*texts[] = { "CO-OP", "HOST", "HOST ONLINE", "JOIN", "DISCONNECT", "REPORT BUG" };
+	static unsigned short wide[sizeof(keys) / sizeof(keys[0])][16];
 	if(!key || key[0] != 'C' || key[1] != 'O' || key[2] != '_') return 0;
-	for(int i = 0; i < 5; i++)
+	for(int i = 0; i < (int)(sizeof(keys) / sizeof(keys[0])); i++)
 		if(!strcmp(key, keys[i])){
 			if(!wide[i][0]) for(int c = 0; c < 15; c++){
 				wide[i][c] = (unsigned char)texts[i][c];

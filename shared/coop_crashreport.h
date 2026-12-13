@@ -40,3 +40,11 @@ std::string CoopCrashReportMake(const char *log, int end, bool haveExitCode, uin
 	const CoopCrashScrub &scrub);
 // the player's own note, scrubbed the same way, after the report
 void CoopCrashReportAddNote(std::string &report, const char *note, const CoopCrashScrub &scrub);
+
+// A bug report: a player pressed REPORT BUG (pause CO-OP page) and both games of the link send one under the same id. The same scrub;
+// no end or exit code, the note first, then the crash and hang lines and the whole log (its last lines past COOP_BUG_REPORT_MAX).
+// side: host, guest or alone.
+#define COOP_BUG_REPORT_HEAD "coop bug report 1"
+#define COOP_BUG_REPORT_MAX (1000 * 1024)	// the server takes 1 MB of a bug report
+std::string CoopBugReportMake(const char *log, const char *id, const char *side, const char *system, const char *note,
+	const CoopCrashScrub &scrub);

@@ -49,10 +49,14 @@ ReportUrl(char *out, size_t size)
 	char ini[MAX_PATH];
 	WinIniPath(ini, sizeof(ini));
 	GetPrivateProfileStringA("crash", "url", COOP_CRASH_URL, out, (DWORD)size, ini);
+#ifdef COOP_TESTHOOKS
+	const char *t = TestEnv("COOP_CRASHURL");	// a scenario's own local crashd.py: a test never reaches the real server
+	if(t) snprintf(out, size, "%s", t);
+#endif
 }
 
 // ---- the game's side: start the watcher
-static char watchLog[MAX_PATH];
+static char watchLog[MAX_PATH];	// this session's log
 
 static bool
 StartWatcher(const char *mode, const char *log)
@@ -95,10 +99,10 @@ WatchThread(LPVOID)
 void
 CrashWatchStart(const char *log)
 {
+	snprintf(watchLog, sizeof(watchLog), "%s", log);	// the bug report reads it too
 	char mode[16];
 	ReportMode(mode, sizeof(mode));
 	if(!strcmp(mode, "off")) return;
-	snprintf(watchLog, sizeof(watchLog), "%s", log);
 	HANDLE t = CreateThread(nullptr, 0, WatchThread, nullptr, 0, nullptr);
 	if(t) CloseHandle(t);
 }
@@ -392,4 +396,84 @@ extern "C" void CALLBACK
 CoopCrashWatch(HWND, HINSTANCE, LPSTR args, int)
 {
 	if(args) Watch(args);
+}
+
+// ---- the bug report (pause CO-OP page, REPORT BUG): this game's log, scrubbed, sent from a thread of the game itself; the partner's
+// game sends its own under the same id (shared/coop_bugreport.cpp)
+#define COOP_BUG_REPORT_FILE "coop-bug-report.txt"
+#define COOP_BUG_ID_BYTES 8
+static struct {
+	char id[2 * COOP_BUG_ID_BYTES + 1];
+	char side[8];
+	std::string note;
+	volatile LONG busy;	// a send is under way: a second press waits for it
+	volatile LONG result;	// 1 sent, -1 not sent, 0 nothing new; taken by CoopBugReportResult
+	char said[256];
+} bug;
+
+static DWORD WINAPI
+BugThread(LPVOID)
+{
+	char mode[16], url[512], system[160], saved[MAX_PATH];
+	ReportMode(mode, sizeof(mode));
+	ReportUrl(url, sizeof(url));
+	std::string text = ReadLog(watchLog);
+	CoopCrashScrub scrub;
+	MachineScrub(scrub);
+	SystemLine(system, sizeof(system));
+	std::string report = CoopBugReportMake(text.c_str(), bug.id, bug.side, system, bug.note.c_str(), scrub);
+	snprintf(saved, sizeof(saved), "%s", watchLog);
+	char *slash = strrchr(saved, '\\'), *fwd = strrchr(saved, '/');
+	char *name = slash > fwd ? slash + 1 : fwd ? fwd + 1 : saved;
+	snprintf(name, sizeof(saved) - (name - saved), "%s", COOP_BUG_REPORT_FILE);
+	FILE *f = fopen(saved, "wb");
+	if(f){
+		fwrite(report.data(), 1, report.size(), f);
+		fclose(f);
+	}
+	bool ok = false;
+	if(!strcmp(mode, "off") || !strcmp(mode, "no")) snprintf(bug.said, sizeof(bug.said), "reports are off here ([crash] report=off)");
+	else if(!url[0]) snprintf(bug.said, sizeof(bug.said), "no [crash] url");
+	else ok = SendReport(url, report, bug.said, sizeof(bug.said));
+	Log("[COOP] bug report %s (%s, %u bytes): %s: %s", bug.id, bug.side, (unsigned)report.size(), ok ? "sent" : "not sent", bug.said);
+	InterlockedExchange(&bug.result, ok ? 1 : -1);
+	InterlockedExchange(&bug.busy, 0);
+	return 0;
+}
+
+bool
+CoopBugReportStart(char *id, size_t idSize, const char *side, const char *note)
+{
+	if(InterlockedCompareExchange(&bug.busy, 1, 0) != 0) return false;
+	if(!id[0]){	// a new report: its id, random (the server groups the two games' reports by it)
+		typedef BOOLEAN (WINAPI *GenRandomFn)(PVOID, ULONG);
+		HMODULE adv = LoadLibraryA("advapi32.dll");
+		GenRandomFn gen = adv ? (GenRandomFn)(void*)GetProcAddress(adv, "SystemFunction036") : nullptr;
+		unsigned char bytes[COOP_BUG_ID_BYTES] = {};
+		if(!gen || !gen(bytes, sizeof(bytes))){
+			LARGE_INTEGER t;
+			QueryPerformanceCounter(&t);
+			for(int i = 0; i < COOP_BUG_ID_BYTES; i++) bytes[i] = (unsigned char)((t.QuadPart >> (i * 8)) ^ (GetCurrentProcessId() * 131 + i));
+		}
+		for(int i = 0; i < COOP_BUG_ID_BYTES && 2 * i + 2 < (int)idSize; i++) snprintf(id + 2 * i, 3, "%02x", bytes[i]);
+	}
+	snprintf(bug.id, sizeof(bug.id), "%s", id);
+	snprintf(bug.side, sizeof(bug.side), "%s", side);
+	bug.note = note ? note : "";
+	fflush(stdout);	// the log as it is now, every line written
+	HANDLE t = CreateThread(nullptr, 0, BugThread, nullptr, 0, nullptr);
+	if(!t){
+		InterlockedExchange(&bug.busy, 0);
+		return false;
+	}
+	CloseHandle(t);
+	return true;
+}
+
+int
+CoopBugReportResult(char *out, size_t size)
+{
+	LONG r = InterlockedExchange(&bug.result, 0);
+	if(r) snprintf(out, size, "%s", bug.said);
+	return (int)r;
 }

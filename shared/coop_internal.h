@@ -194,6 +194,7 @@ CoopMissionIp(uint32 ip)
 }
 
 // ---- coop.cpp: the link state machine, CCoop::Process, the menu, the other player's state
+#define COOP_TYPED_KEYS 128	// the key codes scanned for typed text: the address box and the bug report's note (ASCII)
 extern uint32 processStartMs;
 void ResetLink(void);
 extern bool coopAudit;	// COOP_AUDIT, read once at start (a getenv per use scans the whole environment every frame)
@@ -232,7 +233,7 @@ void Say(const char *text);
 CVector BesideHost(void);	// a spot beside the host, clear of its model (the guest's arrival and respawn)
 CVector TeleportBesideHost(CPed *p);	// the ped is set down beside the host (the ground around it loaded first); returns the spot
 
-// ---- coop_net.cpp: the version, Send/Receive, the event channel, the logs
+// ---- coop_net.cpp: the version, Send/Receive, the event channel
 int32 AgeOf(PacketAge &a, uint32 now, uint32 sentMs);
 extern float remoteSpeed;
 #define COOP_STALL_MS 400
@@ -286,10 +287,11 @@ void RemoveProxy(void);
 void UpdateProxy(void);
 void UpdateSteal(void);
 
-// ---- coop_logs.cpp: the guest's logs to the host
-void LogFrame(void);
-extern char logPath[256];	// this game's current log file (logs/last.log, or the file stdout was sent to)
-void HandleLogPacket(const uint8 *buf, int n);	// a log piece (the host) or its ack (the guest): the packet table's handler
+// ---- coop_bugreport.cpp: REPORT BUG, this game's log and the other game's to the crash server
+void BugReportFrame(class CPad *pad);	// every frame: the note box's keys, a test's note, what became of the report
+bool BugReportLine(char *out, size_t size);	// the note box's line for the HUD; false while it is closed
+void BugReportTestNote(const char *note);	// test: report a bug with this note, no box
+void ApplyBugReportEvent(const CoopEvent &e);	// EV_BUG_REPORT: the other game reported a bug, this one sends its log too
 
 // ---- coop_content.cpp: the data files and the mods, compared between the two games
 void SendContent(void);	// once a link, both players in the world: hashes of the data files, the other side names what differs (EV_CONTENT)
@@ -589,6 +591,7 @@ void SaveGuestProfileNow(bool say);	// guest: write coopguest.sav (weapons, ammo
 void SaveGuestProfile(bool say);	// say: print the saved line (it is printed anyway when the save failed)
 
 // ---- coop_standin.cpp: the stand-in player, the AI swap, the second population pass, the log file
+extern char logPath[256];	// this game's log file (core/src/main.cpp sets it): the previous session's log is beside it
 extern bool passActive;
 extern bool guestMissionHold;	// host: the guest's side mission has its controls off (SET_PLAYER_CONTROL 0)
 void StandinLinkLost(void);

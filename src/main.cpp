@@ -66,7 +66,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 	if(!_stricmp(exe ? exe + 1 : path, "rundll32.exe")) return TRUE;	// the crash watcher (crashwatch.cpp): no log, no hooks
 	char *slash = strrchr(path, '\\');
 	strcpy(slash ? slash + 1 : path, "coop-asi.log");
-	extern char logPath[256];	// the shared files' SEND LOGS TO HOST reads this file
+	extern char logPath[256];	// the shared files read the previous session's log beside it (coop_standin.cpp)
 	snprintf(logPath, sizeof(logPath), "%s", path);
 	for(char *c = logPath; *c; c++) if(*c == '\\') *c = '/';	// its name is what follows the last '/'
 	UpdateWaitForOld();

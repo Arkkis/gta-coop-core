@@ -76,6 +76,10 @@ enum {	// EvGame.what of the events that are not EV_CONTENT/EV_MODS parts (the l
 };
 // host: a ped seated in a vehicle fired (the ped list skips seated peds): its handle, weapon, shots since the last event, what it shoots at
 struct EvSeatShot { int32 ped; uint8 weapon, count, pad[2]; float at[3]; };
+// EV_BUG_REPORT (optional): the sender's player reported a bug; the receiver sends its own log under the same report id (16 hex digits)
+struct EvBugReport {
+	char id[16];	// the report's id, 16 hex digits without a terminator, as the server groups it
+};
 // atMs: the sender's clock; life: the guest's life it was made in (a count of its deaths and arrests)
 struct CoopEvent {
 	uint32 seq;
@@ -92,6 +96,7 @@ struct CoopEvent {
 		EvObjHit objHit;
 		EvGame game;
 		EvSeatShot seatShot;
+		EvBugReport bug;
 	};
 };
 #define COOP_EVENT_QUEUE 64	// unacknowledged events the sender keeps; past it the oldest goes (always-on log line)

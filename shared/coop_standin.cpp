@@ -20,6 +20,8 @@
 #include "Radar.h"
 #include "Phones.h"
 
+char logPath[256];	// set by core/src/main.cpp
+
 // test switches, read once (release reads none: TestEnv)
 static const bool copLog = LogEnv("COOP_COPLOG") != nil;	// the police near each player and whom they chase
 static const bool spawnViewLogOnly = TestEnv("COOP_SPAWNVIEW_LOGONLY") != nil;	// a spawn in another player's view is logged, made anyway

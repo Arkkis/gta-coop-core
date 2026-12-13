@@ -97,10 +97,6 @@
 1	gta-coop-core/shared/coop_internal.h	multi-statement	struct AvState { uint32 t; CVector pos, vel; float heading; uint8 numAnims,
 1	gta-coop-core/shared/coop_internal.h	multi-statement	struct TaxiDest { float x, y, zlo, zhi, hx, hy; const char *name, *where; };	// an extra destination: centre, floor..ceiling, half sizes
 1	gta-coop-core/shared/coop_internal.h	multi-statement	vehTn; CoopPushed pushed[COOP_MAX_PUSHED]; };
-1	gta-coop-core/shared/coop_logs.cpp	function-static	static char msg[128];
-1	gta-coop-core/shared/coop_logs.cpp	function-static	static uint8 out[sizeof(LogHeader) + COOP_LOG_CHUNK];
-1	gta-coop-core/shared/coop_logs.cpp	multi-statement	static struct { CoopLogIn r; char *data; } logIn;
-1	gta-coop-core/shared/coop_logs.cpp	multi-statement	static struct { uint32 id; int nfiles, cur; char name[3][24]; char *data[3]; uint32 size[3]; CoopLogOut w; } logOut;
 1	gta-coop-core/shared/coop_mirror.cpp	function-static	static CVector lastAt[8];
 1	gta-coop-core/shared/coop_mirror.cpp	function-static	static float offMax;
 1	gta-coop-core/shared/coop_mirror.cpp	function-static	static int lastNext, offCount;

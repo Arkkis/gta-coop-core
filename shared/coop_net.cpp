@@ -24,7 +24,6 @@ static_assert(sizeof(WorldHeader) + COOP_WORLD_OBJS_PER_PACKET*sizeof(WorldObj) 
 	"world packet too big");
 static_assert(sizeof(EditHeader) + (MAX_NUM_BUILDING_SWAPS + MAX_NUM_INVISIBILITY_SETTINGS)*sizeof(WorldEdit) <= COOP_MAX_PACKET,
 	"edit packet too big");
-static_assert(sizeof(LogHeader) + COOP_LOG_CHUNK <= COOP_MAX_PACKET, "log packet too big");
 static_assert(sizeof(TaskHeader) + COOP_TASKS_PER_PACKET*sizeof(PedTask) <= COOP_MAX_PACKET, "task packet too big");
 static_assert(sizeof(MiscHeader) + sizeof(MiscGame) <= COOP_MAX_PACKET
 	&& sizeof(MiscHeader) + NUM_GARAGES*sizeof(MiscGarage) <= COOP_MAX_PACKET
@@ -116,7 +115,7 @@ static uint32 pluginFeatures;	// the feature bits other plugins registered
 static WireAdvert
 MyWire(void)
 {
-	WireAdvert w = { COOP_PROTOCOL, COOP_PROTOCOL_MIN, COOP_FEAT_PLAYER_LINE | pluginFeatures };
+	WireAdvert w = { COOP_PROTOCOL, COOP_PROTOCOL_MIN, COOP_FEAT_PLAYER_LINE | COOP_FEAT_BUG_REPORT | pluginFeatures };
 	CoopTest::Advertise(w.protocol, w.protocolMin, w.features);
 	return w;
 }
@@ -192,6 +191,10 @@ CoopRegisterEvents(int first, int count, uint32 feature, void (*apply)(const Coo
 static void
 ApplyOptionalEvent(const CoopEvent &e)
 {
+	if(e.kind == EV_BUG_REPORT){
+		if(WireCommon() & COOP_FEAT_BUG_REPORT) ApplyBugReportEvent(e);
+		return;
+	}
 	for(int i = 0; i < numEventRanges; i++)
 		if(e.kind >= eventRanges[i].first && e.kind < eventRanges[i].first + eventRanges[i].count){
 			eventRanges[i].apply(e, eventRanges[i].ctx);
@@ -879,7 +882,6 @@ static const PacketType packetTypes[] = {
 	{ COOP_FX_MAGIC,    "fx", sizeof(FxHeader),    false, HandleFxPacket },
 	{ COOP_PICK_MAGIC,  "pick", sizeof(PickHeader),  false, HandlePickPacket },
 	{ COOP_TEXT_MAGIC,  "text", sizeof(TextHeader),  false, HandleTextPacket },
-	{ COOP_LOG_MAGIC,   "log", sizeof(LogHeader),   true,  HandleLogPacket },	// pieces up, acks down
 	{ COOP_OWN_MAGIC,   "own", sizeof(NpcHeader),   true,  HandleOwnPacket },	// up: the guest's owned entities
 	{ COOP_TASK_MAGIC,  "task", sizeof(TaskHeader),  true,  HandleTaskPacket },	// up: their tasks
 };

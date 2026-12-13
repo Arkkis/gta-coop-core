@@ -132,11 +132,34 @@ TestReport(void)
 	return true;
 }
 
+static bool
+TestBugReport(void)
+{
+	std::string log = "[COOP] asi loaded into GTA III 1.0\n"
+		"[COOP] log started, version 0.9.0, build Dec  4 2026 23:32:26, 2064 ms after the process started\n"
+		"[COOP] joining 83.12.4.200:5555\n";
+	for(int i = 0; i < 200; i++) log += "[COOP] frame line " + std::to_string(i) + "\n";
+	std::string r = CoopBugReportMake(log.c_str(), "0123456789abcdef", "guest", "Windows 10.0.19045", "car flew off at joni's", Machine());
+	CHECK(r.compare(0, strlen(COOP_BUG_REPORT_HEAD "\n"), COOP_BUG_REPORT_HEAD "\n") == 0, "head");
+	CHECK(r.find("bug: 0123456789abcdef\nside: guest\n") != std::string::npos, "id and side");
+	CHECK(r.find("game: GTA III 1.0\n") != std::string::npos, "game");
+	CHECK(r.find("--- the player's note\ncar flew off at <name>'s\n") != std::string::npos, "note: %s", r.c_str());
+	CHECK(r.find("frame line 0\n") != std::string::npos && r.find("frame line 199\n") != std::string::npos, "the whole log");
+	CHECK(r.find("83.12") == std::string::npos && r.find("Joni") == std::string::npos, "nothing of the machine");
+	std::string longLog;
+	for(int i = 0; i < 40000; i++) longLog += "[COOP] frame line " + std::to_string(i) + " " + std::string(40, 'y') + "\n";
+	r = CoopBugReportMake(longLog.c_str(), "0123456789abcdef", "host", "x", "", Machine());
+	CHECK(r.size() <= COOP_BUG_REPORT_MAX && r.size() > COOP_CRASH_REPORT_MAX, "bounded by the bug report's limit: %zu", r.size());
+	CHECK(r.find("frame line 39999 ") != std::string::npos && r.find("--- the player's note") == std::string::npos, "last lines, no note");
+	return true;
+}
+
 const NetTest crashTests[] = {
 	{ "crash report: paths keep only the file's name", TestScrubPaths },
 	{ "crash report: IP addresses, host names, URLs and mail go, clocks and versions stay", TestScrubAddresses },
 	{ "crash report: the machine's names and addresses, text on the stack", TestScrubMachine },
 	{ "crash report: how a session ended, from the log and the exit code", TestJudge },
 	{ "crash report: the layout, the whole log or its last lines, the note, the size bound", TestReport },
+	{ "bug report: id, side, note, the whole log within its own bound", TestBugReport },
 };
 const int crashTestCount = (int)(sizeof(crashTests)/sizeof(crashTests[0]));

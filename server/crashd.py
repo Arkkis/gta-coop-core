@@ -5,14 +5,21 @@
       POST /v1/report: a plain-text body of at most 256 KB that starts with "coop crash report 1" is stored as
       <dir>/<game>/YYYY-MM-DD/HHMMSS-<sha8>.txt (game: iii, vc, sa or other, from the report's "game:" line) and answered "ok <id>". Nothing about the sender is stored or logged: not the
       address (it only keys an in-memory hourly limit, as a salted hash that changes each start), not the headers.
+      A bug report (REPORT BUG in the game's CO-OP menu) starts with "coop bug report 1", may be 1000 KB and counts against the same
+      limit; it is stored as <dir>/bugs/<id>/<game>-<side>.txt (id: the report's "bug:" line, 16 hex digits; side: host, guest or alone),
+      so the two games of one link that report the same moment land in one folder.
       Run it behind a TLS proxy (Caddy, nginx) on a public name; it binds to localhost by default.
   crashd.py top [--dir reports] [--days 30]
       The crashes grouped by game, where they happened (the first "CRASH ... at X" line) and plugin version, most first.
+  crashd.py bugs [--dir reports] [--days 30]
+      The bug reports, newest first: id, when, which games and sides sent their log, and the player's note.
 """
 import argparse, collections, datetime, hashlib, http.server, os, re, secrets, sys, threading, time
 
 HEAD = b"coop crash report 1"
 MAX_BODY = 256 * 1024
+BUG_HEAD = b"coop bug report 1"
+BUG_MAX_BODY = 1000 * 1024
 SALT = secrets.token_bytes(16)
 
 
@@ -68,17 +75,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", "-1"))
         except ValueError:
             size = -1
-        if size < 0 or size > MAX_BODY:
+        if size < 0 or size > BUG_MAX_BODY:
             return self.reply(413, "too big or no length")
         # behind a proxy the sender is the last X-Forwarded-For entry: the proxy appends it (the first ones are the sender's own)
         sender = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[-1].strip()
         if not self.server.limits.allow(sender):
             return self.reply(429, "too many reports, try later")
         body = self.rfile.read(size)
-        if not body.startswith(HEAD):
+        bug = body.startswith(BUG_HEAD)
+        if not bug and not body.startswith(HEAD):
             return self.reply(400, "not a crash report")
+        if not bug and size > MAX_BODY:
+            return self.reply(413, "too big or no length")
         text = body.decode("utf-8", "replace").replace("\r\n", "\n")
         now = datetime.datetime.now(datetime.timezone.utc)
+        if bug:
+            return self.store_bug(text, now)
         rid = now.strftime("%Y%m%d-%H%M%S-") + hashlib.sha256(body).hexdigest()[:8]
         day = os.path.join(self.server.dir, game_of(text), now.strftime("%Y-%m-%d"))
         os.makedirs(day, exist_ok=True)
@@ -86,6 +98,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             f.write("received: %s\n" % now.strftime("%Y-%m-%d %H:%M:%S UTC"))
             f.write(text)
         self.reply(200, "ok " + rid)
+
+    def store_bug(self, text, now):
+        bid = re.search(r"^bug: ([0-9a-f]{16})$", text, re.M)
+        side = re.search(r"^side: (host|guest|alone)$", text, re.M)
+        if not bid or not side:
+            return self.reply(400, "not a bug report")
+        folder = os.path.join(self.server.dir, "bugs", bid.group(1))
+        os.makedirs(folder, exist_ok=True)
+        # a second report of the same game and side (sent again) keeps the first
+        name = "%s-%s" % (game_of(text), side.group(1))
+        path = os.path.join(folder, name + ".txt")
+        n = 1
+        while os.path.exists(path):
+            n += 1
+            path = os.path.join(folder, "%s-%d.txt" % (name, n))
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("received: %s\n" % now.strftime("%Y-%m-%d %H:%M:%S UTC"))
+            f.write(text)
+        self.reply(200, "ok " + bid.group(1))
 
 
 def serve(a):
@@ -122,6 +153,30 @@ def top(a):
         print("%5d  %-5s at %-12s version %-10s e.g. %s" % (n, key[0], key[1], key[2], example[key]))
 
 
+def bugs(a):
+    folder = os.path.join(a.dir, "bugs")
+    since = time.time() - a.days * 86400
+    rows = []
+    for bid in os.listdir(folder) if os.path.isdir(folder) else []:
+        path = os.path.join(folder, bid)
+        files = sorted(f for f in os.listdir(path) if f.endswith(".txt")) if os.path.isdir(path) else []
+        if not files:
+            continue
+        first = min(os.path.getmtime(os.path.join(path, f)) for f in files)
+        if first < since:
+            continue
+        note = ""
+        for f in files:
+            text = open(os.path.join(path, f), encoding="utf-8", errors="replace").read()
+            m = re.search(r"^--- the player's note\n(.*?)\n---", text, re.M | re.S)
+            if m:
+                note = m.group(1).replace("\n", " ")
+        rows.append((first, bid, files, note))
+    for first, bid, files, note in sorted(rows, reverse=True):
+        when = datetime.datetime.fromtimestamp(first, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
+        print("%s  %s  %-28s %s" % (bid, when, " ".join(f[:-4] for f in files), note[:100]))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -133,8 +188,11 @@ def main():
     t = sub.add_parser("top")
     t.add_argument("--dir", default="reports")
     t.add_argument("--days", type=int, default=30)
+    b = sub.add_parser("bugs")
+    b.add_argument("--dir", default="reports")
+    b.add_argument("--days", type=int, default=30)
     a = p.parse_args()
-    serve(a) if a.cmd == "serve" else top(a)
+    {"serve": serve, "top": top, "bugs": bugs}[a.cmd](a)
 
 
 if __name__ == "__main__":

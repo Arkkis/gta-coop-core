@@ -386,10 +386,13 @@ Hook_COOP_WARPHOLD(void)
 }
 
 bool
-Hook_COOP_SENDLOGS(void)
+Hook_COOP_REPORTBUG(void)
 {
-	// test only: the pause menu's SEND LOGS TO HOST
-	if(getenv("COOP_SENDLOGS") && guest.guestActive && frames == EnvFrame("COOP_SENDLOGS")) CCoop::SendLogs();
+	// test only: the pause menu's REPORT BUG with a note typed (COOP_REPORTBUGNOTE, else a fixed one), once linked
+	if(getenv("COOP_REPORTBUG") && coopState == COOP_LINKED && frames == EnvFrame("COOP_REPORTBUG")){
+		const char *note = getenv("COOP_REPORTBUGNOTE");
+		BugReportTestNote(note ? note : "TEST REPORT");
+	}
 	return false;
 }
 

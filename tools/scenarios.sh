@@ -594,11 +594,21 @@ scn_package_guest(){	# the guest picks up a hidden package: the host counts it f
 	EXPECT host "guest found hidden package [1-9][0-9]* of [1-9][0-9]*"
 	REJECT host "All collectables"
 }
-scn_sendlogs(){	# the guest's SEND LOGS TO HOST: its log arrives whole on the host (game/guestlogs), also under lag
-	RUN -t 40 -d "guest:LOGS SENT TO THE HOST" -g "COOP_SENDLOGS=+2000"
-	EXPECT guest "sending 1 log file"
-	EXPECT host "guest log 1 of 1 saved: guestlogs/.*(tjoin.*|last|coop-asi)\\.log \\([0-9]{5,} bytes\\)"
-	EXPECT guest "LOGS SENT TO THE HOST"
+scn_report_bug(){	# the guest's REPORT BUG: its log and the host's reach a local crashd.py (never the real server) under one id, in one folder
+	local port=$((18740 + ${ASI_SLOT:-0} * 10 + RANDOM % 10)) dir srv url; dir=$(mktemp -d); url="http://127.0.0.1:$port/v1/report"
+	python3 "$core/server/crashd.py" serve --port $port --dir "$dir" > /dev/null 2>&1 & srv=$!
+	RUN -t 45 -d "guest:bug report [0-9a-f]{16} \\(guest.*: sent;host:bug report [0-9a-f]{16} \\(host.*: sent" \
+		-h "COOP_CRASHREPORT=send COOP_CRASHURL=$url" -g "COOP_CRASHREPORT=send COOP_CRASHURL=$url COOP_REPORTBUG=+2000 COOP_REPORTBUGNOTE=CAR_FLEW"
+	kill $srv 2> /dev/null
+	EXPECT guest "bug report [0-9a-f]{16}: guest, note of 8 characters, the other game asked for its log"
+	EXPECT host "bug report [0-9a-f]{16}: the other game reported a bug, sending this game's log"
+	EXPECT guest "bug report [0-9a-f]{16} \\(guest, [0-9]{5,} bytes\\): sent"
+	EXPECT host "bug report [0-9a-f]{16} \\(host, [0-9]{5,} bytes\\): sent"
+	local folder; folder=$(ls -d "$dir"/bugs/*/ 2> /dev/null)
+	[ "$(echo "$folder" | grep -c .)" = 1 ] && [ -f "$folder"/*-host.txt ] && [ -f "$folder"/*-guest.txt ] \
+		|| FAIL "crashd: not one folder with both games' reports: $(cd "$dir" && find . -type f | tr '\n' ' ')"
+	grep -q "^CAR_FLEW" "$folder"/*-guest.txt 2> /dev/null || FAIL "crashd: the guest's report lacks its note"
+	rm -rf "${dir:?}"
 }
 scn_guestcar_damage_once(){	# a host explosion beside the car the guest drives: the guest's car loses what the host's copy took, once (the guest's own copy of the blast does nothing to it)
 	RUN -t 45 -d "guest:my car took [0-9]+ damage on the host" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_BOOMGUESTCAR=+7000" -g "COOP_ENTERCAR=+2500 COOP_VITALS=1"

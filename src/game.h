@@ -11,7 +11,7 @@ void CoreFrame(void);	// once per game frame, from the game's frame hook
 void CoreBeat(void);	// once per turn of the main loop, menus too (the game's timer update): the hang watch's heartbeat
 // after the hooks are placed: the test thread (focus, movies, COOP_WHERE)
 void CoreTestStart(void);
-// the CO-OP menu page's texts (CO_MENU, CO_HOST, CO_ONLN, CO_JOIN, CO_DISC) for the game's text lookup, nil for any other key
+// the CO-OP menu page's texts (CO_MENU, CO_HOST, CO_ONLN, CO_JOIN, CO_DISC, CO_BUG) for the game's text lookup, nil for any other key
 const unsigned short *CoreMenuText(const char *key);
 // each front-end frame, from the game's FrontendIdle hook after the original: the module log and the CO-OP page's hooks at the first,
 // then the tests' starts from the menu (COOP_MENUSTART, COOP_AUTOSTART)

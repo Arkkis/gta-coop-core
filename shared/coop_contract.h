@@ -226,6 +226,10 @@ bool GameSaveSlot(int slot);	// PcSaveHelper.SaveSlot, true: saved
 
 // ---- the plugin (core/src and the game's directory)
 extern const char *CoopClipboard(void);	// the plugin's core/src/coreui.cpp
+// the plugin's core/src/crashwatch.cpp: this game's bug report (its log, scrubbed) sent on a thread of its own; an empty id gets a new
+// one written back; false while a report is still being sent
+bool CoopBugReportStart(char *id, size_t idSize, const char *side, const char *note);
+int CoopBugReportResult(char *said, size_t size);	// 1 sent, -1 not sent (said: why), 0 nothing new
 // game contract: the mods this game runs (source builds: none; the plugins: the other modules and mod settings in the game folder)
 int GameMods(CoopMod *out, int max);
 void WarpPlayerOutOfCar(CPlayerPed *ped);	// the plugin's script code: takes a player out of its car at once

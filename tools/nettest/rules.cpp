@@ -364,7 +364,7 @@ TestLinkLost(void)
 	return true;
 }
 
-// 15. sendlogs: three files through a lossy, reordering link, both ways; each arrives whole; late resends of a finished file change nothing
+// 15. the previous session's log names beside the current one
 static bool
 TestLogNames(void)
 {
@@ -375,65 +375,6 @@ TestLogNames(void)
 	CHECK(!strcmp(name, "C:\\Games\\My.Game\\coop-asi.prev2.log"), "prev2 log, backslashes: %s", name);
 	CoopLogSibling(name, sizeof(name), "dir.d/log", "prev");
 	CHECK(!strcmp(name, "dir.d/log.prev"), "a name without a dot: %s", name);
-	return true;
-}
-
-static bool
-TestLogs(void)
-{
-	const uint32 chunk = 1200;
-	for(uint32 seed = 1; seed <= 300; seed++){
-		srand(seed);
-		uint32 sizes[3] = { (uint32)(rand() % 300000), (uint32)(1 + rand() % 5000), seed % 5 ? (uint32)(rand() % 200000) : 0 };
-		std::string files[3];
-		for(int f = 0; f < 3; f++){ files[f].resize(sizes[f]); for(uint32 i = 0; i < sizes[f]; i++) files[f][i] = (char)rand(); }
-		struct Piece { int due; uint32 id; int file; uint32 total, offset; uint16 len; bool ack; };
-		std::vector<Piece> fly;
-		CoopLogOut o = { sizes[0], 0, 0, 0 };
-		int cur = 0;
-		CoopLogIn in = { 0, 0, 0, 0, false };
-		std::string got[3]; int saved = 0;
-		std::string data;
-		const int drop = (int)(seed % 4) * 8;
-		bool done = false;
-		for(int step = 0; step < 200000 && !done; step++){
-			uint32 now = 1000 + step * 16u;
-			CoopLogRewind(o, now);
-			for(int k = 0; k < 16; k++){ uint32 off; uint16 len = CoopLogNext(o, chunk, off); if(!len) break; if(rand() % 100 >= drop) fly.push_back({ step + 1 + rand() % 6, 77, cur, sizes[cur], off, len, false }); }
-			if(sizes[cur] == 0 && o.next == 0 && rand() % 100 >= drop) fly.push_back({ step + 1, 77, cur, 0, 0, 0, false });	// (an empty file: the game sends nothing either; see below)
-			for(size_t i = 0; i < fly.size();){
-				if(fly[i].due > step){ i++; continue; }
-				Piece p = fly[i]; fly.erase(fly.begin() + i);
-				if(p.ack){
-					if(p.file != cur) continue;
-					if(CoopLogAck(o, p.offset, now) == 2){ if(++cur == 3){ done = true; break; } o.size = sizes[cur]; o.acked = o.next = 0; }
-					continue;
-				}
-				int st = CoopLogStart(in, p.id, p.file, p.total, p.offset, 64u*1024*1024);
-				if(st < 0) continue;
-				if(st == 1) data.assign(p.total, 0);
-				uint32 at = in.have;
-				int g = CoopLogTake(in, p.offset, p.len);
-				if(g & 1) memcpy(&data[at], files[p.file].data() + p.offset, p.len);
-				if(g & 2){ got[p.file] = data; saved++; }
-				if(rand() % 100 >= drop) fly.push_back({ step + 1 + rand() % 6, p.id, p.file, 0, in.have, 0, true });
-			}
-		}
-		if(sizes[2] == 0) continue;	// the game's sender never sends an empty file's piece (CoopLogNext has none): such a file stalls, as before the extraction
-		CHECK(done, "seed %u: the logs never finished (file %d, acked %u of %u)", seed, cur, o.acked, o.size);
-		for(int f = 0; f < 3; f++) CHECK(got[f] == files[f], "seed %u: file %d arrived %zu bytes of %u, or differs", seed, f, got[f].size(), sizes[f]);
-		CHECK(saved == 3, "seed %u: %d saves", seed, saved);
-	}
-	CoopLogIn in = { 5, 1, 100, 100, true };
-	CHECK(CoopLogStart(in, 5, 0, 100, 0, 1000) == -1, "a late resend of a finished file restarted it");
-	CHECK(CoopLogStart(in, 6, 0, 5000, 0, 1000) == -1, "a file over the limit was taken");
-	CHECK(CoopLogStart(in, 6, 0, 500, 1200, 1000) == -1, "a new file that does not start at 0 was taken");
-	CHECK(CoopLogStart(in, 6, 0, 500, 0, 1000) == 1 && in.have == 0, "a new file");
-	CHECK(CoopLogTake(in, 100, 100) == 0 && in.have == 0, "a piece ahead of a gap was taken");
-	CHECK(CoopLogFrom(5000, 1000) == 4000 && CoopLogFrom(1000, 1000) == 0 && CoopLogFrom(10, 1000) == 0, "a log over the limit is sent from its last limit's worth, a smaller one whole");
-	CoopLogIn big = { 0, 0, 0, 0, false };
-	long huge = (long)COOP_LOG_MAX + 12345;
-	CHECK(CoopLogStart(big, 7, 0, (uint32)(huge - CoopLogFrom(huge, COOP_LOG_MAX)), 0, COOP_LOG_MAX) == 1, "the tail of a log over the limit is refused by the host");
 	return true;
 }
 
@@ -499,7 +440,6 @@ const NetTest rulesTests[] = {
 	{ "own_cop_*: the guest's police take and give-back rules", TestOwnRules },
 	{ "pickup_first_taker, cash_both_take: a pickup both took", TestPickupTakers },
 	{ "link_drop: hosting and joining again after a lost link", TestLinkLost },
-	{ "sendlogs: three logs whole through a lossy link (300 seeds)", TestLogs },
 	{ "log rotation: the earlier sessions' log names", TestLogNames },
 	{ "log buffers, wire indexes and pool handles: never past their end", TestBounds },
 	{ "times on the NowMs clock: 0 as never, the 2^31 and 2^32 wraps, the throttle", TestTimes },

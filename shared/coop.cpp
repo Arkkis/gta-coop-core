@@ -69,8 +69,6 @@ static char shownLine[160];	// the address line last drawn (LogShownLine)
 // F9-F11 and of the debug plugin's F5 and F6
 #define COOP_KEY_SHOWADDR 6
 #define COOP_KEY_CANCELJOIN 7
-// the key codes scanned for a typed address's first edit (ASCII)
-#define COOP_TYPED_KEYS 128
 // BesideHost (a host in a car): the nearest pavement node within PAVEMENT_M of a spot BEHIND_M behind the car, taken when over MIN_M from it
 #define COOP_BESIDE_PAVEMENT_M 30.0f
 #define COOP_BESIDE_BEHIND_M 8.0f
@@ -650,7 +648,25 @@ LogShownLine(const char *line)
 	printf("[COOP] address line: %s\n", line);
 }
 
-// a line of text in the bottom left while setting up the link
+#define COOP_HUD_LINE 320	// the bottom left line: the bug report's note (200 characters) and its keys fit
+
+// the bottom left line of the link's setup or of the bug report's note
+static void
+DrawBottomLine(const char *text)
+{
+	static wchar buf[COOP_HUD_LINE];	// style-ok: function-static, the font keeps the pointer until the frame is drawn
+	AsciiToUnicode(text, buf);
+	HudFontPlain();
+	CFont::SetScale(SCREEN_SCALE_X(0.5f), SCREEN_SCALE_Y(0.9f));
+	CFont::SetCentreOff();
+	CFont::SetFontStyle(COOP_HUD_FONT);
+	CFont::SetColor(CRGBA(0, 0, 0, 200));
+	CFont::PrintString(SCREEN_SCALE_X(15.0f) + 1.5f, SCREEN_HEIGHT - SCREEN_SCALE_Y(30.0f) + 1.5f, buf);
+	CFont::SetColor(CRGBA(255, 255, 255, 235));
+	CFont::PrintString(SCREEN_SCALE_X(15.0f), SCREEN_HEIGHT - SCREEN_SCALE_Y(30.0f), buf);
+}
+
+// a line of text in the bottom left while setting up the link, or the bug report's note box
 void
 CCoop::DrawHud(void)
 {
@@ -700,7 +716,11 @@ CCoop::DrawHud(void)
 		CFont::SetCentreOff();
 		return;
 	}
-	char text[160], ma[COOP_HOST_NAME], mu[160];
+	char text[COOP_HUD_LINE], ma[COOP_HOST_NAME], mu[160];
+	if(BugReportLine(text, sizeof(text))){
+		DrawBottomLine(text);
+		return;
+	}
 	const char *toggle = addrShown ? "F7 = HIDE" : "F7 = SHOW";
 	switch(coopState){
 	case COOP_READY:
@@ -729,16 +749,7 @@ CCoop::DrawHud(void)
 		return;
 	}
 	LogShownLine(text);
-	static wchar buf[160];
-	AsciiToUnicode(text, buf);
-	HudFontPlain();
-	CFont::SetScale(SCREEN_SCALE_X(0.5f), SCREEN_SCALE_Y(0.9f));
-	CFont::SetCentreOff();
-	CFont::SetFontStyle(COOP_HUD_FONT);
-	CFont::SetColor(CRGBA(0, 0, 0, 200));
-	CFont::PrintString(SCREEN_SCALE_X(15.0f) + 1.5f, SCREEN_HEIGHT - SCREEN_SCALE_Y(30.0f) + 1.5f, buf);
-	CFont::SetColor(CRGBA(255, 255, 255, 235));
-	CFont::PrintString(SCREEN_SCALE_X(15.0f), SCREEN_HEIGHT - SCREEN_SCALE_Y(30.0f), buf);
+	DrawBottomLine(text);
 }
 
 // the other player on the radar: their avatar on foot, the vehicle they are in otherwise
@@ -1600,7 +1611,7 @@ CCoop::Process(void)
 	FramePrelude();
 	FramerateLock();
 	CoopTest::Frame();
-	LogFrame();
+	BugReportFrame(CPad::GetPad(0));
 	if(IsQuiet() && !keepWanted && FindPlayerPed() && FindPlayerPed()->m_pWanted && FindPlayerPed()->m_pWanted->GetWantedLevel() > 0)
 		FindPlayerPed()->SetWantedLevel(0);
 	static bool once;

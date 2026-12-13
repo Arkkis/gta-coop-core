@@ -9,7 +9,7 @@ core/src/plugins.cpp	net mods
 core/shared/coop_rules.*	net peds script jobs world cars
 core/shared/coop_packets.h	all
 core/shared/coop_net.cpp	net avatar cars
-core/shared/coop_logs.cpp	net
+core/shared/coop_bugreport.cpp	net
 core/shared/coop_content.cpp	net mods
 core/shared/coop_os.*	net
 core/shared/coopupnp.*	net

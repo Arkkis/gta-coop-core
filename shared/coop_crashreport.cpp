@@ -376,7 +376,7 @@ IsCrashLine(const std::string &line)
 
 // the whole log, scrubbed: what the session did up to the end is what finds a bug; a log too long for the report keeps its last lines
 static void
-AddLog(std::string &report, const std::vector<std::string> &lines, const CoopCrashScrub &scrub)
+AddLog(std::string &report, const std::vector<std::string> &lines, const CoopCrashScrub &scrub, size_t budget)
 {
 	std::vector<std::string> kept;
 	for(const std::string &line : lines){
@@ -385,7 +385,7 @@ AddLog(std::string &report, const std::vector<std::string> &lines, const CoopCra
 		if(kept.back().size() > COOP_CRASH_LINE_MAX) kept.back().resize(COOP_CRASH_LINE_MAX);
 		CoopCrashScrubLine(kept.back(), scrub);
 	}
-	size_t budget = COOP_CRASH_REPORT_MAX - COOP_CRASH_NOTE_ROOM, headRoom = report.size() + 64;	// 64: the section's own head line
+	size_t headRoom = report.size() + 64;	// 64: the section's own head line
 	size_t room = headRoom < budget ? budget - headRoom : 0;
 	size_t from = kept.size(), used = 0;
 	while(from > 0 && used + kept[from - 1].size() + 1 <= room) used += kept[--from].size() + 1;
@@ -423,7 +423,35 @@ CoopCrashReportMake(const char *log, int end, bool haveExitCode, uint32_t exitCo
 	int said = 0;
 	for(const std::string &line : lines)
 		if(IsCrashLine(line) && said++ < COOP_CRASH_LINES_MAX) AddLine(report, line, all);
-	AddLog(report, lines, all);
+	AddLog(report, lines, all, COOP_CRASH_REPORT_MAX - COOP_CRASH_NOTE_ROOM);
+	return report;
+}
+
+std::string
+CoopBugReportMake(const char *log, const char *id, const char *side, const char *system, const char *note, const CoopCrashScrub &scrub)
+{
+	std::vector<std::string> lines = SplitLines(log);
+	CoopCrashScrub all = scrub;
+	CollectIPs(lines, all);
+	std::string report = COOP_BUG_REPORT_HEAD "\n";
+	AddLine(report, std::string("bug: ") + (id ? id : "?"), all);
+	AddLine(report, std::string("side: ") + (side ? side : "?"), all);
+	AddLine(report, std::string("system: ") + (system ? system : "?"), all);
+	AddLine(report, "game: " + FirstAfter(lines, "[COOP] asi loaded into ", nullptr), all);
+	std::string plugin = FirstAfter(lines, "[COOP] log started, ", " ms after");
+	size_t cut = plugin.rfind(", ");
+	AddLine(report, "plugin: " + (cut == std::string::npos ? plugin : plugin.substr(0, cut)), all);
+	AddLine(report, "other mods: " + ModNames(lines), all);
+	if(note && *note){
+		report += "--- the player's note\n";
+		std::vector<std::string> noteLines = SplitLines(note);
+		for(size_t i = 0; i < noteLines.size() && report.size() < COOP_CRASH_NOTE_ROOM; i++) AddLine(report, noteLines[i], all);
+	}
+	report += "--- crash and hang lines\n";
+	int said = 0;
+	for(const std::string &line : lines)
+		if(IsCrashLine(line) && said++ < COOP_CRASH_LINES_MAX) AddLine(report, line, all);
+	AddLog(report, lines, all, COOP_BUG_REPORT_MAX);
 	return report;
 }
 

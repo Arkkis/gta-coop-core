@@ -194,18 +194,9 @@ int CoopWeaponGave(const int32 *typeBefore, const int32 *ammoBefore, const int32
 struct CoopAfterLoss { bool rejoin, rehost, rehostOnline; };
 CoopAfterLoss CoopLinkLost(bool isHost, bool left, bool wasGuest, bool wasOnline);
 
-// ---------------------------------------------------------------- 15. the guest's logs to the host
-#define COOP_LOG_WINDOW 64	// pieces ahead of the ack
-#define COOP_LOG_REWIND_MS 400	// no progress for this long: send again from the ack
-#define COOP_LOG_MAX (64u*1024*1024)	// the biggest file the host takes (nothing bigger is allocated on the guest's word)
-// where the guest starts reading a log: a longer one sends its last max bytes (the host refused it whole, and the guest resent it for ever)
-inline long
-CoopLogFrom(long size, long max)
-{
-	return size > max ? size - max : 0;
-}
+// ---------------------------------------------------------------- 15. log files
 // The name of an earlier session's log beside the current one: "dir/coop-asi.log" and "prev" give "dir/coop-asi.prev.log"
-// (core/src/main.cpp renames the logs at the start; SendLogs and the previous-session report read them).
+// (core/src/main.cpp renames the logs at the start; the previous-session report and the crash watcher read them).
 inline void
 CoopLogSibling(char *out, size_t size, const char *log, const char *tag)
 {
@@ -215,15 +206,6 @@ CoopLogSibling(char *out, size_t size, const char *log, const char *tag)
 	int stem = dot ? (int)(dot - log) : (int)strlen(log);
 	snprintf(out, size, "%.*s.%s%s", stem, log, tag, dot ? dot : "");
 }
-struct CoopLogOut { uint32 size, acked, next, lastProgress; };
-void CoopLogRewind(CoopLogOut &o, uint32 now);
-uint16 CoopLogNext(CoopLogOut &o, uint32 chunk, uint32 &offset);	// the next piece due (its length, 0 none) and its offset
-int CoopLogAck(CoopLogOut &o, uint32 offset, uint32 now);	// 0 nothing new, 1 progress, 2 the file is complete
-struct CoopLogIn { uint32 id; int file; uint32 total, have; bool saved; };
-// a piece's header: -1 dropped, 0 the file in progress, 1 a new file starts (the caller makes room for total bytes)
-int CoopLogStart(CoopLogIn &r, uint32 id, int file, uint32 total, uint32 offset, uint32 maxTotal);
-// the piece itself: bit 1 its bytes go at the old `have` (advanced), bit 2 the file is complete now (once)
-int CoopLogTake(CoopLogIn &r, uint32 offset, uint32 len);
 
 // ---------------------------------------------------------------- 16. log buffers and wire indexes
 // a log line built in pieces: n after a piece snprintf said it wrote (its would-be length, or < 0 on error) into a buffer of size bytes; never

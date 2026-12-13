@@ -96,7 +96,7 @@ public:
 	static bool guestOnlyHold;
 	// ---- coop_net.cpp: packets and events
 	static void PlayerFired(void);	// the local player fired a shot (CWeapon::Fire): counted in CoopPacket.shotCount
-	static void SendLogs(void);	// guest: pause CO-OP page SEND LOGS TO HOST
+	static void ReportBug(bool inGame);	// CO-OP page REPORT BUG: the note box opens, from the main menu sent at once (coop_bugreport.cpp)
 	// ---- coop_avatar.cpp: the other player's avatar, seats, car placing, shots
 	static bool PrepareGuestPad(class CVehicle *v);	// host: true if the guest is driving v; pad 1 then holds the guest input
 	static void EnterObjective(class CPed *ped, class CVehicle *v);	// the enter-vehicle key was pressed near v
