@@ -22,6 +22,7 @@
 #define NAT_LAN_WAIT_MS 2000	// a guest that has no STUN answer by then posts nothing and searches its own network
 #define NAT_POLL_TIMEOUT_MS 30000	// the signal server holds a poll 25 s
 #define NAT_POLL_RETRY_MS 2000	// after a failed poll, doubled up to the next
+#define NAT_POLL_HELD_MS 15000	// a poll that failed after this long was held and cut on the way (Wine's WinHTTP at 21 s): asked again at once
 #define NAT_POLL_RETRY_MAX_MS 30000
 #define NAT_POLL_ANSWER 2048	// "seq N" and at most 8 lines of at most 100 bytes
 #define NAT_POLL_LINES 8	// guest addresses waiting for the main thread
@@ -254,7 +255,10 @@ PollRun(void *arg)
 		char url[sizeof(j->url) + 24];
 		snprintf(url, sizeof(url), "%s?after=%u", j->url, after);
 		int status = 0;
-		if(!CoopHttpRequest("GET", url, NULL, NAT_POLL_TIMEOUT_MS, &status, answer, NAT_POLL_ANSWER) || status != 200){
+		uint32 askedAt = NowMs();
+		bool answered = CoopHttpRequest("GET", url, NULL, NAT_POLL_TIMEOUT_MS, &status, answer, NAT_POLL_ANSWER) && status == 200;
+		if(!answered && (int32)(NowMs() - askedAt) >= NAT_POLL_HELD_MS) continue;
+		if(!answered){
 			if(!failSaid && LiveGen(j->gen))
 				printf("[COOP] invite: the signal server did not answer (status %d): a friend behind a strict router may not get in by code\n",
 					status);

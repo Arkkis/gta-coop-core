@@ -62,7 +62,7 @@ case $name in hand-*) ;; *)
 	if [ -L "$docs" ]; then unlink "$docs"; mkdir -p "$docs"; fi
 	ufd="$docs/$uf"; rm -rf "${ufd:?}"; mkdir -p "$ufd"
 	for f in "$HOME/Documents/$uf"/*.set; do [ -f "$f" ] && cp "$f" "$ufd/"; done
-	rm -f "$r/coopguest.sav" "$r/coopguest.sav.tmp"	# the guest's co-op profile is kept beside the exe: a fresh one too
+	rm -f "$r/coopguest.sav" "$r/coopguest.sav.tmp" "$r/coop.txt"	# the guest's co-op profile is kept beside the exe: a fresh one too; coop.txt, the remembered join address (an invite code left by one run made the next auto join use it)
 	from="$COOP_USERFILES_FROM/${name%%[0-9]*}"; if [ -n "$COOP_USERFILES_FROM" ] && [ -d "$from" ]; then cp -r "$from"/. "$ufd/"; [ -f "$ufd/coopguest.sav" ] && mv "$ufd/coopguest.sav" "$r/"; fi
 	[ -z "$SET_MODE_AT" ] || for f in "$ufd"/*.set; do [ -f "$f" ] && printf '\0' | dd of="$f" bs=1 seek=$((SET_MODE_AT)) conv=notrunc 2> /dev/null; done;;	# the video mode (game.env)
 esac
