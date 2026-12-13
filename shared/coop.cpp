@@ -947,6 +947,9 @@ StartJoinAddress(const char *text, uint32 now)
 		JoinFailed("COULD NOT OPEN A CONNECTION.");
 }
 
+static char ownKey[sizeof(CCoop::key)];	// the key this game had before its first join (StartJoin)
+static bool ownKeyKept;
+
 // an invite code, a short code (looked up on the code server: ResolveJoin) or an address
 static void
 StartJoin(const char *text, uint32 now)
@@ -954,6 +957,11 @@ StartJoin(const char *text, uint32 now)
 	CoopInvite code;
 	char plain[COOP_SHORT_CHARS + 1];
 	codeLookup = false;
+	// each join starts from this game's own key: an invite code's key (or an address's /key) from a join before would else stay and
+	// every later join by a plain address is refused as a version mismatch
+	if(!ownKeyKept) snprintf(ownKey, sizeof(ownKey), "%s", CCoop::key);
+	ownKeyKept = true;
+	snprintf(CCoop::key, sizeof(CCoop::key), "%s", ownKey);
 	if(CoopInviteDecode(text, &code)){
 		StartJoinByCode(code, now);
 		return;
