@@ -39,6 +39,8 @@ void CoopNetInit(void);	// Winsock's startup, once (nothing elsewhere); before t
 void CoopNonBlock(int fd);
 int CoopIniInt(const char *section, const char *key, int def);	// Windows: the plugin's .ini beside it; elsewhere def
 void CoopIniString(const char *section, const char *key, const char *def, char *out, int size);	// the same for a text
+// the names in a folder (relative to the game folder): its folders, or else its files; dot entries and names of 64 or more left out
+int CoopListDir(const char *dir, bool folders, char (*out)[64], int max);
 bool CoopRandom(void *out, int size);	// bytes from the system's secure generator; false when it gave none
 void CoopSleepMs(int ms);
 void CoopMkdir(const char *dir);	// the folder, if it is not there yet (an existing one or a failure is no news)

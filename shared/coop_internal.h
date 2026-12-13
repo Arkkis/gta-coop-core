@@ -308,6 +308,11 @@ bool IsAvatarModel(int mi);
 void TrackPlayerModel(void);	// the outfit follows the player model whatever loaded it (a mod swapping it, not a script)
 const char *LocalOutfit(void);	// what CoopPacket.outfit says
 void DressAvatar(void);	// both: the avatar's model requested when it has none, put back after an undress, re-dressed when the outfit or skin changed
+bool HaveSpecial(const char *name);	// a special model of that name is in the streaming's directory
+
+// ---- coop_skins.cpp: the player's skin, coop*.ini [player] skin (players/<name>/)
+bool SkinPending(void);	// the player's skin is not on yet
+void WearSkin(void);	// each frame: the skin put on when the player stands idle on foot
 
 // ---- coop_remote_state.cpp: the other player's state as a timeline: kept per packet, drawn a moment in the past
 struct AvState { uint32 t; CVector pos, vel; float heading; uint8 numAnims,

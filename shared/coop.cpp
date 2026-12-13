@@ -1754,6 +1754,7 @@ CCoop::Process(void)
 		once = true;
 		printf("[COOP] process running, state %d\n", coopState);
 	}
+	WearSkin();	// solo too (before the first mission's unlock, and while the menu's waits return early)
 	if(LockedFrame()) return;
 	CPad *pad = CPad::GetPad(0);
 	uint32 now = NowMs();

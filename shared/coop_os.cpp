@@ -46,6 +46,24 @@ CoopIniString(const char *section, const char *key, const char *def, char *out, 
 	GetPrivateProfileStringA(section, key, def, out, (DWORD)size, path);
 }
 
+int
+CoopListDir(const char *dir, bool folders, char (*out)[64], int max)
+{
+	char pattern[MAX_PATH];
+	snprintf(pattern, sizeof(pattern), "%s\\*", dir);
+	WIN32_FIND_DATAA f;
+	HANDLE h = FindFirstFileA(pattern, &f);
+	if(h == INVALID_HANDLE_VALUE) return 0;
+	int n = 0;
+	do{
+		bool isDir = (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+		if(isDir != folders || f.cFileName[0] == '.' || strlen(f.cFileName) >= 64) continue;
+		snprintf(out[n++], 64, "%s", f.cFileName);
+	}while(n < max && FindNextFileA(h, &f));
+	FindClose(h);
+	return n;
+}
+
 bool
 CoopRandom(void *out, int size)
 {
@@ -424,6 +442,7 @@ CoopDpiAware(void)	// the first call sets it; later ones return what that did
 
 
 #else
+#include <dirent.h>
 #include <dlfcn.h>
 #include <ifaddrs.h>
 #include <net/if.h>
@@ -432,6 +451,23 @@ CoopDpiAware(void)	// the first call sets it; later ones return what that did
 void CoopNetInit(void) {}
 int CoopIniInt(const char *, const char *, int def) { return def; }
 void CoopIniString(const char *, const char *, const char *def, char *out, int size) { snprintf(out, size, "%s", def); }
+
+int
+CoopListDir(const char *dir, bool folders, char (*out)[64], int max)
+{
+	DIR *d = opendir(dir);
+	if(!d) return 0;
+	int n = 0;
+	for(struct dirent *e; n < max && (e = readdir(d));){
+		char path[512];
+		struct stat st;
+		snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
+		if(e->d_name[0] == '.' || strlen(e->d_name) >= 64 || stat(path, &st) || S_ISDIR(st.st_mode) != folders) continue;
+		snprintf(out[n++], 64, "%s", e->d_name);
+	}
+	closedir(d);
+	return n;
+}
 
 bool
 CoopRandom(void *out, int size)

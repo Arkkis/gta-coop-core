@@ -145,6 +145,8 @@ public:
 	static bool ApplyingRemoteHit(void);	// this game is taking a hit the other game sent (its avatar's attacks count then)
 	// the outfit the script's cutscenes expect while another model is worn; false if it already was
 	static bool SetPlayerOutfit(const char *name);
+	// the skins of players/ loaded into the streaming (the game's hook in CStreaming::Init, after its directory is read)
+	static void LoadSkins(void);
 	// host: WARP_PLAYER_INTO_CAR into the car the guest drives: the guest is told to get out first
 	static void ScriptTakesDriverSeat(class CVehicle *v);
 	// a vehicle's rocket pair left (VC: the Hunter): counted when this game's player flies it (CoopPacket.vehRockets)

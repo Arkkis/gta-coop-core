@@ -11,7 +11,7 @@ static const bool avatarTaken = TestEnv("COOP_AVATARTAKEN") != nil;	// as if a m
 // (or the model another mod loaded, TrackPlayerModel); the other player's avatar wears the outfit its packets name.
 static char outfit[24] = "player";
 
-static bool
+bool
 HaveSpecial(const char *name)
 {
 	uint32 pos, size;
@@ -87,12 +87,23 @@ ClaimAvatarModel(void)
 	return true;
 }
 
+static char missingOutfit[24];	// the other player's outfit last found missing here (logged once)
 int
 AvatarModel(void)
 {
 	const char *want = RemoteOutfit();
-	if(!CGeneral::faststricmp(want, outfit)) return COOP_MODEL_PLAYER;	// one model: both players in one outfit
-	// no such outfit here (III's plain "player" is MI_PLAYER's own): the player's own model
+	// one model: both players in one outfit (not while this player's skin waits to go on: the avatar would hold it off)
+	if(!CGeneral::faststricmp(want, outfit) && !SkinPending()) return COOP_MODEL_PLAYER;
+	// no such outfit here (a skin without its folder on this machine): the game's own model, "player" (a special model when skins are
+	// loaded, coop_skins.cpp)
+	if(!HaveSpecial(want)){
+		if(CGeneral::faststricmp(want, missingOutfit)){
+			snprintf(missingOutfit, sizeof(missingOutfit), "%s", want);
+			printf("[COOP] avatar model: no %s here, the game's own model\n", want);
+		}
+		want = "player";
+	}
+	// III's plain "player" is MI_PLAYER's own when no skin added it: the player's own model
 	if(!HaveSpecial(want)) return COOP_MODEL_PLAYER;
 	if(!ClaimAvatarModel()) return COOP_MODEL_PLAYER;
 	CPedModelInfo *mi = (CPedModelInfo*)CModelInfo::GetModelInfo(COOP_MODEL_COOPAVATAR);
