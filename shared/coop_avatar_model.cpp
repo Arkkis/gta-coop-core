@@ -35,7 +35,8 @@ TrackPlayerModel(void)
 {
 	CBaseModelInfo *mi = CModelInfo::GetModelInfo(COOP_MODEL_PLAYER);
 	const char *name = mi ? mi->GetModelName() : nil;
-	if(!name || !name[0] || !CGeneral::faststricmp(name, outfit) || !HaveSpecial(name)) return;
+	// a skin's model is the skin worn in the outfit, not an outfit (CCoop::PlayerModelName kept that)
+	if(!name || !name[0] || !CGeneral::faststricmp(name, outfit) || !HaveSpecial(name) || IsSkinModel(name)) return;
 	printf("[COOP] player model %s, outfit was %s: the other player sees this one\n", name, outfit);
 	int i = 0;
 	for(; name[i] && i < (int)sizeof(outfit) - 1; i++) outfit[i] = tolower(name[i]);
@@ -92,8 +93,10 @@ int
 AvatarModel(void)
 {
 	const char *want = RemoteOutfit();
-	// one model: both players in one outfit (not while this player's skin waits to go on: the avatar would hold it off)
-	if(!CGeneral::faststricmp(want, outfit) && !SkinPending()) return COOP_MODEL_PLAYER;
+	// the other player's skin, in its outfit, when this game has that folder too
+	if(!extraModel[0] && SkinHere(remote.skin)) want = SkinDressed(SkinHere(remote.skin), want);
+	// one model: both players wear the same (not while this player's skin waits to go on: the avatar would hold it off)
+	if(!CGeneral::faststricmp(want, CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName()) && !SkinPending()) return COOP_MODEL_PLAYER;
 	// no such outfit here (a skin without its folder on this machine): the game's own model, "player" (a special model when skins are
 	// loaded, coop_skins.cpp)
 	if(!HaveSpecial(want)){

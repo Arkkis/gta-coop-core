@@ -147,6 +147,13 @@ public:
 	static bool SetPlayerOutfit(const char *name);
 	// the skins of players/ loaded into the streaming (the game's hook in CStreaming::Init, after its directory is read)
 	static void LoadSkins(void);
+	// CStreaming::RequestSpecialModel(MI_PLAYER, name): the outfit the script asked for kept, and the model the player wears in it
+	static const char *PlayerModelName(const char *name);
+	static const unsigned short *SkinMenuText(void);	// the CO-OP menu's PLAYER row: "PLAYER: <SKIN>"
+	static void SkinMenuNext(void);	// that row clicked: the next skin folder (kept in coopplayer.txt)
+	static int VoiceOf(class CEntity *e);	// the skin whose voice that speaker's player lines use: 0 the game's own
+	// that skin's line for the sample into *buf (grown to *cap): its bytes, -1 when the skin has no such line
+	static int32 VoiceRead(int voice, uint32 sample, void **buf, uint32 *cap);
 	// host: WARP_PLAYER_INTO_CAR into the car the guest drives: the guest is told to get out first
 	static void ScriptTakesDriverSeat(class CVehicle *v);
 	// a vehicle's rocket pair left (VC: the Hunter): counted when this game's player flies it (CoopPacket.vehRockets)

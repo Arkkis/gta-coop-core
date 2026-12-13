@@ -310,7 +310,12 @@ const char *LocalOutfit(void);	// what CoopPacket.outfit says
 void DressAvatar(void);	// both: the avatar's model requested when it has none, put back after an undress, re-dressed when the outfit or skin changed
 bool HaveSpecial(const char *name);	// a special model of that name is in the streaming's directory
 
-// ---- coop_skins.cpp: the player's skin, coop*.ini [player] skin (players/<name>/)
+// ---- coop_skins.cpp: the player's skin (players/<name>/), picked in the CO-OP menu and kept in coopplayer.txt
+bool IsSkinModel(const char *name);	// one of the skins' models (a skin, or a skin in an outfit)
+const char *SkinHere(const char *skin);	// that folder's skin model when this game has it, else nil
+const char *LocalSkin(void);	// what CoopPacket.skin says: the pick, or "player"
+const char *SkinDressed(const char *skin, const char *outfit);	// the skin's model for that outfit (its own when it has none)
+const char *MyModel(void);	// the model the player wears now: nil for the game's own in the outfit
 bool SkinPending(void);	// the player's skin is not on yet
 void WearSkin(void);	// each frame: the skin put on when the player stands idle on foot
 

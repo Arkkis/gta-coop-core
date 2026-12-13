@@ -489,6 +489,7 @@ struct CoopPacket
 	uint32 bustSeq;		// host: counts arrests of the guest's stand-in; the guest is busted when it goes up
 	uint32 guestBusted;	// guest: arrests of its player by a cop it owns (ownership): the host clears the stand-in's wanted level
 	char outfit[8];	// the sender's outfit (the script's UNDRESS_CHAR name, "player" plain): each player keeps the clothes it picked up
+	char skin[16];	// the sender's skin (its players/<name>/ folder, "player": none): the avatar wears it where this game has that folder
 	// the sender's player ped itself (x/y/z above is its car while seated): where the avatar stands through a car's entry and exit
 	float pedPos[3];
 	float pedHeading;

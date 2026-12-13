@@ -746,6 +746,7 @@ FillActions(CoopPacket &p)
 	p.session = hostSession;
 	p.peerSession = evPeerSession;
 	strncpy(p.outfit, LocalOutfit(), sizeof(p.outfit) - 1);
+	strncpy(p.skin, LocalSkin(), sizeof(p.skin) - 1);
 	p.moveSpeed = FindPlayerPed() ? (uint8)Min(255.0f, FindPlayerPed()->m_fMoveSpeed*COOP_STEPS_PER_S) : 0;
 	p.boatShots = localBoatShots;
 	p.vehRockets = localVehRockets;
@@ -955,6 +956,7 @@ SanitizePacket(CoopPacket &p)
 	p.weatherInterp = Clamp(p.weatherInterp, 0.0f, 1.0f);
 	if(p.area > COOP_MAX_AREA) p.area = 0;	// the main map
 	p.outfit[sizeof(p.outfit) - 1] = '\0';
+	p.skin[sizeof(p.skin) - 1] = '\0';
 	if(p.vehModel < -1 || p.vehModel >= MODELINFOSIZE) p.vehModel = -1;
 	if(p.radio != COOP_RADIO_NONE && p.radio >= NUM_RADIOS) p.radio = COOP_RADIO_NONE;
 	if(p.hostFps != COOP_FPS_LOW && p.hostFps != COOP_FPS_HIGH) p.hostFps = 0;
