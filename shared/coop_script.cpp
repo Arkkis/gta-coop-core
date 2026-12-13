@@ -202,7 +202,20 @@ SendText(bool full)
 	static uint8 out[sizeof(TextHeader) + COOP_TEXT_MAX*sizeof(TextEntry)];
 	TextHeader h;
 	FillTextHeader(h);
-	int parts = CoopChunks(n, COOP_TEXT_MAX);
+	// the parts: as many entries each as fit one datagram of the wire limit, at most COOP_TEXT_MAX, at least one; all counted before the first
+	// goes (each part's tag names how many there are)
+	int partFirst[COOP_TEXT_CHANNELS + 1];
+	int parts = 0;
+	for(int first = 0; first < n || !parts;){
+		int most = Min(n - first, COOP_TEXT_MAX);
+		h.n = most;
+		memcpy(out, &h, sizeof(h));
+		memcpy(out + sizeof(h), ent + first, most*sizeof(TextEntry));
+		partFirst[parts++] = first;
+		first += Max(Min(most, 1), WireFitCount(out, sizeof(h), sizeof(TextEntry), most));
+		if(!n) break;
+	}
+	partFirst[parts] = n;
 	uint8 round = ++host.link.textRoundOut;
 	if(parts > 1){
 		static uint32 said;
@@ -212,12 +225,12 @@ SendText(bool full)
 		}
 	}
 	for(int p = 0; p < parts; p++){
-		int first = p*COOP_TEXT_MAX, k = CoopChunkLen(n, p, COOP_TEXT_MAX);
+		int first = partFirst[p], k = partFirst[p + 1] - first;
 		h.n = k;
 		h.pad = CoopPartTag(p, parts, round);
-		PacketOut w(out, sizeof(out));
-		if(!w.Add(&h, sizeof(h)) || !w.AddList(ent + first, k, sizeof(TextEntry))) break;	// (COOP_TEXT_MAX is what fits: no part is cut)
-		w.Send();
+		memcpy(out, &h, sizeof(h));
+		memcpy(out + sizeof(h), ent + first, k*sizeof(TextEntry));
+		Out(out, sizeof(h) + k*sizeof(TextEntry));
 	}
 }
 
@@ -583,6 +596,23 @@ DropReplayedCutscene(void)	// the guest leaves the host's world (link lost): wha
 	guest.cutSeenSession = 0;
 }
 
+// one cut packet of the n events gathered after the head in out: as many of the oldest as fit one datagram of the wire limit (at least one);
+// the rest are moved to the front for the next. h.base becomes the last one sent. Returns how many are left
+static int
+SendCutPart(uint8 *out, CutHeader &h, int n)
+{
+	CutEv *evs = (CutEv*)(out + sizeof(CutHeader));
+	h.n = n;
+	memcpy(out, &h, sizeof(h));
+	int k = Max(1, WireFitCount(out, sizeof(h), sizeof(CutEv), n));
+	h.n = k;
+	memcpy(out, &h, sizeof(h));
+	Out(out, sizeof(h) + k*sizeof(CutEv));
+	h.base = evs[k - 1].seq;
+	memmove(evs, evs + k, (n - k)*sizeof(CutEv));
+	return n - k;
+}
+
 void
 SendCut(void)
 {
@@ -616,14 +646,9 @@ SendCut(void)
 		}else
 			send = !volatileEv || CoopWithin(now, cutTime[i], 4000);
 		if(send) evs[n++] = cutRing[i];
-		if(n == COOP_CUT_PER_PACKET || (n && q == cutSeq)){
-			h.n = n;
-			memcpy(out, &h, sizeof(h));
-			Out(out, sizeof(h) + n*sizeof(CutEv));
-			h.base = evs[n - 1].seq;
-			n = 0;
-		}
+		if(n == COOP_CUT_PER_PACKET) n = SendCutPart(out, h, n);
 	}
+	while(n) n = SendCutPart(out, h, n);
 }
 
 CObject*

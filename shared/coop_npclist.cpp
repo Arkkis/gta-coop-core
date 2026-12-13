@@ -1157,6 +1157,24 @@ FillSpecialSlots(NpcHeader &h, const NpcPed *peds)
 
 static NpcVehWire listVehs[COOP_NPC_MAX_VEHS];	// SendNpcs: the cars of the list being sent, in the wire's form
 
+// one NPC packet in out: the head, h.nPeds peds, h.nVehs cars, then the crew of each car that
+// has one; its length
+static int
+NpcPart(uint8 *out, NpcHeader &h, const NpcPed *peds, const NpcVehWire *vehs, const NpcCrew *crews, const bool *hasCrew)
+{
+	int len = sizeof(h);
+	memcpy(out, &h, sizeof(h));
+	memcpy(out + len, peds, h.nPeds*sizeof(NpcPed));
+	len += h.nPeds*sizeof(NpcPed);
+	memcpy(out + len, vehs, h.nVehs*sizeof(NpcVehWire));
+	len += h.nVehs*sizeof(NpcVehWire);
+	for(int k = 0; k < h.nVehs; k++) if(hasCrew[k]){
+		memcpy(out + len, &crews[k], sizeof(NpcCrew));
+		len += sizeof(NpcCrew);
+	}
+	return len;
+}
+
 void
 SendNpcs(void)
 {
@@ -1196,12 +1214,30 @@ SendNpcs(void)
 		// a crew entry takes a ped's room (the rest go in the next packet)
 		while(h.nPeds > 0 && sizeof(h) + h.nPeds*sizeof(NpcPed) + h.nVehs*sizeof(NpcVehWire) + nCrew*sizeof(NpcCrew) > COOP_MAX_PACKET)
 			h.nPeds--;
+		// one datagram of the wire limit: fewer peds first, then fewer cars (with their crews), at least one entry a packet
 		FillSpecialSlots(h, peds + pi);
-		PacketOut w(out, sizeof(out));
-		bool fits = w.Add(&h, sizeof(h)) && w.AddList(peds + pi, h.nPeds, sizeof(NpcPed)) && w.AddList(vehs + vi, h.nVehs, sizeof(NpcVehWire));
-		for(int k = 0; k < h.nVehs && fits; k++) if(hasCrew[vi + k]) fits = w.Add(&crews[vi + k], sizeof(NpcCrew));
-		if(!fits) break;	// (the room test above leaves it fit: nothing past this packet is sent)
-		w.Send();
+		int len = NpcPart(out, h, peds + pi, vehs + vi, crews + vi, hasCrew + vi);
+		if(PackedLength(out, len) > WireLimit()){
+			bool trimPeds = h.nPeds > 0;
+			int most = trimPeds ? h.nPeds : h.nVehs;
+			int fits = 0, over = most;	// fits: known to fit; over: known not to
+			while(over - fits > 1){
+				int mid = (fits + over)/2;
+				(trimPeds ? h.nPeds : h.nVehs) = mid;
+				if(PackedLength(out, NpcPart(out, h, peds + pi, vehs + vi, crews + vi, hasCrew + vi)) <= WireLimit())
+					fits = mid;
+				else
+					over = mid;
+			}
+			if(trimPeds) h.nPeds = fits;
+			else h.nVehs = fits;
+			// no ped fits beside the cars: the cars go alone (trimmed in the next round), else the one ped
+			if(trimPeds && !fits && h.nVehs) h.nVehs = Min(h.nVehs, 1), h.nPeds = 0;
+			if(!h.nPeds && !h.nVehs) (pi < np ? h.nPeds : h.nVehs) = 1;
+			FillSpecialSlots(h, peds + pi);	// the special slots of the peds it now carries
+			len = NpcPart(out, h, peds + pi, vehs + vi, crews + vi, hasCrew + vi);
+		}
+		Out(out, len);
 		pi += h.nPeds;
 		vi += h.nVehs;
 	}

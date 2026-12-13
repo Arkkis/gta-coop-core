@@ -191,24 +191,34 @@ SendPickups(void)
 		FillPick(e, p);
 		dist[n++] = d2;
 	}
+	// nearest first, so a list cut to the wire limit loses the farthest
+	int order[COOP_PICK_PER_PACKET];
+	for(int k = 0; k < n; k++) order[k] = k;
+	NearestFirst(order, dist, n, n);
 	static uint8 out[COOP_MAX_PACKET];
+	for(int k = 0; k < n; k++) memcpy(out + sizeof(PickHeader) + k*sizeof(WorldPick), &pk[order[k]], sizeof(WorldPick));
 	PickHeader h;
 	memset(&h, 0, sizeof(h));
 	WireHead(h.head, COOP_PICK_MAGIC);
-	h.n = n;
-	if(inRange > n){	// cut: the guest may still judge what lies nearer than the farthest one sent
-		float far2 = 0.0f;
-		for(int k = 0; k < n; k++) far2 = Max(far2, dist[k]);
-		// (a cutscene's pickup can lie farther than the 200 m range: then nothing in range was left out)
-		h.cutRange = (uint16)Clamp(Sqrt(far2), 1.0f, COOP_PICK_RANGE_M);
+	int sent = n;
+	for(;;){
+		h.n = sent;
+		h.cutRange = 0;
+		// cut: the guest may still judge what lies nearer than the farthest one sent (a cutscene's pickup can lie farther than the 200 m range:
+		// then nothing in range was left out)
+		if(inRange > sent) h.cutRange = sent ? (uint16)Clamp(Sqrt(dist[sent - 1]), 1.0f, COOP_PICK_RANGE_M) : 1;
+		memcpy(out, &h, sizeof(h));
+		if(!sent || PackedLength(out, sizeof(h) + sent*sizeof(WorldPick)) <= WireLimit()) break;
+		sent = WireFitCount(out, sizeof(h), sizeof(WorldPick), sent - 1);
+	}
+	if(inRange > sent){
 		static uint32 said;
 		// always on
 		if(CoopEvery(said, 10000)){
-			printf("[COOP] pickups: %d in range of the players, the nearest %d sent (out to %d m)\n", inRange, n, (int)h.cutRange);
+			printf("[COOP] pickups: %d in range of the players, the nearest %d sent (out to %d m)\n", inRange, sent, (int)h.cutRange);
 		}
 	}
-	PacketOut w(out, sizeof(out));
-	if(w.Add(&h, sizeof(h)) && w.AddList(pk, n, sizeof(WorldPick))) w.Send();	// (more than a packet holds: not sent; the arrays are sized to fit)
+	Out(out, sizeof(h) + sent*sizeof(WorldPick));
 }
 
 // test only: a host pickup has been created here (COOP_PICKLISTSTOP waits for it, so a slow guest does not hold the lists before the first one arrives)
@@ -658,16 +668,7 @@ SendFx(void)
 		nc++;
 	}
 	int m = Min(nc, COOP_FX_PER_PACKET);
-	if(nc > m) NearestFirst(cand, cd, nc, m);
-	uint16 cutRange = 0;
-	if(nc > m){
-		cutRange = (uint16)Clamp(Sqrt(cd[m - 1]), 1.0f, 60000.0f);
-		static uint32 said;
-		// always on
-		if(CoopEvery(said, 10000)){
-			printf("[COOP] effects: %d in range of the players, the nearest %d sent (out to %d m)\n", nc, m, (int)cutRange);
-		}
-	}
+	NearestFirst(cand, cd, nc, m);	// nearest first also when all go: a list cut to the wire limit loses the farthest
 	for(int c = 0; c < m; c++){
 		CParticleObject &po = gPObjectArray[cand[c]];
 		CVector pos = po.GetPosition();
@@ -686,13 +687,25 @@ SendFx(void)
 		e.life = (po.m_bRemove && po.m_nRemoveTimer > now) ? po.m_nRemoveTimer - now : 0;
 	}
 	static uint8 out[COOP_MAX_PACKET];
+	memcpy(out + sizeof(FxHeader), fx, n*sizeof(WorldFx));
 	FxHeader h;
 	memset(&h, 0, sizeof(h));
 	WireHead(h.head, COOP_FX_MAGIC);
-	h.n = n;
-	h.cutRange = cutRange;
-	PacketOut w(out, sizeof(out));
-	if(w.Add(&h, sizeof(h)) && w.AddList(fx, n, sizeof(WorldFx))) w.Send();
+	for(;;){
+		h.n = n;
+		h.cutRange = nc > n ? (n ? (uint16)Clamp(Sqrt(cd[n - 1]), 1.0f, 60000.0f) : 1) : 0;
+		memcpy(out, &h, sizeof(h));
+		if(!n || PackedLength(out, sizeof(h) + n*sizeof(WorldFx)) <= WireLimit()) break;
+		n = WireFitCount(out, sizeof(h), sizeof(WorldFx), n - 1);
+	}
+	if(nc > n){
+		static uint32 said;
+		// always on
+		if(CoopEvery(said, 10000)){
+			printf("[COOP] effects: %d in range of the players, the nearest %d sent (out to %d m)\n", nc, n, (int)h.cutRange);
+		}
+	}
+	Out(out, sizeof(h) + n*sizeof(WorldFx));
 }
 
 // type, pos: what it was made as (the array entry, freed and made again, is another effect)
@@ -1150,6 +1163,17 @@ for(int i = 0; i < no; i++){	// remember what goes out
 }
 }
 
+// one part of the world list in out: the head with nObjs objects, then its fires; its length
+static int
+WorldPart(uint8 *out, WorldHeader &h, const WorldObj *objs, int nObjs, const WorldFire *fires)
+{
+	h.nObjs = nObjs;
+	memcpy(out, &h, sizeof(h));
+	memcpy(out + sizeof(h), objs, nObjs*sizeof(WorldObj));
+	memcpy(out + sizeof(h) + nObjs*sizeof(WorldObj), fires, h.nFires*sizeof(WorldFire));
+	return sizeof(h) + nObjs*sizeof(WorldObj) + h.nFires*sizeof(WorldFire);
+}
+
 void
 SendWorld(bool floor)
 {
@@ -1198,7 +1222,6 @@ SendWorld(bool floor)
 		WorldHeader h;
 		memset(&h, 0, sizeof(h));
 		WireHead(h.head, COOP_WORLD_MAGIC);
-		h.nObjs = Min(no - at, COOP_WORLD_OBJS_PER_PACKET);
 		h.round = floor && farDue && listable == no;	// a full list (the cap not hit): what the guest's own objects are checked against
 		h.roundObjs = no;
 		h.first = floor && first;
@@ -1206,10 +1229,22 @@ SendWorld(bool floor)
 		h.seq = seq;
 		h.sentMs = NowMs();
 		h.nFires = first ? nf : 0;
-		PacketOut w(out, sizeof(out));
-		if(!w.Add(&h, sizeof(h)) || !w.AddList(objs + at, h.nObjs, sizeof(WorldObj)) || !w.AddList(fires, h.nFires, sizeof(WorldFire)))
-			break;	// (more than a packet holds: this part and the rest are not sent; the counts are sized to fit)
-		w.Send();
+		// as many objects as fit one datagram of the wire limit with the fires (the guest counts a round's objects over its parts)
+		int most = Min(no - at, COOP_WORLD_OBJS_PER_PACKET);
+		int len = WorldPart(out, h, objs + at, most, fires);
+		if(PackedLength(out, len) > WireLimit() && most > 1){
+			int fits = 0, over = most;	// fits: known to fit (or the one object every part carries); over: known not to
+			while(over - fits > 1){
+				int mid = (fits + over)/2;
+				if(PackedLength(out, WorldPart(out, h, objs + at, mid, fires)) <= WireLimit())
+					fits = mid;
+				else
+					over = mid;
+			}
+			len = WorldPart(out, h, objs + at, Max(fits, 1), fires);
+		}
+		memcpy(&h, out, sizeof(h));
+		Out(out, len);
 		at += h.nObjs;
 		if(h.nObjs == 0) break;
 	}
@@ -1276,15 +1311,19 @@ SendBreakables(void)
 	}
 	static uint8 out[COOP_MAX_PACKET];
 	const int per = (sizeof(out) - sizeof(BrkHeader))/sizeof(BrkEntry);
-	for(int at = 0; at < n || at == 0; at += per){	// an empty list too: it tells the guest to put everything back
+	for(int at = 0; at < n || at == 0;){	// an empty list too: it tells the guest to put everything back
 		BrkHeader h;
 		WireHead(h.head, COOP_BRK_MAGIC);	// (an initializer list filled the head's version, sender and protocol wrong: every list was dropped)
-		h.n = (uint16)Min(n - at, per);
 		h.pad = 0;
-		PacketOut w(out, sizeof(out));
-		if(!w.Add(&h, sizeof(h)) || !w.AddList(ent + at, h.n, sizeof(BrkEntry))) break;	// (per is what fits)
-		w.Send();
+		int most = Min(n - at, per);
+		h.n = (uint16)most;
+		memcpy(out, &h, sizeof(h));
+		memcpy(out + sizeof(h), ent + at, most*sizeof(BrkEntry));
+		h.n = (uint16)Max(Min(most, 1), WireFitCount(out, sizeof(h), sizeof(BrkEntry), most));	// at least one a part, fitting or not
+		memcpy(out, &h, sizeof(h));
+		Out(out, sizeof(h) + h.n*sizeof(BrkEntry));
 		if(n == 0) break;
+		at += h.n;
 	}
 }
 
@@ -1949,6 +1988,26 @@ HandleDmgPacket(const uint8 *buf, int n)
 	}
 }
 
+// a damage list in parts, each one datagram of the wire limit (each entry stands alone: a car's look)
+static void
+SendDamageList(const NpcDmg *ds, int n)
+{
+	static uint8 out[COOP_MAX_PACKET];
+	for(int at = 0; at < n;){
+		DmgHeader h;
+		memset(&h, 0, sizeof(h));
+		WireHead(h.head, COOP_DMG_MAGIC);
+		int most = Min(n - at, COOP_DMG_PER_PACKET);
+		h.n = most;
+		memcpy(out, &h, sizeof(h));
+		memcpy(out + sizeof(h), ds + at, most*sizeof(NpcDmg));
+		h.n = Max(1, WireFitCount(out, sizeof(h), sizeof(NpcDmg), most));	// at least one a part, fitting or not
+		memcpy(out, &h, sizeof(h));
+		Out(out, sizeof(h) + h.n*sizeof(NpcDmg));
+		at += h.n;
+	}
+}
+
 // host: the look of every car near either player
 void
 SendDamage(void)
@@ -1965,17 +2024,7 @@ SendDamage(void)
 		ds[n].id = vp->GetIndex(v);
 		n++;
 	}
-	static uint8 out[COOP_MAX_PACKET];
-	for(int at = 0; at < n;){
-		DmgHeader h;
-		memset(&h, 0, sizeof(h));
-		WireHead(h.head, COOP_DMG_MAGIC);
-		h.n = Min(n - at, COOP_DMG_PER_PACKET);
-		PacketOut w(out, sizeof(out));
-		if(!w.Add(&h, sizeof(h)) || !w.AddList(ds + at, h.n, sizeof(NpcDmg))) break;	// (more than a packet holds: this part and the rest are not sent)
-		w.Send();
-		at += h.n;
-	}
+	SendDamageList(ds, n);
 }
 
 // guest: the look of the cars it owns, the damage list the other way (ApplyOwnedLook): else a traffic car crashed while the guest had it
@@ -1998,13 +2047,7 @@ SendOwnedDamage(void)
 	}
 	if(!n) return;
 	last = now;
-	uint8 out[COOP_MAX_PACKET];
-	DmgHeader h;
-	memset(&h, 0, sizeof(h));
-	WireHead(h.head, COOP_DMG_MAGIC);
-	h.n = n;
-	PacketOut w(out, sizeof(out));
-	if(w.Add(&h, sizeof(h)) && w.AddList(ds, n, sizeof(NpcDmg))) w.Send();
+	SendDamageList(ds, n);
 }
 
 // from CExplosion::AddExplosion: remember it so the guest sees it too

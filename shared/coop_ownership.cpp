@@ -1095,15 +1095,37 @@ SendOwned(void)
 		nv++;
 	}
 	if(!np && !nv) return;
+	// in parts of one datagram of the wire limit, peds first: each entry stands alone, and the host takes a packet only when it was sent after
+	// the last, so the parts are stamped a millisecond apart
 	static uint8 out[COOP_MAX_PACKET];
-	NpcHeader h;
-	memset(&h, 0, sizeof(h));
-	WireHead(h.head, COOP_OWN_MAGIC);
-	h.sentMs = NowMs();
-	h.nPeds = np;
-	h.nVehs = nv;
-	PacketOut w(out, sizeof(out));
-	if(w.Add(&h, sizeof(h)) && w.AddList(peds, np, sizeof(NpcPed)) && w.AddList(vehs, nv, sizeof(NpcVeh))) w.Send();
+	uint32 sentMs = NowMs();
+	for(int pi = 0, vi = 0; pi < np || vi < nv; sentMs++){
+		NpcHeader h;
+		memset(&h, 0, sizeof(h));
+		WireHead(h.head, COOP_OWN_MAGIC);
+		h.sentMs = sentMs;
+		memcpy(out, &h, sizeof(h));	// (its counts are set below: a head packs about the same with any)
+		int len;
+		if(pi < np){
+			memcpy(out + sizeof(h), peds + pi, (np - pi)*sizeof(NpcPed));
+			h.nPeds = Max(1, WireFitCount(out, sizeof(h), sizeof(NpcPed), np - pi));
+			len = sizeof(h) + h.nPeds*sizeof(NpcPed);
+		}else{
+			memcpy(out + sizeof(h), vehs + vi, (nv - vi)*sizeof(NpcVeh));
+			h.nVehs = Max(1, WireFitCount(out, sizeof(h), sizeof(NpcVeh), nv - vi));
+			len = sizeof(h) + h.nVehs*sizeof(NpcVeh);
+		}
+		// the cars that still fit beside the peds of the last ped part
+		if(h.nPeds && pi + h.nPeds == np && nv - vi > 0){
+			memcpy(out + len, vehs + vi, (nv - vi)*sizeof(NpcVeh));
+			h.nVehs = WireFitCount(out, len, sizeof(NpcVeh), nv - vi);
+			len += h.nVehs*sizeof(NpcVeh);
+		}
+		memcpy(out, &h, sizeof(h));
+		Out(out, len);
+		pi += h.nPeds;
+		vi += h.nVehs;
+	}
 }
 
 // guest, each frame: the plan's transfer rules (phase 2: the police). Wanted and driving: a cop car on a chase within 40 m is taken with its

@@ -38,6 +38,10 @@ bool PeerSilent(uint32 now);	// nothing from the peer for COOP_TIMEOUT_MS (logs 
 int NextPacket(uint8 *buf, int cap, sockaddr_in &from);	// the next received packet, unpacked; -1 when none; sets ArrivedMs
 int ZipZeros(const uint8 *in, int n, uint8 *out);	// the packing itself (tools/nettest runs it alone): out holds up to 2*n bytes
 int UnzipZeros(const uint8 *in, int n, uint8 *out, int cap);	// -1: broken, or more than cap
+int PackedLength(const void *buf, int len);	// the bytes Out puts on the wire for this packet (zero-packed when that is shorter)
+// how many of the n entries (entrySize bytes each) after a packet's first fixedLen bytes in buf fit with them in one datagram of WireLimit()
+// once packed: n when all do, else fewer (0 when not even one does); the senders cut their lists with it
+int WireFitCount(const uint8 *buf, int fixedLen, int entrySize, int n);
 void Out(const void *buf, int len);	// every packet goes out here: packed, counted, held by the test lag
 void NetStats(const char *side, float rttMs, const char *(*typeName)(uint32 magic));	// once a second: the COOP_NETSTATS line, then the counts start over
 

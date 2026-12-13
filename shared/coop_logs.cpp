@@ -83,9 +83,11 @@ LogFrame(void)
 	CoopLogRewind(logOut.w, now);	// lost on the way: from the ack again
 	static uint8 out[sizeof(LogHeader) + COOP_LOG_CHUNK];
 	int c = logOut.cur;
+	// a piece and its head in one datagram of the wire limit (log text hardly packs: counted unpacked)
+	uint32 chunk = (uint32)Min(COOP_LOG_CHUNK, WireLimit() - (int)sizeof(LogHeader));
 	for(int k = 0; k < 16; k++){
 		uint32 offset;
-		uint16 len = CoopLogNext(logOut.w, COOP_LOG_CHUNK, offset);	// up to 64 pieces ahead of the ack
+		uint16 len = CoopLogNext(logOut.w, chunk, offset);	// up to 64 pieces ahead of the ack
 		if(!len) break;
 		LogHeader h;
 		memset(&h, 0, sizeof(h));
@@ -98,7 +100,7 @@ LogFrame(void)
 		h.len = len;
 		memcpy(h.name, logOut.name[c], sizeof(h.name));
 		PacketOut w(out, sizeof(out));
-		if(!w.Add(&h, sizeof(h)) || !w.Add(logOut.data[c] + offset, h.len)) break;	// (COOP_LOG_CHUNK is what fits)
+		if(!w.Add(&h, sizeof(h)) || !w.Add(logOut.data[c] + offset, h.len)) break;	// (the buffer holds COOP_LOG_CHUNK)
 		w.Send();
 	}
 }

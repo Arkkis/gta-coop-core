@@ -25,11 +25,13 @@ EventChannel::Queue(CoopEvent &e, uint32 now)
 }
 
 int
-EventChannel::Fill(CoopEvent *out, uint32 now, int32 holdMs)
+EventChannel::Fill(CoopEvent *out, uint32 now, int32 holdMs, int most)
 {
 	int ready = count;
 	while(holdMs && ready > 0 && (int32)(now - queue[ready - 1].atMs) < holdMs) ready--;	// the queue is oldest first
-	int n = ready < COOP_EVENTS_PER_PACKET ? ready : COOP_EVENTS_PER_PACKET;
+	if(most > COOP_EVENTS_PER_PACKET) most = COOP_EVENTS_PER_PACKET;
+	int n = ready < most ? ready : most;
+	if(n < 0) n = 0;
 	if(cursor >= ready) cursor = 0;
 	for(int i = 0; i < n; i++){
 		out[i] = queue[cursor];

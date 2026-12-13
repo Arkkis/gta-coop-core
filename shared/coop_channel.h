@@ -270,8 +270,9 @@ struct EventChannel {
 
 	void Reset(bool queueToo);	// a new link or a restarted peer: what was waited for is gone (queueToo: mine for its old world too)
 	uint32 Queue(CoopEvent &e, uint32 now);	// numbers and keeps it; returns the seq of the oldest it dropped to make room, 0 if none
-	// the next ones to send, round the queue (holdMs: a test's in-flight delay, only older ones go)
-	int Fill(CoopEvent *out, uint32 now, int32 holdMs);
+	// the next ones to send, at most `most` (and COOP_EVENTS_PER_PACKET), round the queue (holdMs: a test's in-flight delay, only older ones
+	// go); a packet that sends fewer than it filled puts cursor back and fills again
+	int Fill(CoopEvent *out, uint32 now, int32 holdMs, int most = COOP_EVENTS_PER_PACKET);
 	uint32 Base(void) const { return seq - count; }	// what I no longer hold (dropped or acknowledged)
 	void Acked(uint32 ack);	// the other side has applied up to ack: those go
 	// the other side's packet: its base (it no longer holds below), its events; apply gets each new one once, in order. Returns how

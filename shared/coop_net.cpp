@@ -312,11 +312,21 @@ ResetEvents(bool queueToo)
 	ev.Reset(queueToo);
 }
 
-// Send: the next COOP_EVENTS_PER_PACKET queued events, round the queue
+// Send: the next queued events, at most `most`, round the queue
 static int
-FillEvents(CoopEvent *out)
+FillEvents(CoopEvent *out, int most)
 {
-	return ev.Fill(out, NowMs(), evDelay);
+	return ev.Fill(out, NowMs(), evDelay, most);
+}
+
+// the state packet as it goes: its fixed part up to its last event, then blockLen bytes of blocks; its length
+static int
+StateDatagram(uint8 *out, const CoopPacket &p, const uint8 *blocks, int blockLen)
+{
+	int len = COOP_PACKET_SIZE(p.numEvents);
+	memcpy(out, &p, len);
+	memcpy(out + len, blocks, blockLen);
+	return len + blockLen;
 }
 
 static void
@@ -822,15 +832,29 @@ Send(uint32 hello)
 	p.eventAck = ev.ackIn;
 	p.eventSeq = ev.seq;
 	p.eventBase = ev.Base();
-	p.numEvents = FillEvents(p.events);
+	int eventCursor = ev.cursor;
+	p.numEvents = FillEvents(p.events, COOP_EVENTS_PER_PACKET);
 	if(!isHost) FillProjectiles(p.proj);
 	FillClockWeather(p);
 	CoopTest::Sending(p);
-	// the fixed part up to its last event, then the blocks both sides have the features of (a hello carries none: nothing is agreed yet)
+	// the blocks both sides have the features of (a hello carries none: nothing is agreed yet)
+	uint8 blocks[COOP_MAX_PACKET];
+	int blockLen = hello ? 0 : FillBlocks(blocks, COOP_MAX_PACKET - COOP_PACKET_SIZE(p.numEvents));
+	// the fixed part up to its last event, then the blocks, in one datagram of the wire limit: fewer events when it is over (the rest go in
+	// the next packets, the queue goes round), no blocks when even none is (this frame's blocks are lost, the next frame's go)
 	uint8 out[COOP_MAX_PACKET];
-	int len = COOP_PACKET_SIZE(p.numEvents);
-	memcpy(out, &p, len);
-	if(!hello) len += FillBlocks(out + len, (int)sizeof(out) - len);
+	int len = StateDatagram(out, p, blocks, blockLen);
+	int most = p.numEvents;
+	while(PackedLength(out, len) > WireLimit() && most > 0){
+		ev.cursor = eventCursor;	// the events left out are sent next
+		p.numEvents = FillEvents(p.events, --most);
+		len = StateDatagram(out, p, blocks, blockLen);
+	}
+	if(PackedLength(out, len) > WireLimit() && blockLen){
+		static uint32 said;
+		if(CoopEvery(said, 10000)) printf("[COOP] wire: the state packet is over %d bytes without events: its blocks left out\n", WireLimit());
+		len = StateDatagram(out, p, blocks, 0);
+	}
 	Out(out, len);
 }
 

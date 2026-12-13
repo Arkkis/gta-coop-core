@@ -147,6 +147,41 @@ TestHold(void)
 	return true;
 }
 
+// a packet that fits fewer events than it filled puts the cursor back: the ones left out go first in the next packet, none is skipped
+static bool
+TestFillFewer(void)
+{
+	EventChannel c; memset(&c, 0, sizeof(c));
+	CoopEvent e; memset(&e, 0, sizeof(e));
+	for(int i = 0; i < 6; i++) c.Queue(e, 100);
+	CoopEvent out[COOP_EVENTS_PER_PACKET];
+	int cursor = c.cursor;
+	CHECK(c.Fill(out, 1000, 0) == 6, "all six fill");
+	c.cursor = cursor;
+	CHECK(c.Fill(out, 1000, 0, 2) == 2 && out[0].seq == 1 && out[1].seq == 2, "at most two: the oldest two");
+	CHECK(c.Fill(out, 1000, 0, 0) == 0, "at most none: none");
+	CHECK(c.Fill(out, 1000, 0) == 6 && out[0].seq == 3, "the next packet starts after the two sent, not after the six filled: %u", out[0].seq);
+	return true;
+}
+
+// the senders' cut: the most entries whose packet packs within the wire limit, never one more
+static bool
+TestWireFit(void)
+{
+	static uint8 buf[COOP_MAX_PACKET];
+	for(uint32 seed = 1; seed <= 2000; seed++){
+		Rng r = { seed };
+		int fixedLen = 8 + r.Range(200), entry = 8 + r.Range(120), zeroPct = r.Range(101);
+		int n = (COOP_MAX_PACKET - fixedLen)/entry;
+		for(int i = 0; i < COOP_MAX_PACKET; i++) buf[i] = r.Chance(zeroPct) ? 0 : 1 + r.Range(255);
+		int k = WireFitCount(buf, fixedLen, entry, n);
+		CHECK(k >= 0 && k <= n, "seed %u: %d of %d", seed, k, n);
+		CHECK(PackedLength(buf, fixedLen + k*entry) <= WireLimit() || k == 0, "seed %u: %d entries pack over the limit", seed, k);
+		CHECK(k == n || PackedLength(buf, fixedLen + (k + 1)*entry) > WireLimit(), "seed %u: %d fit but %d reported", seed, k + 1, k);
+	}
+	return true;
+}
+
 // the guest's local money changes as a running total in a count (epoch); the host applies differences through the same guarded,
 // reordering, lossy link; at the end the host has every change once and the guest shows the host's balance
 static bool
@@ -350,6 +385,8 @@ main(void)
 		{ "event channel: a queue overflow is reported lost, the rest goes on", TestChannelOverflow },
 		{ "event channel: a new link (reset) and resends", TestChannelReset },
 		{ "event channel: held events (COOP_EVDELAY)", TestHold },
+		{ "event channel: a packet sending fewer than it filled skips none", TestFillFewer },
+		{ "wire limit: the senders' cut fits the limit and no more (2000 seeds)", TestWireFit },
 		{ "wallet: every change once through a reordering, lossy link and a new count (1000 seeds)", TestWallet },
 		{ "wallet: a count met again after the host forgot it is not applied twice", TestWalletForget },
 		{ "order and life checks across wraps", TestOrderAndLives },

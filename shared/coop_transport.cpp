@@ -228,21 +228,49 @@ NextPacket(uint8 *buf, int cap, sockaddr_in &from)
 	return u;
 }
 
+// what goes on the wire for a packet: its zero-packed form in z (2 + 4 + 2*COOP_MAX_DATAGRAM bytes) when that is shorter; the length sent
+static int
+PackInto(const void *raw, int rawLen, uint8 *z)
+{
+	if(rawLen > COOP_MAX_DATAGRAM) return rawLen;
+	uint32 zm = COOP_Z_MAGIC;
+	memcpy(z, &zm, 4);
+	int zl = 4 + ZipZeros((const uint8*)raw, rawLen, z + 4);
+	return zl < rawLen ? zl : rawLen;
+}
+
+static uint8 measureZip[2 + 4 + 2*COOP_MAX_DATAGRAM];	// PackedLength's packing, thrown away (main thread only, as every sender)
+
+int
+PackedLength(const void *raw, int rawLen)
+{
+	return PackInto(raw, rawLen, measureZip);
+}
+
+// a prefix of a packet never packs longer than the whole (each byte adds to the zero-run form or not at all): the count is searched
+int
+WireFitCount(const uint8 *buf, int fixedLen, int entrySize, int n)
+{
+	int limit = WireLimit();
+	if(n <= 0 || PackedLength(buf, fixedLen + n*entrySize) <= limit) return n;
+	int fits = 0, over = n;	// fits: known to fit; over: known not to
+	while(over - fits > 1){
+		int mid = (fits + over)/2;
+		if(PackedLength(buf, fixedLen + mid*entrySize) <= limit)
+			fits = mid;
+		else
+			over = mid;
+	}
+	return fits;
+}
+
 void
 Out(const void *raw, int rawLen)
 {
 	static uint8 z[2 + 4 + 2*COOP_MAX_DATAGRAM];
 	const void *buf = raw;
-	int len = rawLen;
-	if(rawLen <= COOP_MAX_DATAGRAM){
-		uint32 zm = COOP_Z_MAGIC;
-		memcpy(z, &zm, 4);
-		int zl = 4 + ZipZeros((const uint8*)raw, rawLen, z + 4);
-		if(zl < rawLen){
-			buf = z;
-			len = zl;
-		}
-	}
+	int len = PackInto(raw, rawLen, z);
+	if(len < rawLen) buf = z;
 	uint32 magic;
 	memcpy(&magic, raw, 4);
 	// the senders keep each packet under the limit; this catches one that did not
