@@ -37,6 +37,7 @@
 
 void CoopNetInit(void);	// Winsock's startup, once (nothing elsewhere); before the first socket
 void CoopNonBlock(int fd);
+int CoopIniInt(const char *section, const char *key, int def);	// Windows: the plugin's .ini beside it; elsewhere def
 void CoopMkdir(const char *dir);	// the folder, if it is not there yet (an existing one or a failure is no news)
 int CoopLocalIPv4(uint32_t *out, int max);	// this machine's IPv4 addresses (network order), up and not loopback
 int CoopDefaultGateways(uint32_t *out, int max);	// Windows only (Linux reads /proc/net/route, macOS asks route in coopupnp.cpp)

@@ -42,26 +42,57 @@ NowMs(void)
 // ped lists count as that share of their size (what a smaller list format would gain, before writing one)
 static int simRate, simNpcPercent = 100;
 static const bool simRateSet = TestEnv("COOP_SIMRATE") && sscanf(TestEnv("COOP_SIMRATE"), "%d,%d", &simRate, &simNpcPercent) >= 1;
+// COOP_SIMMTU=n: a path that drops every datagram over n bytes (what a VPN or tunnel does with the fragments of a bigger one)
+static const int simMtu = TestEnv("COOP_SIMMTU") ? atoi(TestEnv("COOP_SIMMTU")) : 0;
 static double simFreeAt;	// when the simulated uplink has sent everything before this packet (ms, NowMs's clock)
 #define SIM_LIST_MAGIC 0x4E504331	// the vehicle and ped lists (COOP_NPC_MAGIC: the packets are not known here)
 struct LagPacket { uint32 due; int len; uint8 data[2048]; };
 static LagPacket lagQueue[512];
 static int lagCount;
 static uint32 netBytes, netPackets, netLast;
-static struct { uint32 magic, bytes; } netByType[16];	// per packet type, in the order first seen
+// per packet type, in the order first seen: bytes on the wire with the IP and UDP headers, the largest datagram (UDP payload, packed, and
+// as built before packing) and how many went over the wire limit
+static struct {
+	uint32 magic;	// the packet's type (its first word before packing)
+	uint32 bytes;	// on the wire this second, headers included
+	int maxSent;	// the largest UDP payload sent (after the zero packing)
+	int maxBuilt;	// the largest packet as built (before the packing)
+	int over;	// datagrams over WireLimit() this second
+} netByType[16];
 static const bool netStatsLog = LogEnv("COOP_NETSTATS") != NULL;	// the bytes and packets out per second
 
 static void
-CountOut(uint32 magic, int len)
+CountOut(uint32 magic, int len, int builtLen)
 {
-	netBytes += len;
+	netBytes += len + COOP_IP_UDP_HEADERS;
 	netPackets++;
 	for(int i = 0; i < 16; i++)
 		if(netByType[i].magic == magic || !netByType[i].magic){
 			netByType[i].magic = magic;
-			netByType[i].bytes += len;
+			netByType[i].bytes += len + COOP_IP_UDP_HEADERS;
+			if(len > netByType[i].maxSent) netByType[i].maxSent = len;
+			if(builtLen > netByType[i].maxBuilt) netByType[i].maxBuilt = builtLen;
+			if(len > WireLimit()) netByType[i].over++;
 			return;
 		}
+}
+
+// The largest datagram sent: ini [net] mtu= (UDP payload bytes, COOP_WIRE_LIMIT_MIN up to COOP_MAX_PACKET), else COOP_WIRE_LIMIT. Some VPNs,
+// tunnels and Wi-Fi paths carry less than an Ethernet frame and drop what IP split to fit; 1200 goes through nearly all of them
+static int
+WireLimitRead(void)
+{
+	int v = CoopIniInt("net", "mtu", COOP_WIRE_LIMIT);
+	if(v < COOP_WIRE_LIMIT_MIN) v = COOP_WIRE_LIMIT_MIN;
+	if(v > COOP_MAX_PACKET) v = COOP_MAX_PACKET;
+	return v;
+}
+
+int
+WireLimit(void)
+{
+	static const int limit = WireLimitRead();
+	return limit;
 }
 
 static void
@@ -214,14 +245,14 @@ Out(const void *raw, int rawLen)
 	}
 	uint32 magic;
 	memcpy(&magic, raw, 4);
-	// coop_net.cpp's asserts keep the fixed layouts under it; this catches a runtime count
-	if(len > COOP_MAX_PACKET){
+	// the senders keep each packet under the limit; this catches one that did not
+	if(len > WireLimit()){
 		static uint32 said;
 		if(CoopEveryAt(NowMs(), said, 1000)){
-			printf("[COOP] packet %08x of %d bytes would fragment (over %d)\n", magic, len, COOP_MAX_PACKET);
+			printf("[COOP] packet %08x of %d bytes would fragment (over %d)\n", magic, len, WireLimit());
 		}
 	}
-	CountOut(magic, len + 28);	// IP + UDP headers
+	CountOut(magic, len, rawLen);
 	// test only, read once (getenv + sscanf ran on every packet)
 	static int simLoss = -1, simLag, simJitter, stallEvery, stallLen;
 	static bool simLagOn;
@@ -234,6 +265,11 @@ Out(const void *raw, int rawLen)
 		const char *st = TestEnv("COOP_SIMSTALL");
 		if(st && sscanf(st, "%d,%d", &stallEvery, &stallLen) == 2 && stallEvery > 0) simLagOn = true; else stallEvery = 0;
 		if(simRate > 0) simLagOn = true;
+	}
+	if(simMtu > 0 && len > simMtu){
+		static uint32 said;
+		if(CoopEveryAt(NowMs(), said, 1000)) printf("[COOP] simmtu: packet %08x of %d bytes dropped (over %d)\n", magic, len, simMtu);
+		return;
 	}
 	if(simLoss > 0){	// test only: this percentage of packets is lost on the way (its own generator: the game's rand stays as it was)
 		static uint32 lcg = 12345;
@@ -248,7 +284,7 @@ Out(const void *raw, int rawLen)
 			if(simRate){
 				uint32 now = NowMs();
 				double start = simFreeAt && (int32)((uint32)simFreeAt - now) > 0 ? simFreeAt : (double)now;
-				simFreeAt = start + (len + 28)*(magic == SIM_LIST_MAGIC ? simNpcPercent/100.0 : 1.0)*1000.0/simRate;
+				simFreeAt = start + (len + COOP_IP_UDP_HEADERS)*(magic == SIM_LIST_MAGIC ? simNpcPercent/100.0 : 1.0)*1000.0/simRate;
 				q.due += (uint32)simFreeAt - now;
 			}
 			if(stallEvery){
@@ -271,18 +307,24 @@ NetStats(const char *side, float rttMs, const char *(*typeName)(uint32 magic))
 	uint32 now = NowMs();
 	if(CoopWithin(now, netLast, 1000)) return;
 	if(netStatsLog && netLast){
-		char line[400];
+		char line[1200];
 		static int recvLast;
 		int o = snprintf(line, sizeof(line), "[COOP] net out %s: %u B/s, %u pkt/s, in %d pkt/s, rtt %.0f ms |", side, netBytes, netPackets,
 			dbgRecv - recvLast, (double)rttMs);
 		recvLast = dbgRecv;
-		for(int i = 0; i < 16 && netByType[i].magic; i++)
-			if(netByType[i].bytes) o += snprintf(line + o, sizeof(line) - o, " %s %u", typeName(netByType[i].magic), netByType[i].bytes);
+		// per type: bytes, then the largest datagram sent/as built and how many went over the limit
+		for(int i = 0; i < 16 && netByType[i].magic && o < (int)sizeof(line); i++)
+			if(netByType[i].bytes)
+				o += snprintf(line + o, sizeof(line) - o, " %s %u (%d/%d, %d over)", typeName(netByType[i].magic), netByType[i].bytes,
+					netByType[i].maxSent, netByType[i].maxBuilt, netByType[i].over);
 		printf("%s\n", line);
 	}
 	netLast = now;
 	netBytes = netPackets = 0;
-	for(int i = 0; i < 16; i++) netByType[i].bytes = 0;
+	for(int i = 0; i < 16; i++){
+		netByType[i].bytes = 0;
+		netByType[i].maxSent = netByType[i].maxBuilt = netByType[i].over = 0;
+	}
 }
 
 // ---------------------------------------------------------------- the socket and the peer
@@ -481,6 +523,7 @@ OpenSocket(bool bindPort)
 		getsockopt(sock, SOL_SOCKET, SO_RCVBUF, (char*)&v, &l);
 		printf("[COOP] socket receive buffer %d bytes\n", v);
 	}
+	printf("[COOP] wire limit %d bytes a datagram\n", WireLimit());
 	if(!(TestEnv("COOP_NETTHREAD") && atoi(TestEnv("COOP_NETTHREAD")) == 0) && !netThreadOn){
 		rxHead = rxTail = 0;
 		netThreadOn = true;

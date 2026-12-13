@@ -53,6 +53,10 @@ online=F11
 ; with Ctrl held: paste the clipboard into the join address box (a letter or digit, no F key)
 paste=V
 
+[net]
+; the largest packet co-op sends, in bytes (576-1472); lower it if a VPN or tunnel between the players drops the link
+;mtu=1200
+
 [update]
 ; at start the game asks whether to install a newer release of co-op from GitHub; off: never asks
 check=ask

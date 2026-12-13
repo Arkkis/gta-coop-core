@@ -12,11 +12,15 @@
 inline int CoopPortFromEnv(void) { const char *e = getenv("COOP_PORT"); return e ? atoi(e) : 27015; }
 inline int CoopPort(void) { static const int port = CoopPortFromEnv(); return port; }	// read once: nothing sets it after the process starts
 #define COOP_TIMEOUT_MS 5000
-#define COOP_MAX_PACKET 1472	// payload bytes that go in one 1500-byte IP packet (fragments are dropped by some paths online); every send buffer is this long
+#define COOP_MAX_PACKET 1472	// payload bytes that go in one 1500-byte IP packet: every send buffer is this long, no datagram is longer
+#define COOP_WIRE_LIMIT 1200	// the largest datagram sent by default (UDP payload, packed): fragments are dropped by some paths online
+#define COOP_WIRE_LIMIT_MIN 576	// the lowest ini [net] mtu= taken (an IPv4 host must take 576-byte packets)
+#define COOP_IP_UDP_HEADERS 28	// what a datagram costs on the wire over its payload (byte counts)
 #define COOP_MAX_DATAGRAM 1500	// the largest datagram a receive buffer holds (an Ethernet MTU)
 #define COOP_HOST_NAME 64	// a host name or address as typed: name, and optional :port (room for the NUL included)
 #define COOP_Z_MAGIC 0x5A495031	// a packet with its zero runs packed (Out/NextPacket)
 
+int WireLimit(void);	// the largest datagram sent, UDP payload bytes (ini [net] mtu=, read once)
 uint32 NowMs(void);	// wall clock for the netcode (never CTimer, never 0; compare as (int32)(a - b))
 uint32 ArrivedMs(void);	// when the packet NextPacket last returned landed
 
