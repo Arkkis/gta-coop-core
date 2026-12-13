@@ -160,7 +160,7 @@ CoreDescribePointer(unsigned long addr, char *out)
 	return 0;
 }
 
-static LONG WINAPI
+static LONG
 CrashLog(EXCEPTION_POINTERS *e)
 {
 	static LONG said;
@@ -246,10 +246,24 @@ HangWatch(LPVOID)
 	}
 }
 
+// Seen first, before any handler of the code that raised it: a fault in the exe or in this plugin is logged here (the game's own
+// handler, or another mod's, may end the process before the unhandled-exception filter, CoopCrashInit's, runs). A fault inside
+// another library is left to that filter: a library may raise and catch its own (on Windows the intro movie's decoder does at every
+// start, and the log called that a crash and the crash watcher sent it as one).
+static LONG WINAPI
+CrashFirstChance(EXCEPTION_POINTERS *e)
+{
+	DWORD meSize, me = OwnImage((void*)CrashLog, &meSize);
+	DWORD exeSize, exe = OwnImage((void*)GetModuleHandleA(nullptr), &exeSize);
+	DWORD eip = e->ContextRecord->Eip;
+	if(eip - me >= meSize && eip - exe >= exeSize) return EXCEPTION_CONTINUE_SEARCH;
+	return CrashLog(e);
+}
+
 void
 CoreTestStart(void)
 {
-	AddVectoredExceptionHandler(1, CrashLog);
+	AddVectoredExceptionHandler(1, CrashFirstChance);
 	mainThread = GetCurrentThreadId();
 	HANDLE hw = CreateThread(nullptr, 0, HangWatch, nullptr, 0, nullptr);
 	Log("[COOP] crash watch on: exception handler, hang watch %s", hw ? "on" : "OFF");

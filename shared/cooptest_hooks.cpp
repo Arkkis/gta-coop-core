@@ -46,7 +46,7 @@ static const StepRow stepTable[] = {
 	{ "diehost", Step_diehost, "diehost (host)" },
 	{ "scriptfire", Step_scriptfire, "scriptfire (either side)" },
 	{ "fixedgun", Step_fixedgun, "fixedgun (guest, driving)" },
-	{ "crashnow", Step_crashnow, "crashnow[:abort|overflow] (either side)" },
+	{ "crashnow", Step_crashnow, "crashnow[:abort|overflow|caught] (either side)" },
 	{ "hangnow", Step_hangnow, "hangnow:seconds (either side)" },
 	{ "godped", Step_godped, "godped:m=model[,model...] (host)" },
 	{ "tpped", Step_tpped, "tpped:x,y,z[:m=model][:g=global] (host)" },

@@ -1497,6 +1497,10 @@ scn_crash_report(){	# a game that dies leaves a CRASH line with its stack in its
 		fails=$((fails > 0 ? fails - 2 : 0))	# RUN counted the dead game and its crash line: both are the point here
 	done
 	[ $fails -lt 0 ] && fails=0
+	# a fault a system library raises and catches itself (on Windows the intro movie's decoder at every start) is no crash
+	RUN -t 30 -d "guest:a fault the library caught itself" -h "COOP_AUDIT=1" -g "COOP_AUDIT=1 COOP_STEPS=+3000:crashnow:caught"
+	EXPECT guest "test: a fault the library caught itself: read refused"
+	REJECT guest "CRASH"
 }
 scn_hang_report(){	# a main loop that stands still 25 s is reported with the main thread's stack, and its return is too
 	RUN -t 60 -d "guest:HANG over" -h "COOP_AUDIT=1" -g "COOP_AUDIT=1 COOP_STEPS=+3000:hangnow:25"

@@ -477,13 +477,19 @@ Step_fixedgun(CPed *me, const char *verb, char *args)
 	printf("[COOP] test: step fixedgun: %s\n", mine ? "one round into the vehicle" : "no vehicle to fire from");
 }
 
-// crashnow[:abort|overflow] (either side): this game dies on purpose: a write through nil, abort(), or a stack overflow (the crash
-// watch's report is what the test reads)
+// crashnow[:abort|overflow|caught] (either side): this game dies on purpose: a write through nil, abort(), or a stack overflow (the crash
+// watch's report is what the test reads); caught: a fault a system library raises and catches itself, which is no crash
 void
 Step_crashnow(CPed *me, const char *verb, char *args)
 {
 	printf("[COOP] test: step crashnow: %s\n", args[0] ? args : "nil write");
 	if(!strcmp(args, "abort")) abort();
+#ifdef _WIN32
+	if(!strcmp(args, "caught")){
+		printf("[COOP] test: a fault the library caught itself: read %s\n", IsBadReadPtr(nil, 4) ? "refused" : "passed");
+		return;
+	}
+#endif
 	if(!strcmp(args, "overflow")){
 		struct R {
 			static int f(volatile int n) { volatile char pad[4096]; pad[0] = (char)n; return f(n + 1) + pad[0]; }
