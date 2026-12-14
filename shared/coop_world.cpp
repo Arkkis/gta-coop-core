@@ -517,13 +517,13 @@ GuestLosesPickup(const EvTaken &t)
 		}
 		// a weapon it did not have: it goes (its model out of the hand first, while the slot still names it)
 		bool current = me->GetWeapon() == &w;
-		if(current) me->SetCurrentWeapon(COOP_WEAPON_UNARMED);
+		if(current) WeaponInHand(me, COOP_WEAPON_UNARMED);
 		w.m_eWeaponType = COOP_WEAPON_UNARMED;
 		w.m_nAmmoTotal = 0;
 		w.m_nAmmoInClip = 0;
 		if(me->m_nSelectedWepSlot == slot) me->m_nSelectedWepSlot = 0;
 		// VC: the weapon of that slot it replaced
-		if(t.oldWeapon != COOP_WEAPON_UNARMED && CoopWeaponOK(t.oldWeapon)) me->GiveWeapon((eWeaponType)t.oldWeapon, (uint32)t.before);
+		if(t.oldWeapon != COOP_WEAPON_UNARMED && CoopWeaponOK(t.oldWeapon)) GiveExactWeapon(me, t.oldWeapon, (int)t.before, false);
 		// always on
 		printf("[COOP] pickup taken back, the host gave it away first: model %d weapon %d (ammo %d) removed, weapon %d back\n",
 			t.model, t.weapon, was, t.oldWeapon);

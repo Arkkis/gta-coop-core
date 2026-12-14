@@ -225,7 +225,7 @@ Hook_COOP_GIVEWEAPON(void)
 			CStreaming::RequestModel(CWeaponInfo::GetWeaponInfo(COOP_WEAPON_ROCKETLAUNCHER)->m_nModelId, 0);
 			CStreaming::LoadAllRequestedModels(false);
 			TestGiveWeapon(FindPlayerPed(), COOP_WEAPON_ROCKETLAUNCHER, 30);
-			FindPlayerPed()->SetCurrentWeapon(COOP_WEAPON_ROCKETLAUNCHER);
+			WeaponInHand(FindPlayerPed(), COOP_WEAPON_ROCKETLAUNCHER);
 		}
 		FindPlayerPed()->m_fArmour = 50.0f;
 		printf("[COOP] test: given an uzi with 300 rounds and 50 armour\n");
@@ -780,7 +780,7 @@ Hook_COOP_PEDGUN(void)
 		if(!firedPedGun){
 			firedPedGun = true;
 			TestGiveWeapon(TestPed(), COOP_WEAPON_UZI, 9999);
-			TestPed()->SetCurrentWeapon(COOP_WEAPON_UZI);
+			WeaponInHand(TestPed(), COOP_WEAPON_UZI);
 			printf("[COOP] test: civilian armed with an uzi\n");
 		}
 		if(frames % 4 == 0) TestPed()->GetWeapon()->Fire(TestPed(), nil);
@@ -1364,15 +1364,15 @@ BehaveSweep(void)
 		else if(!strcmp(s, "duck")) t->SetDuck(2500);
 		else if(!strcmp(s, "punch")){
 			if(npc){
-				t->SetCurrentWeapon(COOP_WEAPON_UNARMED);
+				WeaponInHand(t, COOP_WEAPON_UNARMED);
 				t->SetObjective(OBJECTIVE_KILL_CHAR_ON_FOOT, FindPlayerPed());
-			} else t->SetCurrentWeapon(COOP_WEAPON_UNARMED);
+			} else WeaponInHand(t, COOP_WEAPON_UNARMED);
 		}
 		else if(!strcmp(s, "handsup")){	// the host points a pistol at it
 			CStreaming::RequestModel(CWeaponInfo::GetWeaponInfo(COOP_WEAPON_COLT45)->m_nModelId, STREAMFLAGS_DONT_REMOVE);
 			CStreaming::LoadAllRequestedModels(false);
 			TestGiveWeapon(FindPlayerPed(), COOP_WEAPON_COLT45, 100);
-			FindPlayerPed()->SetCurrentWeapon(COOP_WEAPON_COLT45);
+			WeaponInHand(FindPlayerPed(), COOP_WEAPON_COLT45);
 			t->ReactToPointGun(FindPlayerPed());
 		}
 		else if(!strcmp(s, "flee")) t->SetFlee(FindPlayerPed(), 3000);
@@ -1757,8 +1757,7 @@ Hook_COOP_MANUALAIM(void)
 			CStreaming::RequestModel(CWeaponInfo::GetWeaponInfo(w)->m_nModelId, 0);
 			CStreaming::LoadAllRequestedModels(false);
 			TestGiveWeapon(me, w, 500);
-			me->m_nSelectedWepSlot = me->GetWeaponSlot(w);
-			me->SetCurrentWeapon((eWeaponType)w);
+			WeaponInHand(me, w);
 			me->MakeChangesForNewWeapon(me->m_nSelectedWepSlot);
 			// COOP_MANUALAIM_HEADING=deg (0 north, 90 west): that way instead (a side view for the other side's camera)
 			if(proxy || getenv("COOP_MANUALAIM_HEADING")){

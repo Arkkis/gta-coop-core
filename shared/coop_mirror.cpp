@@ -88,10 +88,7 @@ ApplySeatShot(const EvSeatShot &s)
 		if(coopAudit) printf("[COOP] seat shot of ped %d waits for weapon model %d\n", s.ped, wmi);
 		return;
 	}
-	if(ped->GetWeapon()->m_eWeaponType != (eWeaponType)s.weapon){
-		ped->GiveWeapon((eWeaponType)s.weapon, 9999);
-		ped->SetCurrentWeapon((eWeaponType)s.weapon);
-	}
+	if(ped->GetWeapon()->m_eWeaponType != (eWeaponType)s.weapon) GiveExactWeapon(ped, s.weapon, 9999, true);
 	CWeapon *w = ped->GetWeapon();
 	if(CWeaponInfo::GetWeaponInfo(w->m_eWeaponType)->m_eWeaponFire != WEAPON_FIRE_INSTANT_HIT){
 		if(coopAudit) printf("[COOP] seat shot of ped %d not shown: weapon %d is no bullet weapon\n", s.ped, (int)s.weapon);
@@ -598,15 +595,84 @@ EjectPedBesideCar(CVehicle *v, CPed *p)
 	CWorld::Add(p);
 }
 
+// A weapon's models loaded and kept (VC's minigun has its barrels as a second model): an unloaded one crashes AddWeaponModel
+void
+LoadWeaponModels(int weapon)
+{
+	int mi = CWeaponInfo::GetWeaponInfo((eWeaponType)weapon)->m_nModelId;
+	int mi2 = CoopWeaponModel2(weapon);
+	bool asked = false;
+	if(mi > 0 && !CStreaming::HasModelLoaded(mi)){
+		CStreaming::RequestModel(mi, STREAMFLAGS_DONT_REMOVE);
+		asked = true;
+	}
+	if(mi2 > 0 && !CStreaming::HasModelLoaded(mi2)){
+		CStreaming::RequestModel(mi2, STREAMFLAGS_DONT_REMOVE);
+		asked = true;
+	}
+	if(asked) CStreaming::LoadAllRequestedModels(false);
+}
+
+// A ped given exactly this weapon, in its own slot, and nothing else of its weapons changed: a weapon mod that swaps what GiveWeapon
+// gives (Rainbomizer's randomizer) would leave a copy with another gun than its original, a stand-in with another than the guest's.
+// Returns the slot; inHand: that slot current too.
+int
+GiveExactWeapon(CPed *ped, int weapon, int ammo, bool inHand)
+{
+	eWeaponType w = (eWeaponType)weapon;
+	LoadWeaponModels(weapon);
+	uint8 before[COOP_WEAPON_SLOTS][sizeof(CWeapon)];
+	static_assert(sizeof(before) == sizeof(ped->m_weapons), "one CWeapon a slot");
+	memcpy(before, ped->m_weapons, sizeof(before));
+	int slot = ped->GiveWeapon(w, ammo);
+	if(slot < 0 || slot >= COOP_WEAPON_SLOTS){
+		// always on
+		printf("[COOP] weapon %d given: no slot came back (%d)\n", CoopLogWeapon(weapon), slot);
+		return -1;
+	}
+	for(int i = 0; i < COOP_WEAPON_SLOTS; i++)
+		if(i != slot && memcmp(&ped->m_weapons[i], before[i], sizeof(CWeapon))){
+			// always on
+			printf("[COOP] weapon %d given: slot %d changed with it, put back\n", CoopLogWeapon(weapon), i);
+			memcpy(&ped->m_weapons[i], before[i], sizeof(CWeapon));
+		}
+	CWeapon &k = ped->m_weapons[slot];
+	if(k.m_eWeaponType != w){
+		// always on
+		printf("[COOP] weapon %d given, %d came: %d put in slot %d\n", CoopLogWeapon(weapon), CoopLogWeapon(k.m_eWeaponType),
+			CoopLogWeapon(weapon), slot);
+		k.m_eWeaponType = w;
+		k.m_nAmmoTotal = ammo;
+		k.m_nAmmoInClip = Min(ammo, CWeaponInfo::GetWeaponInfo(w)->m_nAmountofAmmunition);
+		k.m_eWeaponState = WEAPONSTATE_READY;
+	}
+	if(inHand) WeaponInHand(ped, weapon);
+	return slot;
+}
+
+// A weapon the ped holds made current (unarmed: slot 0, its type in both games). The slot overload of SetCurrentWeapon itself: the
+// weapon-type one goes through Rainbomizer's switch logic, which keeps a ped other than the player on its old slot and gives the
+// player another. III's SetCurrentWeapon takes the type, its slot there.
+void
+WeaponInHand(CPed *ped, int weapon)
+{
+	int slot = weapon == COOP_WEAPON_UNARMED ? (int)COOP_WEAPON_UNARMED : ped->GetWeaponSlot((eWeaponType)weapon);
+	if(slot < 0 || slot >= COOP_WEAPON_SLOTS) return;
+	if(weapon != COOP_WEAPON_UNARMED) LoadWeaponModels(weapon);
+	ped->SetCurrentWeapon(slot);
+	if(ped == FindPlayerPed()) ((CPlayerPed*)ped)->m_nSelectedWepSlot = slot;
+	if(ped->GetWeapon()->m_eWeaponType != weapon && weapon != COOP_WEAPON_UNARMED)
+		// always on
+		printf("[COOP] weapon %d not in hand after SetCurrentWeapon (slot %d current, %d asked)\n", CoopLogWeapon(weapon),
+			(int)ped->m_currentWeapon, slot);
+}
+
 // A copy takes the weapon its original holds (0 = unarmed): given with ammo, then in hand
 void
 HoldWeapon(CPed *ped, int weapon)
 {
-	if(weapon){
-		ped->GiveWeapon((eWeaponType)weapon, 9999);
-		ped->SetCurrentWeapon((eWeaponType)weapon);
-	}else
-		ped->SetCurrentWeapon(COOP_WEAPON_UNARMED);
+	if(weapon) GiveExactWeapon(ped, weapon, 9999, true);
+	else WeaponInHand(ped, COOP_WEAPON_UNARMED);
 }
 
 // A mirrored ped leaves the world: out of its seat, out of the seat caches and the population, its table slot free

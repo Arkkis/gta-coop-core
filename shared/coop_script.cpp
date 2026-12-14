@@ -861,7 +861,12 @@ CutPlayerEvent(const CutEv &e, char *name)
 		if(!me || e.a <= COOP_WEAPON_UNARMED || !CoopWeaponOK(e.a)) break;
 		int mi = CWeaponInfo::GetWeaponInfo((eWeaponType)e.a)->m_nModelId;
 		LoadWeaponModel(mi);
-		if(e.type == CUT_GIVE_WEAPON) me->m_nSelectedWepSlot = me->GiveWeapon((eWeaponType)e.a, e.id);
+		// the script's own weapon, exactly: the host's randomizer may have given the host another, but the wire carries the script's
+		// argument, and the SET_CURRENT_PLAYER_WEAPON and SET_PLAYER_AMMO that follow name that one
+		if(e.type == CUT_GIVE_WEAPON){
+			int slot = GiveExactWeapon(me, e.a, e.id, false);
+			if(slot >= 0) me->m_nSelectedWepSlot = slot;
+		}
 		else if(e.type == CUT_CURRENT_WEAPON){
 			for(int i = 0; i < COOP_WEAPON_SLOTS; i++) if(me->m_weapons[i].m_eWeaponType == e.a) me->m_nSelectedWepSlot = i;
 		}

@@ -1038,7 +1038,7 @@ Hook_COOP_SCRIPTKILL(void)
 			CStreaming::LoadAllRequestedModels(false);
 		}
 		TestGiveWeapon(TestPed(), wep, 1000);
-		TestPed()->SetCurrentWeapon((eWeaponType)wep);
+		WeaponInHand(TestPed(), wep);
 		CPed *target = atHost ? FindPlayerPed() : CCoop::NearerPlayer(TestPed(), FindPlayerPed());
 		TestPed()->bScriptObjectiveCompleted = false;
 		TestPed()->SetObjective(getenv("COOP_SCRIPTKILLANY") ? OBJECTIVE_KILL_CHAR_ANY_MEANS : OBJECTIVE_KILL_CHAR_ON_FOOT, target);

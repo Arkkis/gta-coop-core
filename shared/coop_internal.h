@@ -395,6 +395,9 @@ void RefitSeated(CPed *ped);
 void SeatedPeds(CVehicle *v, CPed *(&seated)[COOP_VEH_SEATS], int count);
 int PassengerSlotOf(CVehicle *v, CPed *ped, int count);
 void HoldWeapon(CPed *ped, int weapon);
+void LoadWeaponModels(int weapon);
+int GiveExactWeapon(CPed *ped, int weapon, int ammo, bool inHand);	// exactly that weapon in its slot, whatever a weapon mod swaps (-1: none)
+void WeaponInHand(CPed *ped, int weapon);	// a weapon it holds current, past a weapon mod's switch logic
 CVector DriveByFirePos(CPed *ped, CVehicle *v, const CVector &shotAt, float &side);
 int NewShots(uint8 &seen, bool &known, uint8 count);
 void FireCopy(CPed *ped, CWeapon *w, CVector &firePos);

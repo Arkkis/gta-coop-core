@@ -154,8 +154,17 @@ prints its frame rate (the plugin logs it every 300 frames).
 - [x] Traffic randomizer: a plane model (VC's air train, dead Dodo: CPlane, no wheels) in the host's traffic crashed the guest's
   mirror, made as a car (`CAutomobile` wheel setup, `vc_area_peds_police_guest`): `CoopPlaneModel` (coop_game.h) makes a stock
   stand-in (`model N is a plane, a mirror cannot be one`).
-- [x] Test tooling beside it: `TestGiveWeapon` (cooptest.inc) puts the test's weapon in its slot when the weapon randomizer swapped
-  it; `COOP_PICKLISTSTOP` holds at a pickup near the player (each world has other randomized pickups); a skipped intro whose
+- [x] Weapon randomizer: it takes call sites, never an entry. 16 `GiveWeapon` calls of the exe go to its randomizer (ours, through
+  the thunk, are not randomized), and 28 calls of `SetCurrentWeapon` go to its switch logic, among them the one inside
+  `CPed::SetCurrentWeapon(eWeaponType)` (0x4FF8F4, to the slot overload 0x4FF900). That one gets a slot where its logic expects a type:
+  a ped other than the player keeps its current slot (the avatar, mirrors and the stand-in never changed gun), the player gets the slot
+  of the weapon whose type number is the slot (R1 punched). `GiveExactWeapon` / `WeaponInHand` (coop_mirror.cpp) give the weapon
+  itself, in its slot (put right and other slots restored should a mod still swap it), its models (and `CoopWeaponModel2`) loaded, and
+  make it current through the slot overload; every product and test site uses them. `CUT_GIVE_WEAPON` gives the guest the script's
+  weapon, not the host's randomized one: the wire carries the script's argument and the `SET_CURRENT_PLAYER_WEAPON` /
+  `SET_PLAYER_AMMO` that follow name it. `aim_host` / `aim_guest` check `avatar holds weapon 2 (the other player's 2)`.
+- [x] Test tooling beside it: `TestGiveWeapon` / `TestInHand` (cooptest.cpp) are the product's `GiveExactWeapon` / `WeaponInHand`;
+  `COOP_PICKLISTSTOP` holds at a pickup near the player (each world has other randomized pickups); a skipped intro whose
   fade-out stayed (one game in ten beside Rainbomizer, `own world not settled ... fade 2`) is faded in.
 - Smoke beside it (2026-12-01): 43 of 60 first pass, after the fixes all but these pass: `aim_host`, `aim_guest`,
   `vc_photo_real_guest` (the weapon randomizer: the test's gun or camera is not the one in hand, R1 punches), `heli_guest_wanted`
@@ -166,6 +175,26 @@ prints its frame rate (the plugin logs it every 300 frames).
   widescreen fix's `ForceMultisamplingLevel = max` ran the Wine test games at 9-14 fps (0 in the test copy, as in III), and with the
   three mods at ~25 fps `ride_guest_drives` passes one run in two (frame-rate bound: the guest's car never set off). No co-op site
   changed by any of them (`patch::Audit`).
+- Rerun 2026-12-14 after the weapon fix: `aim_host`, `aim_guest`, `vc_photo_real_guest` pass beside it (shot medians 1.20 m, at
+  the 1.2 limit; 1.21 on one earlier run of `aim_guest`); without it `aim_guest`, `aim_host`, `pickup_guest`, `driveby_guest`,
+  `script_misc_guest` pass. `manualaim_rocket_host` not rerun.
+- [x] Player randomizer (outfit at each fade): the host's avatar of a guest on a bike changed outfit seated: `AvatarUndress` took its
+  clump and `CBike::ProcessControl` read the rider's (`RpAnimBlendClumpGetAssociation` on nil, 0x40778f, `mission_phil_2_guest`).
+  `AvatarModel` (coop_avatar_model.cpp) holds the outfit of a seated avatar until it is on foot (`held while seated`).
+  Hand test 2026-12-14 (two launches of COL_1, guest on foot at the first, on a bike at the second): held, put on when the guest got
+  off; the mission's grenade given and in hand, the avatar followed every weapon switch, the minigun included; no crash.
+- Full check 2026-12-14, every randomizer of 2.1.1 (all on by default; seeds `PickupsCustomSeed`/`MissionCustomSeed` empty = random,
+  no shared seed needed: missions run on the host only, mirrors are made from our DLL with the host's model and colour, so a shared
+  seed would only align what lies far from the host):
+  weapons fixed (above); missions host-only, mirrored; peds, traffic, police, roadblocks, script vehicles, parked cars and RC: the
+  host's models on both sides (plane stand-in above), the guest's own far from the host; vehicle colours carried; HUD, corona,
+  marker and explosion colours cosmetic per side; pickups: the host's within reach replace the guest's own; player model tracked,
+  outfit fix above; cutscene models and voice lines per side (hand test); credits cosmetic; autosave refused on the guest
+  (`GuestRefusesSave`). `patch::Audit`: only 0x44FDB5. Beside it: smoke 25 of 27 (`plugin_sample_host`: the test's feature mask
+  was stale since the bug-report feature bit, fixed in the test; `punch_reacts` fails without it too); missions `cap_1`, `col_4`,
+  `job_1`, `fin_1`, `phil_2` (after the fix) and `vc_mission_by_script` pass; `ass_1`, `kent_1`, `bank_3` fail as test artifacts
+  (their steps pick peds by model, `m=89`, and the car by `COOP_ENTERMODEL=sentinel`: the randomized mission has other models).
+  Without it 10 of 12 (`punch_reacts` as above; `aim_guest` median 1.21 at the 1.2 limit).
 - Known test artifact: `cash_both_take` (the pickup randomizer gives the guest's own world other pickups; `COOP_PICKLISTSTOP` holds
   the lists at the first mirrored one). `late_join_cutscene` is timing bound (as in III).
 

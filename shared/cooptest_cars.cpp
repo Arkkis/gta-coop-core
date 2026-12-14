@@ -517,10 +517,7 @@ Hook_COOP_TESTDETONATE(void)
 		&& frames < EnvFrame("COOP_TESTDETONATE") + 60){
 		CPlayerPed *me = FindPlayerPed();
 		// in hand, as the player picks it
-		if(me && me->GetWeapon()->m_eWeaponType != COOP_WEAPON_DETONATOR){
-			for(int i = 0; i < COOP_WEAPON_SLOTS; i++)
-				if(me->m_weapons[i].m_eWeaponType == COOP_WEAPON_DETONATOR) me->SetCurrentWeapon((eWeaponType)i);
-		}
+		if(me && me->GetWeapon()->m_eWeaponType != COOP_WEAPON_DETONATOR) WeaponInHand(me, COOP_WEAPON_DETONATOR);
 		// aim held (a projectile weapon fires only while aiming), then fire
 		if(me && me->GetWeapon()->m_eWeaponType == COOP_WEAPON_DETONATOR){
 			CPad::GetPad(0)->NewState.RightShoulder1 = 255;
@@ -567,7 +564,7 @@ Hook_COOP_DRIVEBY(void)
 		CPlayerPed *me = FindPlayerPed();
 		if(me->GetWeapon()->m_eWeaponType != COOP_WEAPON_UZI){
 			TestGiveWeapon(me, COOP_WEAPON_UZI, 300);
-			me->SetCurrentWeapon(COOP_WEAPON_UZI);
+			WeaponInHand(me, COOP_WEAPON_UZI);
 			printf("[COOP] test: uzi in hand for a drive-by\n");
 		}
 		CPad::GetPad(0)->NewState.RightShoulder2 = 255;

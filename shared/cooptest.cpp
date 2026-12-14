@@ -237,38 +237,18 @@ DumpFrame(const char *path)	// debug: COOP_SHOT=file.ppm writes the back buffer 
 // blocks inline (below).
 
 // A weapon a test hands out, in its slot even beside a mod that swaps what GiveWeapon gives (a weapon randomizer would give the
-// test's camera, pistol and uzi away for other weapons). Returns the slot, as GiveWeapon does.
+// test's camera, pistol and uzi away for other weapons): the product's GiveExactWeapon. Returns the slot, as GiveWeapon does.
 int
 TestGiveWeapon(CPed *p, int wi, int ammo)
 {
-	eWeaponType w = (eWeaponType)wi;
-	p->GiveWeapon(w, ammo);
-	int slot = p->GetWeaponSlot(w);
-	CWeapon &k = p->m_weapons[slot];
-	if(k.m_eWeaponType != w){
-		printf("[COOP] test: weapon %d given, %d came: %d put in slot %d\n", w, k.m_eWeaponType, w, slot);
-		k.m_eWeaponType = w;
-		k.m_nAmmoTotal = ammo;
-		k.m_nAmmoInClip = Min(ammo, CWeaponInfo::GetWeaponInfo(w)->m_nAmountofAmmunition);
-		k.m_eWeaponState = WEAPONSTATE_READY;
-	}
-	return slot;
+	return GiveExactWeapon(p, wi, ammo, false);
 }
 
 // ... and in hand: a weapon mod's own switch logic may keep another slot current
 void
 TestInHand(CPlayerPed *p, int wi)
 {
-	eWeaponType w = (eWeaponType)wi;
-	int slot = p->GetWeaponSlot(w);
-	p->m_nSelectedWepSlot = slot;
-	p->SetCurrentWeapon(w);
-	if(p->GetWeapon()->m_eWeaponType != w){
-		printf("[COOP] test: weapon %d not in hand after SetCurrentWeapon (slot %d current): slot %d made current\n",
-			w, (int)p->m_currentWeapon, slot);
-		p->m_currentWeapon = slot;
-		p->MakeChangesForNewWeapon(slot);
-	}
+	WeaponInHand(p, wi);
 }
 
 int keyPressFrames;

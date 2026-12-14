@@ -357,6 +357,9 @@ AvatarWeapon(void)
 			remote.weapon > 0 ? (int)CStreaming::HasModelLoaded(CWeaponInfo::GetWeaponInfo((eWeaponType)remote.weapon)->m_nModelId) : -1);
 		proxyWeapon = remote.weapon;
 		HoldWeapon(proxy, proxyWeapon);
+		// what is in its hand now: a weapon mod's switch logic or randomizer would leave another gun there
+		printf("[COOP] avatar holds weapon %d (the other player's %d)\n", CoopLogWeapon(proxy->GetWeapon()->m_eWeaponType),
+			CoopLogWeapon(proxyWeapon));
 	}
 }
 

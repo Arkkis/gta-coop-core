@@ -69,6 +69,8 @@ scn_aim_guest(){	# the guest faces the host and fires (PC: the mouse camera aims
 	RUN -t 50 -d "guest:player shot passes#15" -h "COOP_TELEPORT2=1300,-875,15,330 COOP_TELEPORT2_AT=entered+5" -g "COOP_TELEPORT=1304,-868,15,150 COOP_AIM=+1000 COOP_AIMFIRE=40 $(SHOT guest +2000,40,6)"
 	EXPECT guest "test aim: aiming 1"
 	EXPECT host "avatar aim 1 .*pointed 1"
+	EXPECT host "avatar holds weapon 2 \\(the other player's 2\\)"	# the guest's pistol, beside a weapon randomizer too
+	REJECT guest "weapon [0-9]+ given, [0-9]+ came|not in hand after SetCurrentWeapon"
 	MEDIAN guest "player shot passes ([0-9.]+) m from the avatar" le 1.2
 	MEDIAN host "avatar shot passes ([0-9.]+) m from the local player" le 1.5	# 0.97 with positions sent before the physics step, 1.32 after (the host's hit reaction moves it; the first shots pass 0.30 m)
 }
@@ -77,6 +79,8 @@ scn_aim_host(){	# the host faces the guest and fires
 	RUN -t 50 -d "host:player shot passes#15" -h "COOP_TELEPORT2=1300,-875,15,330 COOP_TELEPORT2_AT=entered+5 COOP_AIM=+1000 COOP_AIMFIRE=20 $(SHOT host +2000,20,6)" -g "COOP_TELEPORT=1304,-868,15,150"
 	EXPECT host "test aim: aiming 1"
 	EXPECT guest "avatar aim 1 .*pointed 1"
+	EXPECT guest "avatar holds weapon 2 \\(the other player's 2\\)"
+	REJECT host "weapon [0-9]+ given, [0-9]+ came|not in hand after SetCurrentWeapon"
 	MEDIAN host "player shot passes ([0-9.]+) m from the avatar" le 1.2
 	MEDIAN guest "avatar shot passes ([0-9.]+) m from the local player" le 1.2
 	REJECT guest "guest took [0-9.]+ damage"

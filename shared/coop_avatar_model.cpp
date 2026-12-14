@@ -89,6 +89,7 @@ ClaimAvatarModel(void)
 }
 
 static char missingOutfit[24];	// the other player's outfit last found missing here (logged once)
+static char heldOutfit[24];	// the outfit a seated avatar waits to put on (logged once)
 int
 AvatarModel(void)
 {
@@ -111,6 +112,16 @@ AvatarModel(void)
 	if(!ClaimAvatarModel()) return COOP_MODEL_PLAYER;
 	CPedModelInfo *mi = (CPedModelInfo*)CModelInfo::GetModelInfo(COOP_MODEL_COOPAVATAR);
 	if(CGeneral::faststrcmp(mi->GetModelName(), want)){
+		// a seated avatar wearing it keeps it until it is on foot: a bike reads its rider's clump, nil while the new one loads (an
+		// outfit a mod changes at a fade crashed the host with the guest on a bike)
+		if(proxy && proxy->bInVehicle && proxy->m_rwObject && proxy->GetModelIndex() == COOP_MODEL_COOPAVATAR){
+			if(CGeneral::faststricmp(heldOutfit, want)){
+				snprintf(heldOutfit, sizeof(heldOutfit), "%s", want);
+				printf("[COOP] avatar model: %s held while seated (wants %s)\n", mi->GetModelName(), want);
+			}
+			return COOP_MODEL_COOPAVATAR;
+		}
+		heldOutfit[0] = '\0';
 		printf("[COOP] avatar model: %s -> %s\n", mi->GetModelName(), want);
 		CCoop::AvatarUndress(COOP_MODEL_COOPAVATAR);
 		PurgeModelUsers(COOP_MODEL_COOPAVATAR);

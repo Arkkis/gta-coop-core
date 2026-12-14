@@ -112,16 +112,9 @@ LoadGuestProfile(void)
 	}
 	me->m_fArmour = h.armour;	// money is the shared wallet (the host's save holds it), not the profile's
 	for(int i = 0; i < COOP_WEAPON_SLOTS; i++)
-		if(h.weapon[i] > COOP_WEAPON_UNARMED && CoopWeaponOK(h.weapon[i]) && h.ammo[i] > 0){
-			me->GiveWeapon((eWeaponType)h.weapon[i], h.ammo[i]);
-			// loaded and kept, as a weapon cheat does: GiveWeapon loads nothing, and VC's original would show the guest's restored guns and
-			// their HUD icons (the model's txd) as nothing
-			int mi = CWeaponInfo::GetWeaponInfo((eWeaponType)h.weapon[i])->m_nModelId;
-			if(mi > 0 && !CStreaming::HasModelLoaded(mi)) CStreaming::RequestModel(mi, STREAMFLAGS_DONT_REMOVE);
-			mi = CoopWeaponModel2(h.weapon[i]);	// VC's minigun: its barrels are a second model
-			if(mi > 0 && !CStreaming::HasModelLoaded(mi)) CStreaming::RequestModel(mi, STREAMFLAGS_DONT_REMOVE);
-		}
-	CStreaming::LoadAllRequestedModels(false);
+		// its models loaded and kept, as a weapon cheat does: GiveWeapon loads nothing, and VC's original would show the guest's restored
+		// guns and their HUD icons (the model's txd) as nothing
+		if(h.weapon[i] > COOP_WEAPON_UNARMED && CoopWeaponOK(h.weapon[i]) && h.ammo[i] > 0) GiveExactWeapon(me, h.weapon[i], h.ammo[i], false);
 	CStats::LoadStats(stats, h.statsSize);
 	guest.profileKills = CStats::PeopleKilledByPlayer;
 	guest.profileHeadshots = CStats::HeadsPopped;

@@ -267,11 +267,8 @@ ArmSensor(void)
 {
 	if(host.sensorWeapon != remote.weapon){
 		host.sensorWeapon = remote.weapon;
-		if(remote.weapon != COOP_WEAPON_UNARMED){
-			host.sensor->GiveWeapon((eWeaponType)remote.weapon, 500);
-			host.sensor->SetCurrentWeapon((eWeaponType)remote.weapon);
-		}else
-			host.sensor->SetCurrentWeapon(COOP_WEAPON_UNARMED);
+		if(remote.weapon != COOP_WEAPON_UNARMED) GiveExactWeapon(host.sensor, remote.weapon, 500, true);
+		else WeaponInHand(host.sensor, COOP_WEAPON_UNARMED);
 	}
 }
 
