@@ -48,6 +48,10 @@ public:
 	static const char *KeyName(int which);	// "F9", "V": for the HUD lines
 	static void Disconnect(void);	// pause menu > CO-OP > DISCONNECT: the link ends here and nothing rejoins or hosts again by itself
 	static void MenuKey(int fkey);	// pause menu: as if F9 (8), F10 (9) or F11 (10) were pressed in the running game
+	// co-op switched off by the player (the CO-OP page's CO-OP: ON/OFF row, the ini's [ui] coop=off): no co-op HUD, the co-op keys do
+	// nothing. A menu choice to host or join switches it on again
+	static bool off;	// style-ok: function-static, a class member
+	static void SetOff(bool off);	// saved in the ini; switching off ends a link or a host/join in progress first
 	// session key: the settings file [CoOp] Key, COOP_SESSIONKEY, or "/key" after the join address. Mixed into MyVersion(): a peer without
 	// the same key is dropped as a version mismatch (the host linked with the first packet whose version matched, so anyone who found the
 	// port was the guest)

@@ -80,6 +80,9 @@ static char shownLine[160];	// the address line last drawn (LogShownLine)
 int menuPending, menuMode;	// 1 host, 2 host online, 3 join
 static int menuKey;	// a pause-menu choice standing in for an F key this frame
 uint8 CCoop::keys[4] = { 9, 10, 11, 'V' };
+bool CCoop::off;
+static uint32 hudReadyAt, hudOffAt;	// the co-op panel: READY's first drawn frame (shown 15 s; 0 before it), OFF's (said for 5 s; 1 before it, 0 for none)
+static uint32 hudJoiningAt, hudLinkedAt;	// and when JOINING began (its seconds counted), when LINKED began (said for 5 s)
 int8 CCoop::fpsSetting = 1;	// 60 fps unless the settings file says otherwise
 int CCoop::frameCap;
 bool holdReleased, menuTried;
@@ -139,6 +142,8 @@ CCoop::KeyName(int which)
 static bool
 FJust(CPad *pad, int n)
 {
+	if(menuKey == n) return true;
+	if(CCoop::off) return false;	// switched off: the keys are free for other mods
 	int k = CCoop::keys[n - COOP_KEY_HOST];
 	return (k <= COOP_LAST_FKEY ? pad->GetFJustDown(k - 1) : CPad::NewKeyState.VK_KEYS[k] && !CPad::OldKeyState.VK_KEYS[k]) || menuKey == n;
 }
@@ -178,6 +183,7 @@ CCoop::Disconnect(void)
 	Say("NOT CONNECTED.");
 }
 void CCoop::MenuKey(int fkey) {
+	if(off) SetOff(false);	// the player picked HOST or JOIN: co-op is wanted after all
 	menuKey = fkey;
 	printf("[COOP] menu: as F%d\n", fkey + 1);
 }
@@ -297,9 +303,21 @@ CCoop::MenuStart(int mode)
 {
 	// menuMode at once, not at the new game's CCoop::Init: the story's first commands run before the first frame
 	// (the hold must catch the main script's CREATE_PLAYER on VC, where it is its very first command)
+	if(off) SetOff(false);
 	menuMode = mode;
 	menuPending = mode;
 	FrontEndMenuManager.DoSettingsBeforeStartingAGame();
+}
+
+void
+CCoop::SetOff(bool v)
+{
+	if(v && coopState != COOP_READY && coopState != COOP_LOCKED) Disconnect();
+	off = v;
+	CoopIniWrite("ui", "coop", v ? "off" : "on");
+	hudOffAt = v ? 1 : 0;	// counted from the first frame drawn after the menu closes
+	hudReadyAt = 0;	// switched on: the READY panel shows its keys again, from its first drawn frame
+	printf("[COOP] co-op switched %s by the player\n", v ? "off" : "on");
 }
 
 bool CCoop::HoldMode(void) { return menuMode != 0 && !holdReleased; }
@@ -664,7 +682,7 @@ ShownInvite(char *out, size_t n)
 	char code[COOP_INVITE_LEN + 1];
 	if(!NatInviteText(code, sizeof(code))) return "CODE: ASKING FOR THE PUBLIC ADDRESS...";
 	if(!addrShown) CoopInviteStar(code);
-	snprintf(out, n, "CODE %s   CTRL+C = COPY CODE", code);
+	snprintf(out, n, "CODE %s", code);
 	return out;
 }
 
@@ -686,54 +704,169 @@ DrawBottomLine(const char *text)
 	CFont::PrintString(SCREEN_SCALE_X(15.0f), SCREEN_HEIGHT - SCREEN_SCALE_Y(30.0f), buf);
 }
 
-// a line of text in the bottom left while setting up the link, or the bug report's note box
+// a line as the co-op screens draw it: a starred character (a hidden address or code) as COOP_HUD_MASK, the HUD fonts have no '*'
+static void
+HudWide(const char *text, wchar *out, size_t n)
+{
+	char masked[200];
+	size_t i = 0;
+	for(; text[i] && i < sizeof(masked) - 1 && i < n - 1; i++) masked[i] = text[i] == '*' ? COOP_HUD_MASK : text[i];
+	masked[i] = 0;
+	AsciiToUnicode(masked, out);
+}
+
+// the typing cursor after a line that ends at x (the fonts' '_' is a raised mark): a bar the height of the line's capitals
+static void
+DrawCursor(float x, float y, float h)
+{
+	CSprite2d::DrawRect(CRect(x + SCREEN_SCALE_X(1.5f), y + SCREEN_SCALE_Y(1.0f), x + SCREEN_SCALE_X(3.0f), y + SCREEN_SCALE_Y(h)),
+		CRGBA(255, 255, 255, 235));
+}
+
+// the co-op panel (the radar has the bottom left): a dark box sized to its widest line, in the bottom right above COOP_PANEL_LIFT (the
+// game's centre messages). Its first line: the state's tag, dark on a box of the state's colour, then the headline; then the line that
+// matters (a code, an address) large, the cursor after it while typing; then up to three small lines (keys, notes). nil: no line
+static void
+DrawPanel(const char *tag, CRGBA colour, const char *head, const char *big, bool cursor, const char *s0, const char *s1, const char *s2)
+{
+	static wchar wb[6][200];	// style-ok: function-static, the font keeps the pointer until the frame is drawn
+	const float pad = 7.0f, margin = 12.0f, tagPad = 3.0f, gap = 6.0f;	// in the HUD's 640x448 units
+	const float hHead = 16.0f, hBig = 22.0f, hSmall = 13.0f;
+	const char *small[3] = { s0, s1, s2 };
+	HudFontPlain();
+	CFont::SetCentreOff();
+	CFont::SetFontStyle(COOP_HUD_FONT);
+	// the lines measured at their own scale: the box takes the widest
+	auto measure = [](const char *text, wchar *w, float sx, float sy){
+		HudWide(text, w, 200);
+		CFont::SetScale(SCREEN_SCALE_X(sx), SCREEN_SCALE_Y(sy));
+		return CFont::GetStringWidth(w, true);
+	};
+	float tagW = measure(tag, wb[0], 0.4f, 0.85f);
+	float width = tagW + SCREEN_SCALE_X(tagPad * 2);
+	if(head) width += SCREEN_SCALE_X(gap) + measure(head, wb[1], 0.4f, 0.85f);
+	float bigW = big ? measure(big, wb[2], 0.55f, 1.15f) : 0.0f;
+	width = Max(width, bigW + (cursor ? SCREEN_SCALE_X(4.0f) : 0.0f));
+	float h = pad * 2 + hHead + (big ? hBig : 0);
+	for(int i = 0; i < 3; i++){
+		if(!small[i]) continue;
+		width = Max(width, measure(small[i], wb[3 + i], 0.36f, 0.75f));
+		h += hSmall;
+	}
+	float right = SCREEN_WIDTH - SCREEN_SCALE_X(margin), bottom = SCREEN_HEIGHT - SCREEN_SCALE_Y(margin + COOP_PANEL_LIFT);
+	float x = right - width - SCREEN_SCALE_X(pad * 2), y = bottom - SCREEN_SCALE_Y(h);
+	CSprite2d::DrawRect(CRect(x, y, right, bottom), CRGBA(8, 9, 14, 210));
+	x += SCREEN_SCALE_X(pad);
+	y += SCREEN_SCALE_Y(pad);
+	CSprite2d::DrawRect(CRect(x, y - SCREEN_SCALE_Y(1.0f), x + tagW + SCREEN_SCALE_X(tagPad * 2), y + SCREEN_SCALE_Y(hHead - 3.0f)), colour);
+	CFont::SetScale(SCREEN_SCALE_X(0.4f), SCREEN_SCALE_Y(0.85f));
+	CFont::SetColor(CRGBA(12, 12, 18, 255));
+	CFont::PrintString(x + SCREEN_SCALE_X(tagPad), y, wb[0]);
+	CFont::SetColor(CRGBA(255, 255, 255, 240));
+	if(head) CFont::PrintString(x + tagW + SCREEN_SCALE_X(tagPad * 2 + gap), y, wb[1]);
+	y += SCREEN_SCALE_Y(hHead);
+	if(big){
+		CFont::SetScale(SCREEN_SCALE_X(0.55f), SCREEN_SCALE_Y(1.15f));
+		CFont::PrintString(x, y, wb[2]);
+		if(cursor) DrawCursor(x + bigW, y, 16.0f);
+		y += SCREEN_SCALE_Y(hBig);
+	}
+	CFont::SetScale(SCREEN_SCALE_X(0.36f), SCREEN_SCALE_Y(0.75f));
+	for(int i = 0; i < 3; i++){
+		if(!small[i]) continue;
+		CFont::PrintString(x, y, wb[3 + i]);
+		y += SCREEN_SCALE_Y(hSmall);
+	}
+}
+
+// the panel's tag colours, by state
+static const CRGBA tagCoop(190, 140, 245, 255), tagHost(120, 170, 250, 255), tagJoin(245, 205, 90, 255), tagLinked(120, 215, 130, 255),
+	tagOff(175, 175, 180, 255);
+
+// the world is on screen as itself: no cutscene, no letterbox, not faded, no big message (a mission title) over the panel's
+// corner (the READY panel's 15 s count from such a frame)
+static bool
+HudClearView(void)
+{
+	if(CCutsceneMgr::IsRunning() || TheCamera.m_WideScreenOn || TheCamera.m_bFading || TheCamera.m_fFLOATingFade >= 1.0f) return false;
+	uint32 now = CTimer::GetTimeInMilliseconds();
+	for(int i = 0; i < NUMBIGMESSAGES; i++){
+		tMessage &m = CMessages::BIGMessages[i].m_Stack[0];
+		if(m.m_pText && (int32)(m.m_nTime - (now - m.m_nStartTime)) > 0) return false;
+	}
+	return true;
+}
+
+// the co-op panel while setting up the link, or the bug report's note box
 void
 CCoop::DrawHud(void)
 {
 	// this game's coopState last frame and when it became READY (process-wide like coopState: the HUD of this game, not of a link)
 	static int lastState = -1;
-	static uint32 readyAt;
-	if(lastState != coopState && coopState == COOP_READY) readyAt = NowMs();
+	if(lastState != coopState){
+		if(coopState == COOP_READY) hudReadyAt = 0;	// counted from the panel's first drawn frame
+		if(coopState == COOP_JOINING) hudJoiningAt = NowMs();
+		if(coopState == COOP_LINKED) hudLinkedAt = NowMs();
+	}
 	lastState = coopState;
 	if(FrontEndMenuManager.m_bMenuActive || CCutsceneMgr::IsRunning()) return;
 	if((HoldMode() || hostWait) && !FriendIn()){	// waiting screen: the world behind it is not ready
 		CSprite2d::DrawRect(CRect(0.0f, 0.0f, SCREEN_WIDTH, SCREEN_HEIGHT), CRGBA(0, 0, 0, 255));
-		char l1[160], l2[160], l3[160], ma[COOP_HOST_NAME], mu[160], mc[80];
+		char l1[160], l2[160], l3[160], l4[160], ma[COOP_HOST_NAME], mu[160], mc[80];
 		l3[0] = 0;
+		bool cursor = false;
 		const char *toggle = addrShown ? "F7 = HIDE ADDRESS" : "F7 = SHOW ADDRESS";
 		if(menuMode == 3){
 			snprintf(l1, sizeof(l1), "CO-OP: JOINING A FRIEND'S NEW GAME");
-			if(coopState == COOP_ENTERING)
-				snprintf(l2, sizeof(l2), "HOST ADDRESS OR CODE: %s_", EntryShown(ma, sizeof(ma)));
-			else if(coopState == COOP_JOINING) snprintf(l2, sizeof(l2), "CONNECTING TO %s...", ShownAddress(joinText, ma, sizeof(ma)));
+			if(coopState == COOP_ENTERING){
+				snprintf(l2, sizeof(l2), "HOST'S CODE OR ADDRESS: %s", EntryShown(ma, sizeof(ma)));
+				cursor = true;
+			}else if(coopState == COOP_JOINING) snprintf(l2, sizeof(l2), "CONNECTING TO %s...", ShownAddress(joinText, ma, sizeof(ma)));
 			else snprintf(l2, sizeof(l2), "...");
-			if(coopState == COOP_JOINING) snprintf(l3, sizeof(l3), "F8 = CANCEL, PLAY ALONE   %s", toggle);
-			else snprintf(l3, sizeof(l3), "ENTER = CONNECT   ESC = PLAY ALONE   CTRL+V = PASTE   %s", toggle);
+			if(coopState == COOP_JOINING) snprintf(l4, sizeof(l4), "F8 = CANCEL, PLAY ALONE   %s", toggle);
+			else snprintf(l4, sizeof(l4), "ENTER = CONNECT   ESC = PLAY ALONE   CTRL+V = PASTE   %s", toggle);
+			LogShownLine(l2);
 		}else{
 			const char *up = ShownStatus(CoopUpnpStatus(), mu, sizeof(mu));
 			const char *lan = ShownAddress(LocalAddress(), ma, sizeof(ma));
 			const char *code = ShownInvite(mc, sizeof(mc));
+			const char *keySet = CCoop::key[0] ? "   KEY SET (FRIEND ADDS /KEY)" : "";
 			snprintf(l1, sizeof(l1), "CO-OP: WAITING FOR YOUR FRIEND TO JOIN");
-			if(code[0]) snprintf(l2, sizeof(l2), "%s   LAN %s", code, lan);
-			else if(up[0]) snprintf(l2, sizeof(l2), "LAN %s   %s%s", lan, up, CCoop::key[0] ? "   KEY SET" : "");
-			else snprintf(l2, sizeof(l2), "ADDRESS %s%s", lan, CCoop::key[0] ? "   KEY SET (FRIEND ADDS /KEY)" : "");
-			snprintf(l3, sizeof(l3), "ENTER = START WITHOUT THEM   %s", toggle);
+			if(code[0]){
+				snprintf(l2, sizeof(l2), "%s", code);
+				snprintf(l3, sizeof(l3), "LAN %s%s", lan, keySet);
+			}else{
+				snprintf(l2, sizeof(l2), "%s %s", up[0] ? "LAN" : "ADDRESS", lan);
+				snprintf(l3, sizeof(l3), "%s%s", up, keySet);
+			}
+			snprintf(l4, sizeof(l4), "%sENTER = START WITHOUT THEM   %s", code[0] ? "CTRL+C = COPY CODE   " : "", toggle);
+			char logged[sizeof(l2) + sizeof(l3) + 4];
+			snprintf(logged, sizeof(logged), "%s | %s", l2, l3);
+			LogShownLine(logged);
 		}
-		LogShownLine(l2);
 		static wchar wb[160];
 		HudFontPlain();
 		CFont::SetCentreOn();
 		CFont::SetCentreSize(SCREEN_WIDTH);
 		CFont::SetFontStyle(COOP_HUD_FONT);
 		CFont::SetColor(CRGBA(255, 255, 255, 235));
-		const char *lines[3] = { l1, l2, l3 };
-		float ys[3] = { 0.40f, 0.50f, 0.60f };
-		float sc[3] = { 1.0f, 0.8f, 0.6f };
-		for(int i = 0; i < 3; i++){
+		const char *lines[4] = { l1, l2, l3, l4 };
+		float ys[4] = { 0.36f, 0.46f, 0.54f, 0.62f };
+		float sc[4] = { 1.0f, 0.9f, 0.6f, 0.6f };
+		for(int i = 0; i < 4; i++){
 			if(!lines[i][0]) continue;
-			AsciiToUnicode(lines[i], wb);
-			CFont::SetScale(SCREEN_SCALE_X(sc[i]*0.7f), SCREEN_SCALE_Y(sc[i]));
+			HudWide(lines[i], wb, 160);
+			// a line wider than the screen's nine tenths is drawn smaller: one line, never wrapped
+			float s = sc[i];
+			CFont::SetScale(SCREEN_SCALE_X(s*0.7f), SCREEN_SCALE_Y(s));
+			float w = CFont::GetStringWidth(wb, true);
+			if(w > SCREEN_WIDTH*0.9f){
+				s *= SCREEN_WIDTH*0.9f / w;
+				w = SCREEN_WIDTH*0.9f;
+				CFont::SetScale(SCREEN_SCALE_X(s*0.7f), SCREEN_SCALE_Y(s));
+			}
 			CFont::PrintString(SCREEN_WIDTH/2, SCREEN_HEIGHT*ys[i], wb);
+			if(i == 1 && cursor) DrawCursor(SCREEN_WIDTH/2 + w/2, SCREEN_HEIGHT*ys[i], 15.0f*s);
 		}
 		CFont::SetCentreOff();
 		return;
@@ -743,38 +876,75 @@ CCoop::DrawHud(void)
 		DrawBottomLine(text);
 		return;
 	}
-	const char *toggle = addrShown ? "F7 = HIDE" : "F7 = SHOW";
+	uint32 now = NowMs();
+	if(CCoop::off){
+		if(hudOffAt == 1){
+			if(!HudClearView()) return;
+			hudOffAt = now | 2;
+		}
+		if(CoopWithin(now, hudOffAt, 5000)) DrawPanel("CO-OP OFF", tagOff, nil, nil, false, "TO TURN IT ON: PAUSE MENU, CO-OP PAGE", nil, nil);
+		return;
+	}
+	char big[COOP_HOST_NAME + 16], small[200], keys[160];
+	const char *show = addrShown ? "~h~F7~w~ HIDE ADDRESS" : "~h~F7~w~ SHOW ADDRESS";
+	const char *onScreen = addrShown ? "~y~THE ADDRESS IS ON SCREEN" : nil;
 	switch(coopState){
 	case COOP_READY:
-		if((!readyAt || (int32)(NowMs() - readyAt) > 40000)) return;	// don't nag forever
-		snprintf(text, sizeof(text), "CO-OP READY: %s HOST   %s JOIN   %s HOST ONLINE (OPENS A ROUTER PORT)", CCoop::KeyName(0),
-			CCoop::KeyName(1), CCoop::KeyName(2));
-		break;
+			if(!HudClearView()) return;	// the 15 s are for a player who can see them
+		if(!hudReadyAt) hudReadyAt = now | 1;
+		if(CoopLongAgo(now, hudReadyAt, 15000)) return;	// a reminder after a load, not a fixture
+		snprintf(keys, sizeof(keys), "~h~%s~w~ HOST   ~h~%s~w~ JOIN   ~h~%s~w~ HOST ONLINE", CCoop::KeyName(0), CCoop::KeyName(1),
+			CCoop::KeyName(2));
+		DrawPanel("CO-OP", tagCoop, nil, nil, false, keys, "TO HIDE CO-OP: PAUSE MENU, CO-OP PAGE", nil);
+		return;
 	case COOP_ENTERING:
-		snprintf(text, sizeof(text), "JOIN ADDRESS OR CODE: %s_    ENTER = JOIN   ESC = CANCEL   CTRL+V = PASTE   %s",
-			EntryShown(ma, sizeof(ma)), toggle);
-		break;
+		snprintf(big, sizeof(big), "%s", EntryShown(ma, sizeof(ma)));
+		snprintf(keys, sizeof(keys), "~h~ENTER~w~ JOIN   ~h~CTRL+%s~w~ PASTE   ~h~ESC~w~ CANCEL", CCoop::KeyName(3));
+		LogShownLine(big);
+		DrawPanel("JOIN", tagJoin, "HOST'S CODE OR ADDRESS", big, true, keys, show, onScreen);
+		return;
 	case COOP_HOSTING:{
 		const char *up = ShownStatus(CoopUpnpStatus(), mu, sizeof(mu));
 		const char *lan = ShownAddress(LocalAddress(), ma, sizeof(ma));
-		char mc[80];
-		const char *code = ShownInvite(mc, sizeof(mc));
-		if(code[0]) snprintf(text, sizeof(text), "HOSTING: %s | LAN %s   %s", code, lan, toggle);
-		else if(up[0]) snprintf(text, sizeof(text), "HOSTING: LAN %s | %s%s   %s", lan, up, CCoop::key[0] ? " | KEY SET" : "", toggle);
-		else
-			snprintf(text, sizeof(text), "HOSTING CO-OP: FRIEND ON YOUR NETWORK JOINS %s%s   (%s = ONLINE, %s)", lan,
-				CCoop::key[0] ? " (KEY SET: THEY ADD /KEY)" : "", CCoop::KeyName(2), toggle);
-		break;
+		const char *keySet = CCoop::key[0] ? "KEY SET: YOUR FRIEND ADDS /KEY" : nil;
+		char code[COOP_INVITE_LEN + 1];
+		if(NatInviteKey()[0]){	// online: the invite code is the line that matters
+			if(NatInviteText(code, sizeof(code))){
+				if(!addrShown) CoopInviteStar(code);
+				snprintf(big, sizeof(big), "CODE %s", code);
+			}else snprintf(big, sizeof(big), "CODE: ASKING...");
+			snprintf(small, sizeof(small), "LAN %s", lan);
+			snprintf(keys, sizeof(keys), "~h~CTRL+C~w~ COPY CODE   %s", show);
+		}else if(up[0]){
+			snprintf(big, sizeof(big), "LAN %s", lan);
+			snprintf(small, sizeof(small), "%s", up);
+			snprintf(keys, sizeof(keys), "%s", show);
+		}else{
+			snprintf(big, sizeof(big), "LAN %s", lan);
+			snprintf(small, sizeof(small), "A FRIEND ON YOUR NETWORK JOINS THIS");
+			snprintf(keys, sizeof(keys), "~h~%s~w~ HOST ONLINE   %s", CCoop::KeyName(2), show);
+		}
+		char logged[sizeof(big) + sizeof(small) + 4];
+		snprintf(logged, sizeof(logged), "%s | %s", big, small);
+		LogShownLine(logged);
+		DrawPanel("HOSTING", tagHost, "WAITING FOR YOUR FRIEND", big, false, keys, small, keySet ? keySet : onScreen);
+		return;
 	}
-	case COOP_JOINING:
-		snprintf(text, sizeof(text), "JOINING %s...   F8 = CANCEL   %s = TYPE ANOTHER ADDRESS   %s", ShownAddress(joinText, ma, sizeof(ma)),
-			CCoop::KeyName(1), toggle);
-		break;
+	case COOP_JOINING:{
+		char head[48];
+		snprintf(head, sizeof(head), "CONNECTING... %u S", hudJoiningAt ? (unsigned)(CoopElapsed(now, hudJoiningAt) / 1000) : 0u);
+		snprintf(big, sizeof(big), "%s", ShownAddress(joinText, ma, sizeof(ma)));
+		snprintf(keys, sizeof(keys), "~h~F8~w~ CANCEL   ~h~%s~w~ OTHER ADDRESS", CCoop::KeyName(1));
+		LogShownLine(big);
+		DrawPanel("JOINING", tagJoin, head, big, false, keys, show, onScreen);
+		return;
+	}
+	case COOP_LINKED:
+		if(CoopWithin(now, hudLinkedAt, 5000)) DrawPanel("LINKED", tagLinked, "PLAYING CO-OP WITH YOUR FRIEND", nil, false, nil, nil, nil);
+		return;
 	default:
 		return;
 	}
-	LogShownLine(text);
-	DrawBottomLine(text);
 }
 
 // the other player on the radar: their avatar on foot, the vehicle they are in otherwise
@@ -1760,7 +1930,10 @@ CCoop::Process(void)
 	static bool once;
 	if(!once){
 		once = true;
-		printf("[COOP] process running, state %d\n", coopState);
+		char v[8];
+		CoopIniString("ui", "coop", "on", v, sizeof(v));
+		off = !strcmp(v, "off") || !strcmp(v, "OFF") || !strcmp(v, "0");
+		printf("[COOP] process running, state %d%s\n", coopState, off ? ", co-op switched off ([ui] coop=off)" : "");
 	}
 	WearSkin();	// solo too (before the first mission's unlock, and while the menu's waits return early)
 	if(LockedFrame()) return;

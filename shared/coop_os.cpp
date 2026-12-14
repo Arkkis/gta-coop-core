@@ -64,6 +64,20 @@ CoopListDir(const char *dir, bool folders, char (*out)[64], int max)
 	return n;
 }
 
+void
+CoopIniWrite(const char *section, const char *key, const char *value)
+{
+	HMODULE self = NULL;
+	char path[MAX_PATH];
+	if(!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)CoopIniInt, &self)
+		|| !GetModuleFileNameA(self, path, sizeof(path)))
+		return;
+	char *dot = strrchr(path, '.');
+	if(!dot) return;
+	snprintf(dot, sizeof(path) - (size_t)(dot - path), ".ini");
+	WritePrivateProfileStringA(section, key, value, path);
+}
+
 bool
 CoopRandom(void *out, int size)
 {
@@ -451,6 +465,7 @@ CoopDpiAware(void)	// the first call sets it; later ones return what that did
 void CoopNetInit(void) {}
 int CoopIniInt(const char *, const char *, int def) { return def; }
 void CoopIniString(const char *, const char *, const char *def, char *out, int size) { snprintf(out, size, "%s", def); }
+void CoopIniWrite(const char *, const char *, const char *) {}
 
 int
 CoopListDir(const char *dir, bool folders, char (*out)[64], int max)
