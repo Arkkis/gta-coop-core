@@ -25,11 +25,11 @@ static bool diskRead;
 static void ReadDisk(void)
 {
 	diskRead = true;
-	char path[MAX_PATH];
-	if(!GetModuleFileNameA(nullptr, path, sizeof(path))) return;
-	FILE *f = fopen(path, "rb");
+	wchar_t wpath[MAX_PATH];
+	if(!GetModuleFileNameW(nullptr, wpath, MAX_PATH)) return;
+	FILE *f = _wfopen(wpath, L"rb");
 	if(!f){
-		Log("[COOP] patch: cannot read %s: another mod's changes cannot be told from the original's", path);
+		Log("[COOP] patch: cannot read the game exe: another mod's changes cannot be told from the original's");
 		return;
 	}
 	fseek(f, 0, SEEK_END);
@@ -60,7 +60,9 @@ static const uint8_t *Original(uintptr_t at, size_t len)
 static bool Pristine(uintptr_t at, size_t len)
 {
 	const uint8_t *o = Original(at, len);
-	return !o || memcmp(o, (void *)at, len) == 0;
+	if(o) return memcmp(o, (void *)at, len) == 0;
+	const uint8_t *p = (const uint8_t *)at;
+	return !(p[0] == 0xE9 || (p[0] == 0xFF && p[1] == 0x25) || (p[0] == 0x68 && p[5] == 0xC3));
 }
 
 // the module an address lies in ("gta3.exe", "SilentPatchIII.asi"), for the log

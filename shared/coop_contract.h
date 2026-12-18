@@ -53,6 +53,7 @@
 	K(COOP_LAUNCH_DRESSES_PLAYER) \
 	K(COOP_LOCATE_MARKER) \
 	K(COOP_MAX_AREA) \
+	K(COOP_WEATHER_MAX) \
 	K(COOP_MELEE_WEAPON) \
 	K(COOP_MISC_BLIPS) K(COOP_MISC_TEXTS) K(COOP_MISC_TEXT_LEN) \
 	K(COOP_MODEL_ARMY) K(COOP_MODEL_BARRACKS) K(COOP_MODEL_COOPAVATAR) K(COOP_MODEL_COP) K(COOP_MODEL_ENFORCER) K(COOP_MODEL_FBI) \
@@ -83,7 +84,7 @@
 	K(COOP_WEAPON_COLT45) K(COOP_WEAPON_DETONATOR) K(COOP_WEAPON_DROWNING) K(COOP_WEAPON_EXPLOSION) K(COOP_WEAPON_FALL) \
 	K(COOP_WEAPON_FLAMETHROWER) K(COOP_WEAPON_GRENADE) K(COOP_WEAPON_M16) K(COOP_WEAPON_RAMMEDBYCAR) K(COOP_WEAPON_ROCKETLAUNCHER) \
 	K(COOP_WEAPON_RUNOVERBYCAR) K(COOP_WEAPON_SLOTS) K(COOP_WEAPON_SNIPERRIFLE) K(COOP_WEAPON_TOTALWEAPONS) K(COOP_WEAPON_TYPES) \
-	K(COOP_WEAPON_UNARMED) K(COOP_WEAPON_UNIDENTIFIED) K(COOP_WEAPON_UZI) \
+	K(COOP_WEAPON_UNARMED) K(COOP_WEAPON_UNIDENTIFIED) K(COOP_WEAPON_UZI) K(COOP_WEAPON_UZI_DRIVEBY) \
 	K(FIRST_STORY_MISSION)
 
 // ---- macro helpers: function-like macros of coop_game.h, with the arguments the shared files pass (an engine field or call whose form
@@ -173,6 +174,8 @@ void GameRocketAt(CVector pos);	// host: the guest's rocket, as the stand-in (Gu
 void GameProjGhost(int type, const class CVector &pos);
 // a vehicle that is no car: its tyres' states to (apply: from) a damage record's wheels (VC: a bike's two)
 void GameBikeWheels(class CVehicle *v, uint8 *wheels, bool apply);
+float GameMaxArmour(void);	// the local player's armour cap (VC: 150 with the perk)
+void GameFixBike(class CVehicle *v);	// guest: the host's garage repaired the bike this guest rides: fix this game's copy (III has no bikes)
 void GameBurstTyre(class CVehicle *v, int wheel);	// burst this tyre (0..3 as the damage record counts them) as the engine does
 // event 63's flags past III's, for the car the guest drives (VC: 6 the tyres cannot burst, 7 frozen, 8 heavy, 9 anchored, 10 forward speed
 // x100)
@@ -188,6 +191,10 @@ bool GameBulletSmashes(class CObject *o);
 // host: the guest's bullet hit this mission object, fired from about there: what a bullet of this game does to it
 void GameBulletOnObject(class CObject *o, const CVector &from);
 bool CoopCheatEvent(const EvGame &g);	// EV_GAME 2 in both games: the other player's typed cheat, run here (true: it was one)
+// a typed cheat (newest letter first) is one of this game's wanted cheats: the host runs the guest's on the guest's stand-in
+bool GameCheatIsWanted(const char *typed);
+// free entries left in this game's ped model info store (CModelInfo::ms_pedModelStore): AddPedModel past its end writes over what follows it
+int GamePedModelRoom(void);
 // the on/off cheats of this game as bits (III: fast time, wheels only, flying cars, grip, nasty limbs), coop_game.cpp
 uint32 GameCheatSwitches(void);
 void GameSetCheatSwitches(uint32 bits);	// set them to the other player's (EV_GAME 150)
@@ -212,6 +219,9 @@ bool GameRideAnimOn(CPed *ped);	// a sit anim of this game's own vehicles is on 
 bool GameSeatAims(CPed *p);	// the local player aims from its seat (VC: riding pillion): sent as COOP_ACT_AIM like aiming on foot
 // AvatarDriveBy: the avatar drives something that is no car or boat and its player shoots from it now (VC: a bike)
 bool GameAvatarRiderDriveBy(void);
+// a passenger in a right seat whose drive-by lean (DRIVEBY_R) just started: this game's own pose for it (III: the left lean mirrored)
+void GameSeatDriveByPose(CPed *p);
+CAnimBlendHierarchy *GameAnimSource(CAnimBlendHierarchy *h);	// the group's hierarchy for a stand-in (the mirrored lean)
 bool GameAvatarSeatAim(void);	// AvatarDriveBy: the avatar aims from a seat only this game has (VC: pillion); true: handled
 bool GamePillionCam(void);	// GunnerCam: the local player rides pillion (VC): the mouse turns the camera, the gun follows it
 void GameSetBikeLean(CVehicle *v, float angle);	// a bike's m_fLeanLRAngle from the wire
@@ -233,6 +243,7 @@ bool CoopHttpRequest(const char *method, const char *url, const char *body, int 
 // the plugin's core/src/crashwatch.cpp: this game's bug report (its log, scrubbed) sent on a thread of its own; an empty id gets a new
 // one written back; false while a report is still being sent
 bool CoopBugReportStart(char *id, size_t idSize, const char *side, const char *note);
+bool CoopBugReportAsks(void);	// [crash] report=ask: the other game's report waits for this player's own REPORT BUG
 int CoopBugReportResult(char *said, size_t size);	// 1 sent, -1 not sent (said: why), 0 nothing new
 // game contract: the mods this game runs (source builds: none; the plugins: the other modules and mod settings in the game folder)
 int GameMods(CoopMod *out, int max);
@@ -255,11 +266,15 @@ bool GameWaitStateReady(int ws);
 // coop_script_game.cpp
 void GameCutsceneHead(const CutEv &e, char *name, bool loaded);	// a cutscene head's model and anims (the player's own head)
 void GameRcEvent(const CutEv &e);	// the RC car events of the cutscene channel
+void GameBikeKnockRider(const CutEv &e);	// the other game's bike threw its rider (the avatar was spared: its own game decides): this game's player falls too
+void GameMeleeBlow(const EvGame &g);	// hooks.cpp: the other game's blow sound, played at its position
+void GamePickupSound(const EvGame &g);	// hooks.cpp: the other game's pickup's collect sound
 bool PlaceAtContact(int n);	// the guest placed at contact point n (a mission launched while linked); false: none
 void GameSendMisc(MiscHeader &h, uint8 *out);	// host: the game's parts of the misc packet
 bool GameMiscPart(int part, const uint8 *body, int n);	// guest: a misc packet part of the game's own; true: taken
 void GameFillMiscGame(MiscGame &gm);	// host: the game's fields of MiscGame
 void GameScriptLinkLost(void);	// guest: what the host's script set on this screen and pad and only it would unset
+void GameJoinerEvents(void);	// host, once a link as the guest joins: the game's cut events that may be older than the cut ring keeps
 // a 100% checklist row: its name, done and total, where a one-off starts (the island); nil past the last row
 const char *GameChecklistRow(int row, int *done, int *total, const char **where);
 void GameApplyMiscGame(const MiscGame &gm);	// guest: the host's game fields of MiscGame

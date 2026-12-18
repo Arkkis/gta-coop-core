@@ -272,6 +272,24 @@ static bool TestBurstBooms(void) { return Burst("6 in one frame", 6, 1, 0, 1, 1)
 static bool TestBurstHits(void) { return Burst("8 in one frame", 8, 1, 0, 1, 1) && Burst("8 in one frame, 10 % loss", 8, 1, 10, 4, 200); }
 static bool TestStreamHits(void) { return Burst("3 a frame for 30 frames", 3, 30, 0, 1, 1) && Burst("90 under 5 % loss and up to 4 frames of lag each way", 3, 30, 5, 4, 300) && Burst("90 under 20 % loss", 3, 30, 20, 2, 300); }
 
+// Both players spend the same $1000 inside one round trip (each game checked its own view): the second purchase is owed and taken from the
+// next money in, not let off by a balance that stops at 0
+static bool
+TestWalletDoubleSpend(void)
+{
+	int32 owed = 0;
+	int32 balance = 1000 - 1000;	// the host's own purchase
+	balance = WalletApply(balance, -1000, owed);	// the guest's, arriving after it
+	CHECK(balance == 0 && owed == 1000, "double spend: balance %d, owed %d (0, 1000)", balance, owed);
+	balance = WalletApply(balance + 600, 0, owed);	// the host earns $600
+	CHECK(balance == 0 && owed == 400, "the first $600 in: balance %d, owed %d (0, 400)", balance, owed);
+	balance = WalletApply(balance, 900, owed);	// the guest picks up $900
+	CHECK(balance == 500 && owed == 0, "the guest's $900: balance %d, owed %d (500, 0)", balance, owed);
+	balance = WalletApply(balance, -200, owed);	// an ordinary purchase
+	CHECK(balance == 300 && owed == 0, "a covered purchase: balance %d, owed %d (300, 0)", balance, owed);
+	return true;
+}
+
 // The scenarios wallet and wallet_restart: the guest's local +5000 is one change through the count: pending on the guest until the host's ack, added once on
 // the host however often the packet comes; after the host's restart (a load) the old count is adopted, never taken off ("wallet: guest -5000")
 static bool
@@ -389,6 +407,7 @@ main(void)
 		{ "wire limit: the senders' cut fits the limit and no more (2000 seeds)", TestWireFit },
 		{ "wallet: every change once through a reordering, lossy link and a new count (1000 seeds)", TestWallet },
 		{ "wallet: a count met again after the host forgot it is not applied twice", TestWalletForget },
+		{ "wallet: both players spending the same money in one round trip both pay", TestWalletDoubleSpend },
 		{ "order and life checks across wraps", TestOrderAndLives },
 		{ "packing: zero runs survive the round trip (5000 seeds, every length and mix)", TestZipRoundTrip },
 		{ "packing: hostile bytes never unpack past the buffer (20000 seeds)", TestUnzipHostile },

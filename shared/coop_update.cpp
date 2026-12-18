@@ -298,7 +298,7 @@ CoopUpdatePick(const char *json, const char *current, bool dev, const char *asse
 	if(assets && assets->type == Json::ARRAY) for(const Json &a : assets->items){
 		if(a.type != Json::OBJECT) continue;
 		const std::string &name = JsonText(a, "name"), &url = JsonText(a, "browser_download_url");
-		if(url.compare(0, 8, "https://") != 0 && url.compare(0, 7, "http://") != 0) continue;
+		if(url.compare(0, 8, "https://") != 0) continue;
 		if(name == assetName) out.assetUrl = url;
 		if(name == COOP_UPDATE_SUMS_NAME) out.sumsUrl = url;
 	}

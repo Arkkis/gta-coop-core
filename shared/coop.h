@@ -56,9 +56,12 @@ public:
 	// the same key is dropped as a version mismatch (the host linked with the first packet whose version matched, so anyone who found the
 	// port was the guest)
 	static char key[32];
-	// co-op menu: 0 = 30 fps, 1 = 60 fps (the host's choice; the guest follows while linked). Saved in the settings file [CoOp] Framerate
+	// the CO-OP page's FRAME RATE row: 0 = 30 fps (the default), 1 = 60 fps (the host's choice; the guest follows while linked). Saved in
+	// the plugin's .ini as [coop] fps=30|60, read at the first frame
 	static int8 fpsSetting;
 	static int CoopFps(void) { return fpsSetting ? COOP_FPS_HIGH : COOP_FPS_LOW; }
+	static const char *FpsMenuText(void);	// the row's text: this side's pick, a linked guest's the host's rate
+	static void FpsMenuNext(void);	// the row picked: 30 <-> 60, saved; a linked guest is refused (the host sets it)
 	static int frameCap;	// the framerate co-op holds this game at (the host's setting while linked), 0 = this game's own limiter and cap
 	static int FrameCap(void) { return frameCap; }
 	static void ApplyFrameCap(int8 &limiter);	// each frame, the plugin: FrameCap() into the exe's limiter flag and cap
@@ -149,6 +152,8 @@ public:
 	static bool ApplyingRemoteHit(void);	// this game is taking a hit the other game sent (its avatar's attacks count then)
 	// the outfit the script's cutscenes expect while another model is worn; false if it already was
 	static bool SetPlayerOutfit(const char *name);
+	// IS_PLAYER_WEARING with a skin on: 1 the outfit is that one, 0 another, -1 no skin worn (the game's own check answers)
+	static int SkinWornIn(const char *outfitName);
 	// the skins of players/ loaded into the streaming (the game's hook in CStreaming::Init, after its directory is read)
 	static void LoadSkins(void);
 	// CStreaming::RequestSpecialModel(MI_PLAYER, name): the outfit the script asked for kept, and the model the player wears in it
@@ -238,7 +243,8 @@ public:
 	static bool GuestNear(const class CVector &pos, float radius);	// host, linked: the guest is within radius of pos (2D)
 	static bool GuestWasted(void);	// host: the guest was just killed (IS_PLAYER_DEAD)
 	static bool GuestBusted(void);	// host: the guest was just arrested (HAS_PLAYER_BEEN_ARRESTED)
-	static bool GuestCross(void);	// host: the guest holds the cross button (the script's IS_BUTTON_PRESSED 0 16)
+	static bool GuestCross(void);	// host: the guest holds the cross button
+	static bool GuestCrossPressed(void);	// host: the guest's cross as the script's IS_BUTTON_PRESSED 0 16 (held guest only)
 	// host: the guest pressed cross this frame (MESSAGE_WAIT's skip, as the host's GetCrossJustDown)
 	static bool GuestCrossJustDown(void);
 	// host: the guest's ammo of that weapon (CoopPacket.ammoSlot round robin), -1 not linked or not known
@@ -291,6 +297,11 @@ public:
 	// host: an explosion of the guest's (its stand-in the culprit) starts hurting things: the stand-in is the player meanwhile
 	static bool GuestBlastBegin(class CEntity *creator);
 	static void GuestBlastEnd(void);
+	// host: damage of the guest's whose culprit is the stand-in but that lands outside a blast or hit event (a ped burning from the
+	// guest's molotov or flame dies seconds later, the fire's source the culprit): the stand-in is the player for the call, so the
+	// exe's InflictDamage registers the death as the player's (a rampage missed every one of the guest's burns)
+	static bool GuestDamageBegin(class CEntity *culprit);
+	static void GuestDamageEnd(void);
 	// a bullet hit this object: the guest's own on a mirrored mission object goes to the host as its hit; true on the host for the avatar's
 	// on a mission object (its player decides those hits)
 	static bool GuestShotObject(class CEntity *shooter, class CObject *obj);
@@ -324,9 +335,12 @@ public:
 	// host: a kill by the guest's hit counts for the guest's stats (true = not the host's)
 	static bool CreditGuestKill(class CPed *victim, bool headshot);
 	static void OnGameSaved(void);	// host: the game was saved; the guest saves its own profile
+	static void BeforeGameSave(void);	// a save is about to be written: co-op's own radar blip stays out of it
+	static void SkinOffForSave(bool off);	// VC: the player's model name around a save (the outfit's, not a skin's)
 	// a linked guest writes no game save and loads no saved game, whoever asks (what: "a game save", who: the caller when known):
 	// true = refused (logged, rate-limited, and said on screen). The guest's co-op profile is no game save
-	static bool GuestRefusesSave(const char *what, const char *who);
+	// (save: a game save, also refused after a link while the world is still the host's copy)
+	static bool GuestRefusesSave(const char *what, const char *who, bool save = false);
 	static int BlipStandsFor(int slot);	// guest: the blip type (car, ped, object) a coordinate blip stands in for, 0 if none
 	// ---- coop_standin.cpp: the stand-in player, the AI swap, the population pass, scripts' player checks
 	static void Init(void);
@@ -575,6 +589,10 @@ public:
 	// VC, host: a vehicle nobody plays fired its gun (0 a script's Hunter gun, 1 an AI boat's pair, 2 a police heli's round at `to`):
 	// EV_GAME 4, drawn on the guest's copy
 	static void VehGunFired(class CVehicle *v, int kind, const class CVector *to);
+	// VC: the local player's blow landed (the exe's one-off blow sound at a position): EV_GAME 6, played on the other game's copy
+	static void MeleeBlow(const class CVector &at, float radius);
+	// VC: a pickup's collect sound (the hidden package's and the rest): EV_GAME 7, played on the other game's copy
+	static void PickupSound(int sound);
 	static const char *missionKeys[];	// their GXT names (REGISTER_MISSION_PASSED keys: LM1 = Luigi's Girls ...)
 	static int numMissionKeys;
 };

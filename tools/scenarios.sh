@@ -1358,6 +1358,7 @@ scn_garage(){
 	EXPECT host "test: guest car parked in the Pay 'n' Spray"
 	EXPECT guest "garage [0-9]+ state 1 -> 2"	# door closing on the guest's car
 	EXPECT guest "garage [0-9]+ state 3 -> 4"	# and open again after the respray
+	EXPECT guest "garage [0-9]+ takes the camera"	# the Pay 'n' Spray camera switches for the guest too
 	EXPECT guest "my car repaired in the host's garage"	# the guest's own car is fixed too (only its colour changed)
 	EXPECT guest "garage message GA_"	# the garage's line (CGarages::TriggerMessage) is drawn by the customer
 	REJECT guest "DESYNC"

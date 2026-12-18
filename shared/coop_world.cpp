@@ -1908,10 +1908,23 @@ ApplyDamage(CVehicle *v, const NpcDmg &d)
 	ApplyDamageRecord((CAutomobile*)v, d.engine, d.wheels, d.doors, d.lights, d.panels);
 }
 
+static bool
+AllZero(const uint8 *p, int n)
+{
+	for(int i = 0; i < n; i++) if(p[i]) return false;
+	return true;
+}
+
 void
 ApplyDamageRecord(CAutomobile *a, uint8 engine, const uint8 *wheels, const uint8 *doors, uint32 lights, uint32 panels)
 {
 	CDamageManager &dm = a->Damage;
+	bool wantClean = !engine && !lights && !panels && AllZero(doors, 6) && AllZero(wheels, 4);
+	bool wasDirty = dm.m_engineStatus || dm.m_lightStatus || dm.m_panelStatus || !AllZero(dm.m_doorStatus, 6) || !AllZero(dm.m_wheelStatus, 4);
+	if(wantClean && wasDirty){
+		a->Fix();
+		return;
+	}
 	dm.m_engineStatus = engine;
 	memcpy(dm.m_wheelStatus, wheels, 4);
 	dm.m_lightStatus = lights;
@@ -2052,6 +2065,10 @@ SendOwnedDamage(void)
 
 // from CExplosion::AddExplosion: remember it so the guest sees it too
 static bool applyingGuestExpl;	// host: adding an explosion the guest made (not sent back to it)
+// guest: the last host explosion shown here. A barrel or pump it sets off here blows with my player as culprit (BlowUpExplosiveThings
+// names FindPlayerPed), but the host's went off already: sent back, it blew a second time there as mine
+static CVector hostBlastAt;
+static uint32 hostBlastWhen;
 
 void
 CCoop::OnExplosion(int type, const CVector &pos, CEntity *culprit)
@@ -2066,6 +2083,10 @@ CCoop::OnExplosion(int type, const CVector &pos, CEntity *culprit)
 			!culprit ? "none (the host's event)" : culprit == FindPlayerPed() ? "my player" : culprit == proxy ? "the avatar" : "another");
 	if(!isHost){	// the guest's grenade: the host shows it too (the damage to host-world things goes as hit events already)
 		if(!guest.guestActive || !culprit || culprit != FindPlayerPed()) return;
+		if(hostBlastWhen && (int32)(NowMs() - hostBlastWhen) < 1500 && (pos - hostBlastAt).Magnitude() < 10.0f){
+			printf("[COOP] explosion type %d at %.0f %.0f %.0f: set off by the host's blast, not sent\n", type, pos.x, pos.y, pos.z);
+			return;
+		}
 		guest.link.ownBlastAt = pos;
 		guest.link.ownBlastWhen = NowMs();
 		guest.link.ownBlastType = type;
@@ -2118,6 +2139,8 @@ ApplyExpl(const EvExpl &e)
 		guest.link.ownBlastWhen = 0;
 		return;
 	}
+	hostBlastAt = at;
+	hostBlastWhen = NowMs() | 1;
 	CExplosion::AddExplosion(nil, nil, (eExplosionType)e.type, at, 0);
 	printf("[COOP] explosion type %d shown at %.0f %.0f %.0f\n", e.type, at.x, at.y, at.z);
 }
@@ -2145,6 +2168,30 @@ void
 CCoop::GuestBlastEnd(void)
 {
 	host.guestBlast = host.applyingHit = false;
+	PlayerPop();
+}
+
+// host: as GuestBlastBegin, for damage whose culprit is the stand-in but that lands outside a blast: a ped burning from the guest's
+// molotov or flame dies seconds later, the fire's source the culprit (FireSource made it the stand-in), and the exe's InflictDamage
+// registers a kill only for the player's own culprit (FindPlayerPed or the car they drive). The stand-in is the player for the call
+bool
+CCoop::GuestDamageBegin(CEntity *culprit)
+{
+	if(!isHost || coopState != COOP_LINKED || !host.sensor || culprit != host.sensor) return false;
+	// dead or busted: the damage lands, but nobody's kill
+	if(GuestOutOfPlay()){
+		PlayerPush(nil, PS_PED);
+		return true;
+	}
+	PlayerPush(host.sensor, PS_PED);
+	host.applyingHit = true;
+	return true;
+}
+
+void
+CCoop::GuestDamageEnd(void)
+{
+	host.applyingHit = false;
 	PlayerPop();
 }
 
@@ -2234,6 +2281,9 @@ CCoop::OnDamage(CEntity *victim, CEntity *attacker, int weapon, float damage, in
 		return false;
 	}
 	// the guest's blasts are the host's to apply (its copy of the explosion hurts as the guest: GuestBlastBegin); a hit too would double it
+	// ... but my own blast on my own car: its health is mine, and the host leaves that blast's damage to the copy out (GuestCarHit)
+	if(weapon == COOP_WEAPON_EXPLOSION && mv && Predicting(mv->veh) && attacker && (attacker == FindPlayerPed() || attacker == mv->veh))
+		return false;
 	if(weapon == COOP_WEAPON_EXPLOSION) return true;
 	// always on (once a ped: it dies of it)
 	if(attacker && attacker == CWorld::Players[0].m_pRemoteVehicle && mp && mp->ped && mp->ped->m_fHealth > 0.0f)
@@ -2304,7 +2354,9 @@ CCoop::GuestShotObject(CEntity *shooter, CObject *obj)
 void
 ApplyObjHit(const EvObjHit &h)
 {
-	CObject *o = CPools::GetObjectPool()->GetAt(h.obj);	// the pool index the object list sends (GetIndex)
+	auto *pool = CPools::GetObjectPool();
+	// the pool index the object list sends (GetIndex): a bad one from the wire read outside the pool
+	CObject *o = h.obj >= 0 && h.obj < pool->GetSize() ? pool->GetAt(h.obj) : nil;
 	if(!o || o->ObjectCreatedBy != MISSION_OBJECT){
 		printf("[COOP] the guest shot object %d: gone or not a mission object\n", h.obj);
 		return;
@@ -2426,9 +2478,10 @@ ApplyHitToPed(const EvHit &h, CPed *p)
 	// react
 	if(blow){
 		dir = p->GetLocalDirection(CVector2D(proxy->GetPosition() - p->GetPosition()));
-		// as against the player: the stand-in is the player here (orders aimed at it go to the avatar, AttackTarget); the avatar, a
-		// civilian, would make a ped fighting the guest flee instead
-		p->ReactToAttack(FindPlayerPed());
+		// the guest's stand-in reacts, not the host's player or the avatar: a ped fights the player it saw, and FightStrike's blows
+		// land only on a player; the stand-in has no collision, so its blows land on the avatar beside it and go to the guest as
+		// hits (AvatarHit); owned, it is the guest
+		p->ReactToAttack(host.sensor ? (CPed*)host.sensor : FindPlayerPed());
 		p->StartFightDefend(dir, HITLEVEL_HIGH, (int)h.damage);	// the flinch
 	}
 	p->InflictDamage(FindPlayerPed(), (eWeaponType)h.weapon, h.damage, (ePedPieceTypes)h.piece, dir);
@@ -2460,10 +2513,12 @@ ApplyHitToPed(const EvHit &h, CPed *p)
 		&& !p->m_pFire)
 		printf("[COOP] the guest's flames on ped %d did not take: state %d, in the air %d, landing %d, health %.0f\n", h.target,
 			p->m_nPedState, p->bIsInTheAir, p->bIsLanding, p->m_fHealth);
-	printf("[COOP] guest hit applied to ped %d (weapon %d): health %.0f, state %d objective %d, host chaos %d wanted %d, %d crimes queued\n",
+	printf("[COOP] guest hit applied to ped %d (weapon %d): health %.0f, state %d objective %d, host chaos %d wanted %d, %d crimes queued, its target %s\n",
 		h.target, h.weapon, p->m_fHealth, p->m_nPedState, p->m_objective,
 		FindPlayerPed()->m_pWanted ? FindPlayerPed()->m_pWanted->m_nChaos : -1,
-		FindPlayerPed()->m_pWanted ? FindPlayerPed()->m_pWanted->GetWantedLevel() : -1, QueuedCrimes());
+		FindPlayerPed()->m_pWanted ? FindPlayerPed()->m_pWanted->GetWantedLevel() : -1, QueuedCrimes(),
+		!p->m_pedInObjective ? "none" : p->m_pedInObjective == host.sensor ? "the guest" : p->m_pedInObjective == FindPlayerPed() ? "the host"
+		: p->m_pedInObjective == proxy ? "the guest's avatar" : "another ped");
 }
 
 

@@ -130,6 +130,14 @@ CoopOnMap(float x, float y)
 {
 	return x > WORLD_MIN_X + 20.0f && x < WORLD_MAX_X - 20.0f && y > WORLD_MIN_Y + 20.0f && y < WORLD_MAX_Y - 20.0f;
 }
+// a position from the other game pulled inside CoopOnMap's box: clamped, not refused (a player flying past the edge is real, and a dropped
+// packet for each frame there would read as a lost link)
+inline void
+CoopToMap(float *pos)
+{
+	pos[0] = Clamp(pos[0], WORLD_MIN_X + 21.0f, WORLD_MAX_X - 21.0f);
+	pos[1] = Clamp(pos[1], WORLD_MIN_Y + 21.0f, WORLD_MAX_Y - 21.0f);
+}
 // a global variable of the main script (its index as the script names it: $1276), read and written in place
 inline int32 &CoopScriptVar(int index) { return *CTheScripts::GetPointerToScriptVariable(index*4); }
 // a handle from the other side: the exe's GetAt does not bound the slot
@@ -202,6 +210,8 @@ extern bool coopAudit;	// COOP_AUDIT, read once at start (a getenv per use scans
 extern int coopState;
 // after a load or a dropped link: host again / join the remembered address again by itself
 extern bool autoRehost, autoRejoin;
+// the guest's world still holds the host's progress (story, stats, money, restart points) after a link: no solo save until a load or new game
+extern bool guestWorldIsHosts;
 // this game's start (ms), sent by a host
 extern uint32 hostSession;
 extern CoopPacket remote;
@@ -305,6 +315,7 @@ bool ClaimAvatarModel(void);
 // the model the other player's avatar wears: MI_PLAYER when both play the same skin, else MI_COOPAVATAR loaded with the other's
 int AvatarModel(void);
 bool IsAvatarModel(int mi);
+int WireModelOf(CPed *p);	// the model a ped goes out as: a ped wearing the avatar's slot that is not the avatar, a stock ped
 void TrackPlayerModel(void);	// the outfit follows the player model whatever loaded it (a mod swapping it, not a script)
 const char *LocalOutfit(void);	// what CoopPacket.outfit says
 void DressAvatar(void);	// both: the avatar's model requested when it has none, put back after an undress, re-dressed when the outfit or skin changed
@@ -460,7 +471,10 @@ bool CrosshairAim(CPed *p);
 void ApplyPedAnims(MirrorPed *m, const NpcPed &np);
 void ReadPedAnims(CPed *p, NpcPed &e);
 extern const AnimationId gaitAnims[];	// the four gait anims, by gait index
+void KeepGaitSpeed(CPed *ped, int code);	// a copy's walk/run/sprint at the speed the other side sent (NpcPed.moveState)
 void KeepGait(CPed *ped, int ms, int16 animA, int16 animB, bool changed, int id);
+bool GaitBlocked(CPed *ped, int16 animA, int16 animB);	// the copy shows the other side's full-body anim: no gait, no track
+void TrackRunningCopies(void);	// guest, after the world step: walking/running copies along the host's track (PlaceCopyPed)
 
 // ---- coop_npclist.cpp: the NPC list: described and sent by the host, mirrored on the guest
 extern bool cutCenterOn;
@@ -609,6 +623,7 @@ void SaveGuestProfile(bool say);	// say: print the saved line (it is printed any
 extern char logPath[256];	// this game's log file (core/src/main.cpp sets it): the previous session's log is beside it
 extern bool passActive;
 extern bool guestMissionHold;	// host: the guest's side mission has its controls off (SET_PLAYER_CONTROL 0)
+bool GuestControlsHeld(void);	// host: the guest's controls are held (its packet's ctrlLock)
 void StandinLinkLost(void);
 // host: the stand-in's police-ignore and crime sensitivity a mission set, back to normal (its cleanup and link loss)
 void SensorScriptFlagsReset(void);

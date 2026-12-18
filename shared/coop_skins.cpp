@@ -24,6 +24,9 @@ static bool skinsLoaded;
 static char gaveUp[MODEL_NAME];	// the model the player last failed to put on (tried once)
 static bool skinWaiting;
 static const char *const imagePath = "players/coopskins.img";	// every skin file, one stream image (the game has 8)
+// texture dictionary slots left to the game: each skin model takes one, and VC's pool has only ~15 free after the game's own (a 13-model
+// skin leaves 2); a second skin folder filled it and AddTxdSlot crashed the start. A later script dictionary takes one.
+enum { SKIN_TXD_SLOTS_KEPT = 2 };
 
 static bool
 SkinNameOk(const char *s)	// a folder name: letters, digits, _ and -
@@ -248,6 +251,10 @@ CCoop::LoadSkins(void)
 			printf("[COOP] skin model %s not loaded: no special model entry left\n", m.name);
 			continue;
 		}
+		if(CTxdStore::FindTxdSlot(m.name) == -1 && CTxdStore::ms_pTxdPool->GetNoOfFreeSpaces() <= SKIN_TXD_SLOTS_KEPT){
+			printf("[COOP] skin model %s not loaded: no texture dictionary slot left (%d kept for the game)\n", m.name, SKIN_TXD_SLOTS_KEPT);
+			continue;
+		}
 		AddSpecial(m.name, (uint32)image << 24 | pos[i][0], size[i][0]);
 		int txd = CTxdStore::FindTxdSlot(m.name);
 		if(txd == -1) txd = CTxdStore::AddTxdSlot(m.name);
@@ -274,6 +281,26 @@ IsSkinModel(const char *name)
 {
 	for(int i = 0; i < numModels; i++) if(models[i].loaded && !CGeneral::faststricmp(name, models[i].name)) return true;
 	return false;
+}
+
+// VC's save writes the player's model name (CPools::SavePedPool) and its load streams that model: a skin's would be missing in a game without
+// the skin (a crash or an invisible player) and the outfit was lost. The outfit's name is saved, and the skin's put back after.
+static char wornAtSave[MODEL_NAME];
+void
+CCoop::SkinOffForSave(bool off)
+{
+	char *name = CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName();
+	if(off){
+		wornAtSave[0] = '\0';
+		if(!IsSkinModel(name)) return;
+		snprintf(wornAtSave, sizeof(wornAtSave), "%s", name);
+		snprintf(name, MODEL_NAME, "%s", LocalOutfit());
+		printf("[COOP] save: the player's model saved as outfit %s, not skin %s\n", name, wornAtSave);
+	}
+	else if(wornAtSave[0]){
+		snprintf(name, MODEL_NAME, "%s", wornAtSave);
+		wornAtSave[0] = '\0';
+	}
 }
 
 const char *

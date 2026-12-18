@@ -78,7 +78,7 @@ GroupHolds(int g, CAnimBlendAssociation *a)
 	CAnimBlendAssocGroup *grp = CAnimManager::GetAssocGroup(g);
 	// a rider's bike anims would never go on the wire if the group were indexed by the raw id
 	int idx = GroupIndex(*grp, a->animId);
-	return idx >= 0 && grp->assocList[idx].hierarchy == a->hierarchy;
+	return idx >= 0 && grp->assocList[idx].hierarchy == GameAnimSource(a->hierarchy);
 }
 
 static int
@@ -414,23 +414,71 @@ SafeBlend(CPed *ped, AnimationId id, float delta)
 // the four gait anims, by gait index (CoopGait, CoopMoveOfGait)
 const AnimationId gaitAnims[] = { COOP_ANIM_IDLE, COOP_ANIM_WALK, COOP_ANIM_RUN, COOP_ANIM_RUNFAST };
 
+// a copy's walk/run/sprint at the speed the other side's ped plays them (NpcPed.moveState's speed code; 0 = none sent): KeepGait and
+// SetMoveAnim start them at 1.0 or this ped's own random speed, and its legs did not match how fast it moves. Every update: cheap
+void
+KeepGaitSpeed(CPed *ped, int code)
+{
+	if(!code || !ped->m_rwObject) return;
+	for(int g = 1; g < 4; g++)
+		if(CAnimBlendAssociation *a = RpAnimBlendClumpGetAssociation(ped->GetClump(), gaitAnims[g])) a->speed = NpmSpeed(code);
+}
+
+// the other side's ped plays a full-body anim of its own (hands up, cower, a fall) that this copy shows: no gait over it, and it is not
+// walked along a track (PlaceCopyPed)
+bool
+GaitBlocked(CPed *ped, int16 animA, int16 animB)
+{
+	if(!ped->m_rwObject) return false;
+	for(int k = 0; k < 2; k++){
+		int16 hid = k ? animB : animA;
+		CAnimBlendAssociation *h = hid > 0 ? RpAnimBlendClumpGetAssociation(ped->GetClump(), hid) : nil;
+		// coming in counts: the gait put back over it faded a fight idle out every packet
+		if(h && !(h->flags & ASSOC_PARTIAL) && (h->blendAmount > 0.3f || h->blendDelta > 0.0f)) return true;
+	}
+	return false;
+}
+
 // a mirror ped's or the avatar's walk/run/idle kept playing (id -2: the avatar, in logs)
 void
 KeepGait(CPed *ped, int ms, int16 animA, int16 animB, bool changed, int id)
 {
 	const int gi = CoopGait(ms);
 	if(!ped->m_rwObject || gi < 0) return;
+	// A gait from another group than the walk style the list names is stale: the copy was made with its model's group, or the style
+	// changed, and BlendAnimation reuses an association by id, so the old group's walk/run stayed (a jogger's copy ran with its arms down).
+	// Swapped for the same anim of the right group at the same blend and time (no frame without a gait: no T-pose), the old one dropped
+	CAnimBlendAssociation *stale[4];
+	int ns = 0;
+	for(CAnimBlendAssociation *a = RpAnimBlendClumpGetFirstAssociation(ped->GetClump()); a && ns < 4; a = RpAnimBlendGetNextAssociation(a))
+		if(CoopAnimIsGait(a->animId) && a->blendAmount > 0.0f && GameGroupHasAnim(GameAssocGroup(a), a->animId)
+			&& GameAssocGroup(a) != ped->m_animGroup && GroupHas(ped->m_animGroup, a->animId))
+			stale[ns++] = a;
+	for(int i = 0; i < ns; i++){
+		CAnimBlendAssociation *a = stale[i];
+		CAnimBlendAssociation *n = CAnimManager::AddAnimation(ped->GetClump(), ped->m_animGroup, (AnimationId)a->animId);
+		if(!n) continue;
+		n->SetCurrentTime(a->currentTime);
+		n->blendAmount = a->blendAmount;
+		n->blendDelta = a->blendDelta;
+		n->speed = a->speed;
+		n->flags = (n->flags & ~ASSOC_DELETEFADEDOUT) | (a->flags & ASSOC_DELETEFADEDOUT);
+		if(pedAnimLog || truthLog)
+			printf("[COOP] ped %d: gait anim %d from group %d, wanted group %d: replaced\n", id, a->animId, GameAssocGroup(a), ped->m_animGroup);
+		a->blendAmount = 0.0f;
+		FadeAndDelete(ped, a, -8.0f);
+	}
 	CAnimBlendAssociation *want = RpAnimBlendClumpGetAssociation(ped->GetClump(), gaitAnims[gi]);
 	bool missing = !want || (want->blendAmount < 0.5f && want->blendDelta <= 0.0f);
-	// it arrives a packet late: blend in fast, not over the engine's second (the mirror stood while the host's ran)
-	if(want && want->blendDelta > 0.0f && want->blendDelta < 8.0f) want->blendDelta = 8.0f;
-	bool blocked = false;	// the other side's ped plays a full-body anim of its own (hands up, cower, a fall): no gait over it
-	for(int k = 0; k < 2; k++){
-		int16 hid = k ? animB : animA;
-		CAnimBlendAssociation *h = hid > 0 ? RpAnimBlendClumpGetAssociation(ped->GetClump(), hid) : nil;
-		// coming in counts: the gait put back over it faded a fight idle out every packet
-		if(h && !(h->flags & ASSOC_PARTIAL) && (h->blendAmount > 0.3f || h->blendDelta > 0.0f)) blocked = true;
-	}
+	// The fast blend (8) is for a copy showing no gait at all (made just now, or its gait lost under a blocking anim): it arrives a packet
+	// late and the engine's second would show it standing while the host's ped ran. A copy going from one gait to another that still shows
+	// keeps the engine's own rate, the one the host's ped blends at (SetMoveAnim: 1, 3 fleeing): forced to 8, a flee start had the copy's
+	// legs at full run while the host's ped was still speeding up, and it slid against the positions the list gave it
+	bool shown = false;
+	for(int g = 0; g < 4 && !shown; g++)
+		if(CAnimBlendAssociation *a = RpAnimBlendClumpGetAssociation(ped->GetClump(), gaitAnims[g])) shown = a->blendAmount >= 0.5f;
+	if(!shown && want && want->blendDelta > 0.0f && want->blendDelta < 8.0f) want->blendDelta = 8.0f;
+	bool blocked = GaitBlocked(ped, animA, animB);
 	// a blocking anim the other side's ped is not playing (left over here) keeps SetMoveAnim from starting the gait: gone
 	if(missing && !blocked)
 		for(CAnimBlendAssociation *a = RpAnimBlendClumpGetFirstAssociation(ped->GetClump()); a; a = RpAnimBlendGetNextAssociation(a))
@@ -443,10 +491,27 @@ KeepGait(CPed *ped, int ms, int16 animA, int16 animB, bool changed, int id)
 	if(!changed && !(missing && !blocked)) return;
 	// VC streams anim blocks with the ped models: this group's may not be in memory yet (BlendAnimation would use a nil association)
 	if(!GroupHas(ped->m_animGroup, gaitAnims[gi])) return;
+	// The guest's punch leaves the engine's fight idle on the copy (and a tired idle can linger the same way). While either is on the
+	// clump, SetMoveAnim blends the standing idle in at 4-8 instead of the gait, and the put-back below blends the gait in again: every
+	// update the two traded, and a fleeing ped's copy ran at half idle, half run, its arms hanging, for as long as it ran. Not one the
+	// other side's ped plays itself: faded, and the gait blended here without SetMoveAnim until it is gone. Dropped at once (blend 0):
+	// faded, every BlendAnimation of the update (SetMoveAnim's idle, the gait here) set its fade to -8 x its own blend, so it only ever
+	// neared 0 and stayed on the clump and the idle/run trade continued.
+	bool leftover = false;
+	if(gi > 0 && !blocked)
+		for(CAnimBlendAssociation *a = RpAnimBlendClumpGetFirstAssociation(ped->GetClump()); a; a = RpAnimBlendGetNextAssociation(a))
+			if((a->animId == COOP_ANIM_FIGHT_IDLE || a->animId == COOP_ANIM_IDLE_TIRED) && a->animId != animA && a->animId != animB){
+				if(pedAnimLog || truthLog)
+					printf("[COOP] ped %d: leftover idle anim %d (blend %.2f) faded so its gait %d can play\n", id, a->animId, a->blendAmount, ms);
+				a->blendAmount = 0.0f;
+				FadeAndDelete(ped, a, -8.0f);
+				leftover = true;
+			}
 	ped->m_nStoredMoveState = COOP_MOVE_NONE;	// SetMoveAnim returns at once when it thinks this gait is already on
-	ped->SetMoveAnim();
+	if(!leftover) ped->SetMoveAnim();
 	want = RpAnimBlendClumpGetAssociation(ped->GetClump(), gaitAnims[gi]);
-	if(!want && !blocked) want = SafeBlend(ped, gaitAnims[gi], 8.0f);
+	if(leftover && !blocked && (!want || want->blendDelta <= 0.0f)) want = SafeBlend(ped, gaitAnims[gi], 8.0f);
+	else if(!want && !blocked) want = SafeBlend(ped, gaitAnims[gi], 8.0f);
 	// there but fading out: back in, the other gaits out (by hand, the idle stayed at full blend under it)
 	else if(want && !blocked && want->blendDelta <= 0.0f && want->blendAmount < 0.5f){
 		want->flags &= ~ASSOC_DELETEFADEDOUT;
@@ -454,6 +519,7 @@ KeepGait(CPed *ped, int ms, int16 animA, int16 animB, bool changed, int id)
 	}
 	if(missing && (pedAnimLog || truthLog))
 		printf("[COOP] ped %d: gait %d was gone, put back (%s)\n", id, ms, want ? "ok" : "none");
+	if(shown) return;	// a change between shown gaits: at the engine's rate (above)
 	for(int g = 0; g < 4; g++)
 		if(CAnimBlendAssociation *a = RpAnimBlendClumpGetAssociation(ped->GetClump(), gaitAnims[g]))
 			if(a->blendDelta > 0.0f && a->blendDelta < 8.0f) a->blendDelta = 8.0f;

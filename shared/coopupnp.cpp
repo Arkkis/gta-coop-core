@@ -14,6 +14,7 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static std::string status;
 static bool running, mapped;
 static int mappedPort;
+static unsigned mapGen;	// under lock: counts the mappings made (Done), so a renewal stops once its own is gone (RenewLease)
 static uint32_t externalIp;	// host order, 0 unknown; under lock
 struct Endpoint { std::string host, path, svc; int port; };	// the router's control URL and service (Soap)
 static Endpoint ep;	// written by the worker before Done(), read under the lock after
@@ -35,6 +36,7 @@ Done(bool isMapped, int port)
 	pthread_mutex_lock(&lock);
 	mapped = isMapped;
 	mappedPort = port;
+	if(isMapped) mapGen++;
 	running = false;
 	pthread_mutex_unlock(&lock);
 }
@@ -365,12 +367,12 @@ FindRouter(int port)
 // worker: the port mapped (a router that takes only permanent leases gets one); mine is set to the endpoint that did it. False when the
 // router refused (the status says so, Done told)
 static bool
-MapPort(int port, Endpoint &mine)
+MapPort(int port, Endpoint &mine, int &lease)
 {
 	char tmp[200];
 	std::string me = LocalAddressToward(ep.host);
 	char args[700];
-	int lease = 7200;
+	lease = 7200;
 	for(int attempt = 0; attempt < 2; attempt++){
 		snprintf(args, sizeof(args),
 			"<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>UDP</NewProtocol><NewInternalPort>%d</NewInternalPort><NewInternalClient>%s</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>GTA3 co-op</NewPortMappingDescription><NewLeaseDuration>%d</NewLeaseDuration>",
@@ -419,14 +421,46 @@ SayExternalAddress(int port, const Endpoint &mine)
 	printf("[COOP] upnp: mapped UDP %d via %s:%d%s, %s\n", port, mine.host.c_str(), mine.port, mine.path.c_str(), tmp);
 }
 
+// worker: a 2 h lease is asked again every hour while this mapping stands (a guest that dropped after 2 h of play could not get back in);
+// it ends when the mapping is removed or a newer one made
+static pthread_cond_t renewCond = PTHREAD_COND_INITIALIZER;	// never signalled: a timed wait that holds no lock
+static void
+RenewLease(int port, const Endpoint &mine, int lease)
+{
+	pthread_mutex_lock(&lock);
+	unsigned gen = mapGen;
+	pthread_mutex_unlock(&lock);
+	std::string me = LocalAddressToward(mine.host);
+	char args[700];
+	snprintf(args, sizeof(args),
+		"<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>UDP</NewProtocol><NewInternalPort>%d</NewInternalPort><NewInternalClient>%s</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>GTA3 co-op</NewPortMappingDescription><NewLeaseDuration>%d</NewLeaseDuration>",
+		port, port, me.c_str(), lease);
+	for(time_t asked = time(NULL);;){
+		timespec until;
+		clock_gettime(CLOCK_REALTIME, &until);
+		until.tv_sec += 30;
+		pthread_mutex_lock(&lock);
+		pthread_cond_timedwait(&renewCond, &lock, &until);
+		bool mine2 = mapped && mapGen == gen;
+		pthread_mutex_unlock(&lock);
+		if(!mine2) return;
+		if(time(NULL) - asked < lease / 2) continue;
+		asked = time(NULL);
+		bool ok = SoapOk(Soap(mine, "AddPortMapping", args));
+		printf("[COOP] upnp: lease of UDP %d %s\n", port, ok ? "renewed" : "not renewed: the router refused (the port closes when it ends)");
+	}
+}
+
 static void*
 Run(void *arg)
 {
 	int port = (int)(intptr_t)arg;
 	if(!FindRouter(port)) return NULL;
 	Endpoint mine;
-	if(!MapPort(port, mine)) return NULL;
+	int lease;
+	if(!MapPort(port, mine, lease)) return NULL;
 	SayExternalAddress(port, mine);
+	if(lease) RenewLease(port, mine, lease);
 	return NULL;
 }
 

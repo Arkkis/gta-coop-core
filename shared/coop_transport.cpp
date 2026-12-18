@@ -555,7 +555,7 @@ ResolvePeer(const char *text)
 		return 0;
 	}
 	pthread_detach(th);
-	printf("[COOP] looking up \"%s\"...\n", host);
+	printf("[COOP] looking up address \"%s\"...\n", host);	// "address": the reports' scrub takes the name out
 	return 2;
 }
 
@@ -574,7 +574,7 @@ ResolvePoll(void)
 		return 0;
 	}
 	SetPeer(a, port);
-	printf("[COOP] \"%s\" resolved\n", resolve.host);
+	printf("[COOP] address \"%s\" resolved\n", resolve.host);
 	return 1;
 }
 

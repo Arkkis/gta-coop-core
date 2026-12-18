@@ -28,6 +28,12 @@ bool CCoop::SetPlayerOutfit(const char *name) {
 	return true;
 }
 const char *LocalOutfit(void) { return outfit; }
+int
+CCoop::SkinWornIn(const char *outfitName)
+{
+	if(!IsSkinModel(CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName())) return -1;
+	return CGeneral::faststricmp(outfit, outfitName) == 0;
+}
 // The outfit is the model the player wears, not only what a script asked for. Another mod can load the player another
 // outfit itself (a player randomizer: each game would show both players in its own pick)
 void
@@ -77,6 +83,15 @@ ClaimAvatarModel(void)
 		if(!said){
 			said = true;
 			printf("[COOP] avatar model: id %d is taken and no model slot is free: the avatar wears the player's model\n", COOP_AVATAR_ID);
+		}
+		return false;
+	}
+	// a mod that adds peds may have filled the store: one more would be written past its end
+	if(GamePedModelRoom() < 1){
+		static bool said;
+		if(!said){
+			said = true;
+			printf("[COOP] avatar model: the ped model store is full: the avatar wears the player's model\n");
 		}
 		return false;
 	}
@@ -138,6 +153,41 @@ AvatarModel(void)
 
 bool IsAvatarModel(int mi) { return mi == COOP_MODEL_PLAYER || mi == COOP_MODEL_COOPAVATAR; }
 
+// The model a ped goes out as (the ped list, a car's seats): another mod's ped randomizer (Rainbomizer) picks any loaded ped model, the
+// avatar's slot and the player's own model included, for a street ped. In the other game those are the players (its own avatar, the copy
+// of this player), so the copy was swept as a stray avatar and made again on every list (it flickered, thousands of times a session):
+// such a ped goes out as a stock ped. A mission ped the script makes in the player's model (a double) goes out as one too: a stock ped
+// there beats one that never shows. Only the players keep the player's model
+int
+WireModelOf(CPed *p)
+{
+	int m = p->GetModelIndex();
+	if(p == proxy || p->IsPlayer()) return m;
+	return m == COOP_MODEL_COOPAVATAR || m == COOP_MODEL_PLAYER ? COOP_MODEL_MALE01 : m;
+}
+
+// both, linked: a street ped wearing the avatar's slot (that randomizer's pick) looks like the other player walking about; it goes and the
+// population makes another. Mission peds and seated ones stay (they go out as a stock ped, WireModelOf). One in the player's own model
+// stays too: it looks like this player in single player as well, and it goes out as a stock ped
+static void
+DropAvatarLookalikes(void)
+{
+	if(coopState != COOP_LINKED || COOP_MODEL_COOPAVATAR == COOP_MODEL_PLAYER) return;
+	CPed *me = FindPlayerPed();
+	static int said;
+	ForEachPed([&](CPed *p){
+		if(p == me || p == proxy || p->IsPlayer() || p->GetModelIndex() != COOP_MODEL_COOPAVATAR || p->CharCreatedBy == MISSION_CHAR
+			|| p->bInVehicle || FindMirrorPed(p))
+			return;
+		if(said < 20){	// always on, the first 20
+			said++;
+			printf("[COOP] street ped %d wore the avatar's model %d (another mod's pick): removed\n", CPools::GetPedRef(p),
+				COOP_MODEL_COOPAVATAR);
+		}
+		CPopulation::RemovePed(p);
+	});
+}
+
 static bool
 ModelReady(int m)	// loaded now (a special model the streaming may have dropped is asked for and waited for)
 {
@@ -183,6 +233,7 @@ void
 DressAvatar(void)
 {
 	TrackPlayerModel();
+	DropAvatarLookalikes();
 	int avModel = proxy ? AvatarModel() : COOP_MODEL_PLAYER;
 	RwObject *skin = CModelInfo::GetModelInfo(avModel)->GetRwObject();
 	// its model is gone and nothing else asks for it back

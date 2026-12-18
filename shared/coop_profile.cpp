@@ -106,8 +106,12 @@ LoadGuestProfile(void)
 	bool ok = fread(&h, sizeof(h), 1, f) == 1 && h.magic == COOP_PROFILE_MAGIC && h.version == 1 && h.statsSize <= sizeof(stats)
 		&& fread(stats, h.statsSize, 1, f) == 1;
 	fclose(f);
-	if(!ok){
-		printf("[COOP] guest profile unreadable, starting fresh\n");
+	if(!ok){	// kept aside: the fresh one's first save would overwrite a newer build's profile or one a bad read only missed
+		char bad[310];
+		snprintf(bad, sizeof(bad), "%s.bad", path);
+		remove(bad);
+		bool kept = rename(path, bad) == 0;
+		printf("[COOP] guest profile unreadable, starting fresh (%s)\n", kept ? "the old one kept as .bad" : "could not keep the old one");
 		return;
 	}
 	me->m_fArmour = h.armour;	// money is the shared wallet (the host's save holds it), not the profile's

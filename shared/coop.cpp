@@ -40,6 +40,7 @@ static uint32 rehostAt;
 static bool userLeft;	// DISCONNECT picked: the link-loss path below runs at once, without the rejoin or rehost a lost link gets
 uint32 hostSession;	// this game's start (ms), set by coop_standin.cpp
 bool isHost;
+bool guestWorldIsHosts;
 int frames;	// CCoop::Process calls
 // the menu and the join box: coop.cpp; menuPending is set by the front end (the plugin's ui.cpp)
 bool coopAudit = getenv("COOP_AUDIT") != nil;
@@ -83,7 +84,7 @@ uint8 CCoop::keys[4] = { 9, 10, 11, 'V' };
 bool CCoop::off;
 static uint32 hudReadyAt, hudOffAt;	// the co-op panel: READY's first drawn frame (shown 15 s; 0 before it), OFF's (said for 5 s; 1 before it, 0 for none)
 static uint32 hudJoiningAt, hudLinkedAt;	// and when JOINING began (its seconds counted), when LINKED began (said for 5 s)
-int8 CCoop::fpsSetting = 1;	// 60 fps unless the settings file says otherwise
+int8 CCoop::fpsSetting;	// 30 fps unless the .ini's [coop] fps says 60
 int CCoop::frameCap;
 bool holdReleased, menuTried;
 CRunningScript *heldScript;
@@ -143,7 +144,7 @@ static bool
 FJust(CPad *pad, int n)
 {
 	if(menuKey == n) return true;
-	if(CCoop::off) return false;	// switched off: the keys are free for other mods
+	if(CCoop::off || FrontEndMenuManager.m_bMenuActive) return false;	// switched off or in a menu: keys are free for menus and other mods
 	int k = CCoop::keys[n - COOP_KEY_HOST];
 	return (k <= COOP_LAST_FKEY ? pad->GetFJustDown(k - 1) : CPad::NewKeyState.VK_KEYS[k] && !CPad::OldKeyState.VK_KEYS[k]) || menuKey == n;
 }
@@ -205,6 +206,30 @@ FriendIn(void)
 	return coopState == COOP_LINKED && (isHost ? haveRemote && (remote.act & COOP_ACT_INWORLD) : guest.guestActive);
 }
 
+// guest: its co-op new game's story, held at CREATE_PLAYER and left asleep while linked (the guest never runs the story); woken at link loss,
+// so a guest that plays on alone has its story, missions and saves (WakeGuestStory)
+static CRunningScript *guestStoryAsleep;
+static void
+WakeGuestStory(void)
+{
+	CRunningScript *s = guestStoryAsleep;
+	guestStoryAsleep = nil;
+	if(!s) return;
+	for(CRunningScript *a = CTheScripts::pActiveScripts; a; a = a->GetNext())
+		if(a == s && a->m_nWakeTime == 0xFFFFFFFF){	// still the held one (a load since made a new list)
+			// the host's garages came from ApplyGarages; clear them before main wakes and adds its own, or aGarages[32] overflows
+			if(CGarages::NumGarages){
+				printf("[COOP] link lost: clearing %u host garages before held story wakes\n",
+					(unsigned)CGarages::NumGarages);
+				CGarages::NumGarages = 0;
+				memset(CGarages::aGarages, 0, sizeof(CGarages::aGarages));
+			}
+			printf("[COOP] link lost: the guest's held story %s wakes\n", a->m_abScriptName);
+			a->m_nWakeTime = 0;
+			return;
+		}
+}
+
 static void LeaveHold(void)
 {
 	holdReleased = true;
@@ -253,6 +278,11 @@ GuestCar(void)
 bool
 CCoop::BlowUpBlocked(CVehicle *v, void *caller)
 {
+	// host: any blow-up of the car the guest drives (EXPLODE_CAR, a bomb, a blast): the guest owns its health, so it blows up its own copy
+	if(isHost){
+		ScriptBlowsUpCar(v);
+		return false;
+	}
 	if(!IsGuest() || !guest.guestActive) return false;
 	MirrorVeh *m = FindMirrorVeh(v);
 	if(!m || m->owned || Predicting(v)) return false;
@@ -318,6 +348,32 @@ CCoop::SetOff(bool v)
 	hudOffAt = v ? 1 : 0;	// counted from the first frame drawn after the menu closes
 	hudReadyAt = 0;	// switched on: the READY panel shows its keys again, from its first drawn frame
 	printf("[COOP] co-op switched %s by the player\n", v ? "off" : "on");
+}
+
+// a linked guest runs at the host's frame rate (FramerateLock): its row shows that one and cannot change it
+static bool
+FpsIsHosts(void)
+{
+	return !isHost && coopState == COOP_LINKED;
+}
+
+const char *
+CCoop::FpsMenuText(void)
+{
+	int fps = FpsIsHosts() && remote.hostFps ? remote.hostFps : CoopFps();
+	return fps == COOP_FPS_HIGH ? "FRAME RATE: 60" : "FRAME RATE: 30";
+}
+
+void
+CCoop::FpsMenuNext(void)
+{
+	if(FpsIsHosts()){
+		Say("THE HOST SETS THE FRAME RATE.");
+		return;
+	}
+	fpsSetting = !fpsSetting;
+	CoopIniWrite("coop", "fps", fpsSetting ? "60" : "30");
+	printf("[COOP] menu: FRAME RATE %d\n", CoopFps());
 }
 
 bool CCoop::HoldMode(void) { return menuMode != 0 && !holdReleased; }
@@ -999,6 +1055,19 @@ UpdateFriendBlip(void)
 	}
 }
 
+// The friend blip is not saved: a loaded save put it on whatever ped or car reused the handle (a second arrow mid-session, a stray blip
+// alone). UpdateFriendBlip makes it again on the next frame.
+void
+CCoop::BeforeGameSave(void)
+{
+	if(friendBlip < 0) return;
+	CRadar::ClearBlip(friendBlip);
+	printf("[COOP] friend blip %d cleared for the save\n", friendBlip);
+	friendBlip = -1;
+	friendKind = 0;
+	friendHandle = -1;
+}
+
 // a radar dot about to be drawn: the other player's (its blip's colour) is drawn as an arrow turned to its heading instead (true: drawn)
 bool
 CCoop::RadarTrace(float x, float y, uint8 r, uint8 g, uint8 b)
@@ -1389,8 +1458,15 @@ GuestMenuGuard(void)
 // the plugin asks here at the exe's save function and where the menu's load flags are acted on, which other mods reach too
 enum { COOP_SAVE_REFUSED_SAY_MS = 3000 };
 bool
-CCoop::GuestRefusesSave(const char *what, const char *who)
+CCoop::GuestRefusesSave(const char *what, const char *who, bool save)
 {
+	if(!IsLinked() && save && guestWorldIsHosts){
+		if(CoopEvery(coopLink.saveRefusedAt, COOP_SAVE_REFUSED_SAY_MS)){
+			printf("[COOP] %s refused: this game still holds the host's world from the co-op link (asked by %s)\n", what, who && who[0] ? who : "unknown");
+			Say("CO-OP: THIS GAME STILL HOLDS THE HOST'S WORLD. LOAD A SAVE OR START A NEW GAME BEFORE SAVING.");
+		}
+		return true;
+	}
 	if(isHost || !IsLinked()) return false;
 	if(CoopEvery(coopLink.saveRefusedAt, COOP_SAVE_REFUSED_SAY_MS)){
 		printf("[COOP] guest: %s refused while linked (asked by %s)\n", what, who && who[0] ? who : "unknown");
@@ -1736,6 +1812,7 @@ HoldFrame(void)
 			// the guest never runs the story
 			else{
 				holdReleased = true;
+				guestStoryAsleep = heldScript;
 				heldScript = nil;
 			}
 		}else if(isHost && coopState == COOP_HOSTING && CPad::NewKeyState.ENTER && !CPad::OldKeyState.ENTER){
@@ -1821,20 +1898,30 @@ LinkLostFrame(uint32 now)
 		userLeft = false;
 		bool wasGuest = !isHost && guest.guestActive;
 		if(wasGuest) SaveGuestProfileNow(true);	// the link dropped: weapons and ammo as they are now
+		if(wasGuest) guestWorldIsHosts = true;
 		// the host's cutscene replayed here would be left loaded: the own story's next load would overflow the two animation blocks
 		if(guest.guestActive) DropReplayedCutscene();
 		if(!isHost) GuestScriptLinkLost(false);
+		if(!isHost) WakeGuestStory();
 		RemoveProxy();
 		ClearMirrors();
 		guest.guestActive = false;
 		guest.enteredAt = 0;
 		host.guestCurVeh = -1;
+		// what the dropped guest started stays its own: a shop's hold would freeze the next guest, its eviction or its mission's cutscene
+		// model would apply to them
+		host.evictVeh = -1;
+		CCoop::guestOnlyHold = false;
+		CCoop::missionByGuest = false;
 		// the next guest's count is adopted as it comes
 		host.guestMoneyGiven = 0;
 		host.guestMoneyEpoch = 0;
-		// a host lock (and the guest's own door fade) never outlives the link
+		// a host lock (and the guest's own door fade or garage cycle) never outlives the link
 		CPad::GetPad(0)->SetEnablePlayerControls(COOP_PLAYERCONTROL_SAFE);
 		CPad::GetPad(0)->SetEnablePlayerControls(COOP_PLAYERCONTROL_SCRIPT);
+		CPad::GetPad(0)->SetEnablePlayerControls(PLAYERCONTROL_GARAGE);
+		host.guestPadMask = 0;
+		memset(host.garageCustomer, 0, sizeof(host.garageCustomer));
 		if(isHost) StandinLinkLost();
 		// the guest's adrenaline (host) or the host's time scale (guest) must not stay: the world would run at a third of its speed until the
 		// next link
@@ -1933,6 +2020,8 @@ CCoop::Process(void)
 		char v[8];
 		CoopIniString("ui", "coop", "on", v, sizeof(v));
 		off = !strcmp(v, "off") || !strcmp(v, "OFF") || !strcmp(v, "0");
+		CoopIniString("coop", "fps", "30", v, sizeof(v));
+		fpsSetting = !strcmp(v, "60");
 		printf("[COOP] process running, state %d%s\n", coopState, off ? ", co-op switched off ([ui] coop=off)" : "");
 	}
 	WearSkin();	// solo too (before the first mission's unlock, and while the menu's waits return early)
@@ -2010,6 +2099,7 @@ CCoop::PostWorld(void)
 	ApplyContacts();
 	ApplyPushed();
 	PlaceAvatar();
+	if(!isHost && guest.guestActive) TrackRunningCopies();	// mirror peds walking/running on foot, along the host's track
 	GameAfterPlacing();
 	ChaseJumpAudit();
 	StuckPedWatch();

@@ -458,6 +458,23 @@ LoadModelsNow(void)
 	CTimer::Update();
 }
 
+// guest: the host's script undressed my player (CUT_UNDRESS_CHAR) and has not dressed it yet: a link lost between the two dresses it here
+static bool guestUndressed;
+// my player in the model its slot now holds, back in the world (the host's DRESS_CHAR, or a link lost before it)
+static void
+DressGuestPlayer(CPed *pl)
+{
+	guestUndressed = false;
+	int mi = pl->GetModelIndex();
+	// the host's script waited for it
+	if(!CStreaming::HasModelLoaded(mi)) LoadModelsNow();
+	if(!CModelInfo::GetModelInfo(mi)->GetRwObject()) return;
+	pl->m_modelIndex = -1;
+	pl->SetModelIndex(mi);
+	CWorld::Add(pl);
+	GiveSitAnim(pl);	// dressed again in a seat
+}
+
 // a weapon's model loaded and kept when it is not (an unloaded one crashes AddWeaponModel)
 static void
 LoadWeaponModel(int model)
@@ -469,6 +486,8 @@ LoadWeaponModel(int model)
 
 static CutEv cutRing[COOP_CUT_RING];
 static uint32 cutTime[COOP_CUT_RING], cutSeq, cutClearSeq, cutLoadSeq;
+// the guest's ack last logged as fallen behind the ring (once per stall)
+static uint32 cutWrapLogged;
 static uint16 cutSession;
 static struct {
 	int32 id;
@@ -487,11 +506,17 @@ static bool hostLetterbox, barsFromHost;
 static uint32 letterboxEventAt;
 void GuestHostLetterbox(bool on) { hostLetterbox = on; }
 
+// the guest's held START_CUTSCENE (a start replayed before the cutscene's data had loaded, e.g. its models still streaming): the
+// exe would drop the start for ever; held here, it starts once the data has loaded
+static CutEv pendingCutStart;
+static uint32 pendingCutStartAt;
 // guest: the host's looping sounds, mission flag and HUD timer stay behind otherwise (restart: the engine destroyed the
 void
 GuestScriptLinkLost(bool restart)
 {	// sound objects already: only forgotten, they were deleted a second time and filled the 16 slots)
 	hostLetterbox = barsFromHost = false;
+	pendingCutStart.type = 0;
+	pendingCutStartAt = 0;
 	for(int i = 0; i < (int)ARRAY_SIZE(soundMap); i++){
 		if(soundMap[i].obj && !restart){
 			DMAudio.DestroyLoopingScriptObject(soundMap[i].obj->AudioEntity);
@@ -500,6 +525,11 @@ GuestScriptLinkLost(bool restart)
 		soundMap[i].obj = nil;
 	}
 	ClearMirrorFx(!restart);
+	if(guestUndressed && FindPlayerPed()){
+		printf("[COOP] link lost between the host's undress and dress: my player dressed again\n");
+		DressGuestPlayer(FindPlayerPed());
+	}
+	guestUndressed = false;
 	// the host's script hid me: nothing here would show me again
 	if(CCoop::playerHidden){
 		CCoop::playerHidden = false;
@@ -518,6 +548,7 @@ GuestScriptLinkLost(bool restart)
 		CPad::GetPad(0)->bApplyBrakes = false;	// a script's brakes (event 70) or the hold's
 		if(pi.m_pPed) pi.MakePlayerSafe(false);
 		TheCamera.SetWideScreenOff();
+		if(TheCamera.GetScreenFadeStatus() != FADE_0) TheCamera.Fade(0.5f, FADE_IN);	// the host's fade-out: nothing here would lift it
 		if(guest.ownFlagsKept){
 			pi.m_bInfiniteSprint = guest.ownSprint;
 			pi.m_bGetOutOfJailFree = guest.ownJailFree;
@@ -528,6 +559,7 @@ GuestScriptLinkLost(bool restart)
 		TheCamera.m_bIgnoreFadingStuffForMusic = false;
 		CCredits::Stop();
 		DMAudio.ChangeMusicMode(MUSICMODE_GAME);
+		if(CDarkel::FrenzyOnGoing()) CDarkel::ResetOnPlayerDeath();
 		// always on
 		printf("[COOP] link lost: the host's scene lock, letterbox and script flags taken off this game (controls disabled 0x%x, safe %d)\n",
 			(unsigned)CPad::GetPad(0)->DisablePlayerControls, pi.m_pPed ? (int)!pi.m_pPed->m_bCanBeDamaged : -1);
@@ -539,6 +571,8 @@ GuestScriptLinkLost(bool restart)
 	}
 	wroteHostMission = false;	// with ONMISSION 1: no trigger fired, no safehouse saved
 	COOP_ONSCN_CLOCK.COOP_CLOCK_OFF = COOP_ONSCN_COUNTER.m_nCounterOffset = 0;
+	for(int i = 0; i < COOP_ONSCN_MORE; i++) COOP_ONSCN_COUNTER_N(i).m_nCounterOffset = 0;
+	CUserDisplay::OnscnTimer.m_bDisabled = false;
 }
 
 void
@@ -628,9 +662,22 @@ SendCut(void)
 	// resend until the guest says it applied it (a stalled frame or a lost packet must not lose a model request);
 	// a guest that has applied nothing yet is just joining: it only gets the live cutscene and the recent effects
 	bool joining = host.peerCutSession != cutSession || host.peerCutAck == 0;
+	if(joining && !host.link.joinerEventsSent){
+		host.link.joinerEventsSent = true;
+		GameJoinerEvents();
+	}
 	uint32 ack = joining ? 0 : host.peerCutAck;
-	h.base = ack;
-	for(uint32 q = cutSeq > COOP_CUT_RING ? cutSeq - COOP_CUT_RING + 1 : 1; q <= cutSeq; q++){	// oldest first
+	uint32 oldest = cutSeq > COOP_CUT_RING ? cutSeq - COOP_CUT_RING + 1 : 1;
+	// the guest is further behind than the ring holds (a long stall): base = its ack would pass its gap check and skip what was overwritten
+	// without a word; base 0 makes it take what the ring still has as a joiner does (keeping what it applied), and the loss is logged
+	bool wrapped = !joining && ack + 1 < oldest;
+	if(wrapped && cutWrapLogged != ack){
+		cutWrapLogged = ack;
+		printf("[COOP] cut events %u-%u were overwritten before the guest applied them: it takes the rest from %u\n", ack + 1, oldest - 1,
+			oldest);
+	}
+	h.base = wrapped ? 0 : ack;
+	for(uint32 q = oldest; q <= cutSeq; q++){	// oldest first
 		int i = (q - 1) % COOP_CUT_RING;
 		if(q <= ack) continue;
 		int ty = cutRing[i].type;
@@ -763,6 +810,45 @@ LoadIsland(const CutEv &e)
 	CTimer::Update();
 }
 
+// The host's script loads its island and scene where its own story goes: on a guest far off they unloaded the guest's own surroundings
+// (III: a loading screen and the host's island swapped in under the guest, then the guest's own swapped back). They are replayed where
+// the guest sees the host's world: by the host (a warp of the host's takes me along), by the scene's spot, or in the host's cutscene or
+// scripted camera; else held until one of those starts here (the host's script loads its scene just before), for a while.
+#define COOP_SCENE_HOLD_MS 30000
+
+static CutEv heldIsland, heldScene;
+static uint32 heldIslandAt, heldSceneAt;
+static bool
+SeesHostWorld(const CVector *at)
+{
+	if(CCutsceneMgr::HasLoaded() || CCutsceneMgr::IsRunning() || !TheCamera.m_bLookingAtPlayer) return true;
+	CVector me = FindPlayerCoors();
+	if(haveRemote && (me - CVector(remote.x, remote.y, remote.z)).MagnitudeSqr() < 40.0f*40.0f) return true;
+	return at && (me - *at).MagnitudeSqr() < 200.0f*200.0f;
+}
+static void
+LoadSceneAt(const CutEv &e)
+{
+	CTimer::Stop();
+	CStreaming::LoadScene(CVector(e.x, e.y, e.z));
+	CTimer::Update();
+}
+// guest: the host's cutscene or scripted camera starts here: the island and scene its script loaded for it first
+static void
+ApplyHeldScene(void)
+{
+	uint32 now = NowMs();
+	if(heldIslandAt && CoopWithin(now, heldIslandAt, COOP_SCENE_HOLD_MS)){
+		printf("[COOP] the host's scene shows here: its island %d loaded\n", heldIsland.a);
+		LoadIsland(heldIsland);
+	}
+	if(heldSceneAt && CoopWithin(now, heldSceneAt, COOP_SCENE_HOLD_MS)){
+		printf("[COOP] the host's scene shows here: its scene at %.0f %.0f %.0f loaded\n", heldScene.x, heldScene.y, heldScene.z);
+		LoadSceneAt(heldScene);
+	}
+	heldIslandAt = heldSceneAt = 0;
+}
+
 // loaded island and scene
 static bool
 CutSceneEvent(const CutEv &e, char *name, bool loaded)
@@ -793,9 +879,17 @@ CutSceneEvent(const CutEv &e, char *name, bool loaded)
 		GameCutsceneHead(e, name, loaded);
 		break;
 	case CUT_START_CUTSCENE:
-		if(loaded) CCutsceneMgr::ms_cutsceneLoadStatus = 1;
+		// its data still streaming (a late model): held for its load, not dropped (the guest missed whole cutscenes that way)
+		if(!loaded){
+			pendingCutStart = e;
+			pendingCutStartAt = NowMs();
+			printf("[COOP] the host's cutscene's start before its data: held\n");
+			break;
+		}
+		CCutsceneMgr::ms_cutsceneLoadStatus = 1;
 		break;
 	case CUT_CLEAR_CUTSCENE:
+		pendingCutStart.type = 0;
 		ClearCutscene();
 		break;
 	case CUT_SAFE_FOR_CUTSCENE:
@@ -817,14 +911,27 @@ CutSceneEvent(const CutEv &e, char *name, bool loaded)
 		LoadModelsNow();
 		break;
 	case CUT_LOAD_COLLISION:	// the script moves the loaded island (cutscenes happen elsewhere than the players)
-		LoadIsland(e);
+		if(SeesHostWorld(nil)){
+			LoadIsland(e);
+			break;
+		}
+		printf("[COOP] the host's script loaded island %d away from me: held for its scene\n", e.a);
+		heldIsland = e;
+		heldIslandAt = NowMs();
 		break;
-	case CUT_LOAD_SCENE:
-		CTimer::Stop();
-		CStreaming::LoadScene(CVector(e.x, e.y, e.z));
-		CTimer::Update();
-		break;
+	case CUT_LOAD_SCENE: {
+		CVector at(e.x, e.y, e.z);
+		if(SeesHostWorld(&at)){
+			LoadSceneAt(e);
+			heldSceneAt = 0;
+			break;
+		}
+		printf("[COOP] the host's script loaded a scene at %.0f %.0f %.0f away from me: held for its scene\n", e.x, e.y, e.z);
+		heldScene = e;
+		heldSceneAt = NowMs();
+		break; }
 	case CUT_FINISH_CUTSCENE:
+		pendingCutStart.type = 0;
 		if(CCutsceneMgr::IsRunning()) CCutsceneMgr::FinishCutscene();
 		break;
 	default: return false;
@@ -842,18 +949,11 @@ CutPlayerEvent(const CutEv &e, char *name)
 		if(!pl) break;
 		LowerName(name);
 		UndressPlayer(pl, 0, name);
+		guestUndressed = true;
 		break; }
 	case CUT_DRESS_CHAR: {
 		CPed *pl = FindPlayerPed();
-		if(!pl) break;
-		int mi = pl->GetModelIndex();
-		// the host's script waited for it
-		if(!CStreaming::HasModelLoaded(mi)) LoadModelsNow();
-		if(!CModelInfo::GetModelInfo(mi)->GetRwObject()) break;
-		pl->m_modelIndex = -1;
-		pl->SetModelIndex(mi);
-		CWorld::Add(pl);
-		GiveSitAnim(pl);	// dressed again in a seat
+		if(pl) DressGuestPlayer(pl);
 		break; }
 	// GIVE_WEAPON_TO_PLAYER, SET_CURRENT_PLAYER_WEAPON, SET_PLAYER_AMMO: the mission's weapon for the guest too
 	case CUT_GIVE_WEAPON: case CUT_CURRENT_WEAPON: case CUT_PLAYER_AMMO: {
@@ -904,7 +1004,7 @@ CutPlayerEvent(const CutEv &e, char *name)
 	case CUT_PLAYER_ARMOUR: {
 		CPlayerPed *me = FindPlayerPed();
 		if(me){
-			me->m_fArmour = Clamp(me->m_fArmour + e.a, 0.0f, 100.0f);
+			me->m_fArmour = Clamp(me->m_fArmour + e.a, 0.0f, GameMaxArmour());	// (the guest's own cap: VC's perk raises it)
 			printf("[COOP] script armour +%d for the guest: now %.0f\n", e.a, me->m_fArmour);
 		}
 		break;
@@ -1070,6 +1170,10 @@ FixMyCar(void)
 			v->GetRight() = -v->GetRight();
 		}
 		printf("[COOP] my car repaired in the host's garage\n");
+	}else if(v && Predicting(v) && v->IsBike()){
+		v->m_fHealth = 1000.0f;
+		GameFixBike(v);
+		printf("[COOP] my bike repaired in the host's garage\n");
 	}
 }
 
@@ -1124,6 +1228,10 @@ CutCarEvent(const CutEv &e)
 	case CUT_RC_GIVEN: case CUT_RC_ENDED: case CUT_RC_HIT: case CUT_LOAD_MISSION_TEXT: case CUT_CELLPHONE: case CUT_MISSION_CONTACT:
 	case CUT_ATTACH_CHAR_TO_OBJECT: case CUT_DETACH_CHAR_FROM_CAR: case CUT_ARENA_CAR: case CUT_HOTRING_RESULT:
 		GameRcEvent(e);
+		break;
+	// the other game's bike threw its avatar rider: this game's player falls from its copy of the bike
+	case CUT_BIKE_KNOCK_RIDER:
+		GameBikeKnockRider(e);
 		break;
 	// SET_CAR_PROOFS / the car flags / SET_CAR_HEALTH of the car this guest drives: its own copy is the one that takes damage
 	case CUT_CAR_PROOFS: case CUT_CAR_FLAG: case CUT_CAR_HEALTH:
@@ -1507,6 +1615,8 @@ ApplyCut(const CutEv &e)
 	name[8] = 0;
 	bool loaded = CCutsceneMgr::HasLoaded();
 	printf("[COOP] cutscene replay %u: type %d %s\n", e.seq, e.type, name);
+	if((heldIslandAt || heldSceneAt) && (e.type == CUT_LOAD_CUTSCENE || (e.type >= CUT_CAMERA_FIXED && e.type <= CUT_CAMERA_AT_PLAYER)))
+		ApplyHeldScene();
 	// each takes its own types; an unknown type is ignored
 	(void)(CutSceneEvent(e, name,
 		loaded) || CutPlayerEvent(e, name) || CutCarEvent(e) || CutCameraEvent(e) || CutAudioFxEvent(e, name) || CutHudEvent(e, name));
@@ -1902,7 +2012,14 @@ FillMiscHeader(MiscHeader &h)
 	h.fadeB = CDraw::FadeBlue;
 	// the host wasted or busted: its fade out and back in is its own, the guest plays on
 	if(CWorld::Players[0].m_WBState != WBSTATE_PLAYING) CCoop::HostOwnFade();
-	if(host.ownFade){	// the host's own outfit change: out and back in on the host's screen only
+	// the host's own side job (taxi, paramedic...): the job's script fades are the owner's screen's alone, the other player plays on
+	// (its fare's pickup and delivery fade the owner in single player; the other player's view follows only the job's texts and camera)
+	if(host.inSide && !host.sideAsGuest){
+		h.fade = 0.0f;
+		h.fadeTime = 0.0f;
+		h.fadeDir = 0;
+	}
+	else if(host.ownFade){	// the host's own outfit change: out and back in on the host's screen only
 		if(!TheCamera.m_bFading && TheCamera.m_fFLOATingFade <= 0.0f && CWorld::Players[0].m_WBState == WBSTATE_PLAYING){
 			host.ownFade = false;
 			if(coopAudit) printf("[COOP] the host's own fade is over\n");
@@ -2201,17 +2318,34 @@ FollowHostFrenzy(const MiscGame &gm, uint32 now)
 			char key[9];
 			memcpy(key, gm.frenzyKey, 8);
 			key[8] = '\0';
+			int giveWep = gm.frenzyWeapon == (int)COOP_WEAPON_UZI_DRIVEBY ? (int)COOP_WEAPON_UZI : gm.frenzyWeapon;
 			// the host's script loaded the weapon's model; this game runs none (an unloaded model crashes AddWeaponModel)
-			if(gm.frenzyWeapon > 0 && gm.frenzyWeapon < COOP_WEAPON_TYPES){
-				int mi = CWeaponInfo::GetWeaponInfo((eWeaponType)gm.frenzyWeapon)->m_nModelId;
-				LoadWeaponModel(mi);
-			}
-			CDarkel::StartFrenzy(gm.frenzyWeapon > 0 && gm.frenzyWeapon < COOP_WEAPON_TOTALWEAPONS ? (eWeaponType)gm.frenzyWeapon
-				: COOP_WEAPON_UNARMED,
+			if(giveWep > 0 && giveWep < COOP_WEAPON_TYPES) LoadWeaponModels(giveWep);
+			eWeaponType startWep = (gm.frenzyWeapon > 0 && gm.frenzyWeapon < COOP_WEAPON_TOTALWEAPONS)
+				|| gm.frenzyWeapon == (int)COOP_WEAPON_UZI_DRIVEBY || gm.frenzyWeapon == (int)COOP_WEAPON_RUNOVERBYCAR
+				? (eWeaponType)gm.frenzyWeapon : COOP_WEAPON_UNARMED;
+			CDarkel::StartFrenzy(startWep,
 				gm.frenzyTimeLimit, gm.frenzyKills, gm.frenzyModels[0], key[0] ? TheText.Get(key) : nil, gm.frenzyModels[1],
 				gm.frenzyModels[2], gm.frenzyModels[3], gm.frenzyStandard != 0, gm.frenzyHeadshot != 0);
-			printf("[COOP] rampage from the host: weapon %d, %d kills, %d ms left, text %s\n",
-				gm.frenzyWeapon, gm.frenzyKills, gm.frenzyTimeLeft, key);
+			int ammo = -1;
+			CPlayerPed *me = FindPlayerPed();
+			if(me && giveWep > 0 && giveWep < COOP_WEAPON_TOTALWEAPONS && CoopWeaponOK(giveWep)){
+				int slot = me->GetWeaponSlot((eWeaponType)giveWep);
+				bool holdNow = !me->bInVehicle || gm.frenzyWeapon == (int)COOP_WEAPON_UZI_DRIVEBY;
+				// StartFrenzy caps ammo to a clip when in a vehicle and lets a randomizer swap the gun: ensure weapon and 30000 rounds
+				if(slot < 0 || slot >= COOP_WEAPON_SLOTS || me->m_weapons[slot].m_eWeaponType != (eWeaponType)giveWep)
+					slot = GiveExactWeapon(me, giveWep, 30000, holdNow);
+				if(slot >= 0 && slot < COOP_WEAPON_SLOTS){
+					if(holdNow && me->m_nSelectedWepSlot != slot) WeaponInHand(me, giveWep);
+					if(me->m_weapons[slot].m_nAmmoTotal < 25000){
+						me->SetAmmo((eWeaponType)giveWep, 30000);
+						me->m_weapons[slot].m_nAmmoInClip = CWeaponInfo::GetWeaponInfo((eWeaponType)giveWep)->m_nAmountofAmmunition;
+					}
+					ammo = me->m_weapons[slot].m_nAmmoTotal;
+				}
+			}
+			printf("[COOP] rampage from the host: weapon %d, %d kills, %d ms left, text %s (ammo %d)\n",
+				gm.frenzyWeapon, gm.frenzyKills, gm.frenzyTimeLeft, key, ammo);
 		}
 		// at least 1 while the host's is on: the host's last kill lands after its CDarkel::Update, so one packet says "on, 0 left"; with 0
 		// here this game passed the rampage itself and the host's pass below found it over
@@ -2708,6 +2842,16 @@ AuditGuestView(void)
 static void
 HealStuckStates(void)
 {
+	// the held start of the host's cutscene: started once its data has loaded
+	if(pendingCutStart.type){
+		if(!CCutsceneMgr::HasLoaded()){
+			if((int32)(NowMs() - pendingCutStartAt) > 10000) pendingCutStart.type = 0;
+			return;
+		}
+		pendingCutStart.type = 0;
+		CCutsceneMgr::ms_cutsceneLoadStatus = 1;
+		printf("[COOP] the host's cutscene's start held %u ms for its data: started\n", NowMs() - pendingCutStartAt);
+	}
 	// the landing animation's finish callback can be lost (anims reset on entry); bIsLanding then blocks every objective, so the guest can
 	// never enter a car
 	{

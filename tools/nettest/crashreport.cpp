@@ -76,9 +76,15 @@ TestJudge(void)
 	const char *frozen = "[COOP] crash watch on\n[COOP] HANG main loop still for 5 s\n";
 	const char *thawed = "[COOP] crash watch on\n[COOP] HANG main loop still for 5 s\n[COOP] HANG over after 7 s\n";
 	const char *cut = "[COOP] crash watch on\n[COOP] frame\n";
+	const char *prevOnly = "[COOP] previous session (coop-asi.prev.log) CRASHED: [COOP] CRASH c0000005 at 004c6ae0\n"
+		"[COOP] crash watch on\n[COOP] process exits normally\n";
 	CHECK(CoopCrashJudge(clean, true, 0) == CRASHEND_CLEAN, "clean exit");
+	CHECK(CoopCrashJudge(prevOnly, true, 0) == CRASHEND_CLEAN, "previous session crash note is not this session's crash (exit 0)");
+	CHECK(CoopCrashJudge(prevOnly, false, 0) == CRASHEND_CLEAN, "previous session crash note is not this session's crash (unseen)");
 	CHECK(CoopCrashJudge(crash, true, 0) == CRASHEND_CRASH, "a CRASH line");
 	CHECK(CoopCrashJudge(cut, true, 0xC0000409) == CRASHEND_CRASH, "a failed stack check writes no line, its code tells");
+	CHECK(CoopCrashJudge(cut, true, 0xC000041D) == CRASHEND_CRASH, "a user callback exception code tells crash");
+	CHECK(CoopCrashJudge(cut, true, 3) == CRASHEND_CRASH, "abort exit code 3 tells crash");
 	CHECK(CoopCrashJudge(cut, true, 1) == CRASHEND_KILLED, "killed");
 	CHECK(CoopCrashJudge(cut, true, 0) == CRASHEND_CLEAN, "a menu exit before the exit line: the code says clean");
 	CHECK(CoopCrashJudge(frozen, true, 1) == CRASHEND_FROZEN, "frozen, then killed");
@@ -129,6 +135,13 @@ TestReport(void)
 	CHECK(r.size() <= COOP_CRASH_REPORT_MAX, "a long log bounded: %zu", r.size());
 	CHECK(r.find("frame line 19999 ") != std::string::npos && r.find("frame line 0 ") == std::string::npos
 		&& r.find("--- the log's last ") != std::string::npos, "a long log keeps its last lines");
+	std::string prevCrash = "[COOP] asi loaded into GTA Vice City 1.0\n"
+		"[COOP] previous session (coop-asi.prev.log) CRASHED: [COOP] CRASH c0000005 at 004c6ae0\n"
+		"[COOP] frame line 0\n";
+	r = CoopCrashReportMake(prevCrash.c_str(), CRASHEND_CRASH, true, 0xC000041D, "Windows 10.0.26300 64-bit", Machine());
+	CHECK(r.find("exit code: 0xc000041d (user callback exception)\n") != std::string::npos, "user callback exception name");
+	CHECK(r.find("--- crash and hang lines\n--- the log\n") != std::string::npos,
+		"previous session crash note stays out of crash and hang lines: %s", r.c_str());
 	return true;
 }
 

@@ -740,16 +740,29 @@ CCoop::HealNaNMirrorEntity(CEntity *e)
 		// NaN: back to the host's pose; finite but off the map goes on below
 		for(int i = 0; i < COOP_MIRROR_VEHS; i++) if(guest.mirrorVehs[i].veh == e && HealNaNMirror(guest.mirrorVehs[i], true)) return;
 	if(!(e->IsPed() || e->IsVehicle() || e->IsObject()) || !EntityPoseBad(e)) return;
-	// a plane flies its path off the map and back (VC's airliner every flight: set beside the player every frame, both sides); NaN still
-	// heals
-	if(e->IsVehicle() && ((CVehicle*)e)->IsPlane() && e->GetPosition().x == e->GetPosition().x) return;
 	CPhysical *ph = (CPhysical*)e;
 	CMatrix &m = e->GetMatrix();
+	bool finite = m.GetPosition().x == m.GetPosition().x && m.GetPosition().y == m.GetPosition().y && m.GetPosition().z == m.GetPosition().z;
+	// a plane flies its path off the map and back (VC's airliner every flight: set beside the player every frame, both sides); NaN still
+	// heals
+	if(e->IsVehicle() && ((CVehicle*)e)->IsPlane() && finite) return;
+	// player's own heli/boat/ped past the sector grid edge: pull gently back inside the map and cancel outward speed instead of pinning it
+	// at FindPlayerCoors() (which is also off the map) every frame
+	if(finite && (e == (CEntity*)FindPlayerVehicle() || e == (CEntity*)FindPlayerPed())){
+		CVector p = m.GetPosition();
+		CoopToMap(&p.x);
+		if(p.x != m.GetPosition().x && (p.x - m.GetPosition().x) * ph->m_vecMoveSpeed.x < 0.0f) ph->m_vecMoveSpeed.x = 0.0f;
+		if(p.y != m.GetPosition().y && (p.y - m.GetPosition().y) * ph->m_vecMoveSpeed.y < 0.0f) ph->m_vecMoveSpeed.y = 0.0f;
+		m.GetPosition().x = p.x;
+		m.GetPosition().y = p.y;
+		return;
+	}
 	CVector at = FindPlayerCoors();
 	CVehicle *rode = e->IsPed() ? ((CPed*)e)->m_pMyVehicle : nil;
 	if(rode && rode != e && !EntityPoseBad(rode)) at = rode->GetPosition() + CVector(0.0f, 0.0f, 1.5f);
 	else if(proxy && proxy != e && (e->GetPosition() - proxy->GetPosition()).MagnitudeSqr2D() < (e->GetPosition() - at).MagnitudeSqr2D())
 		at = proxy->GetPosition();
+	CoopToMap(&at.x);
 	CEntity *by = e->IsPed() ? ((CPed*)e)->m_pCollidingEntity : nil;
 	printf("[COOP] %s %d (model %d) went %s at %.1f %.1f %.1f, speed %.2f %.2f %.2f, %s%sstate %d, rode %d (model %d), touching %d (model %d), damage by %d (model %d): stopped and set at %.1f %.1f %.1f at wall %u\n",
 		e->IsPed() ? "ped" : e->IsVehicle() ? "vehicle" : "object",
@@ -1576,14 +1589,17 @@ ClearMirrors(void)
 
 // guest: momentary duplicates: a host handle that changed (slot reused, ped warped/respawned) leaves the old mirror standing for
 // the timeout next to the new one. Two mirrors of the same model on the same spot are one person: keep the one seen last; a mirror
-// wearing the avatar's model while the host walks is removed
+// wearing the avatar's model while the host walks, and not in the host's last list, is removed
 static void
 SweepDuplicatePeds(void)
 {
 	for(int i = 0; i < COOP_MIRROR_PEDS; i++){
 		CPed *a = guest.mirrorPeds[i].ped;
 		if(!a) continue;
-		if(proxy && IsAvatarModel(a->GetModelIndex()) && !a->bInVehicle){	// the host is walking around as the avatar
+		// the host is walking around as the avatar: a copy of it still in the avatar's model is stale. The host's list never carries a
+		// ped in those models (WireModelOf), but one it carries now is not fought: removed here, it came back on the next list (flicker)
+		if(proxy && IsAvatarModel(a->GetModelIndex()) && !a->bInVehicle
+			&& !(guest.mirrorPeds[i].seen && (int32)(NowMs() - guest.mirrorPeds[i].seen) < 600)){
 			if(coopAudit) printf("[COOP] mirror ped %d wears the avatar's model while the host walks: removed\n", guest.mirrorPeds[i].id);
 			ReleaseMirrorPed(&guest.mirrorPeds[i]);	// not seated: the seat step is none
 			continue;

@@ -946,6 +946,8 @@ CCoop::TextForScript(void *s)
 	}
 	// the tutorials after the host's first death and arrest
 	if(strcmp(sc->m_abScriptName, "HEALTH") == 0 || strcmp(sc->m_abScriptName, "WANTED") == 0) return;
+	// interior doors (VC's SHIT): only the player walking through sees the interior or exterior name (the guest runs GuestDoorFrame)
+	if(DoorScript()) return;
 	textFor = sc->m_coop.car ? sc->m_coop.car : sc->m_coop.player;
 	textForTitle = 0;	// a mission title is everyone's whoever reached the contact
 }
@@ -1879,8 +1881,11 @@ RestartLinkWithGame(void)
 	proxy = nil;
 	avatarUndressed = false;
 	GuestScriptLinkLost(true);
+	guestWorldIsHosts = false;	// a load or new game: this game's own world again
 	guest.guestActive = false;
 	isHost = false;
+	haveRemote = false;
+	memset(&remote, 0, sizeof(remote));
 	memset((void*)guest.mirrorPeds, 0, sizeof(guest.mirrorPeds));
 	memset((void*)guest.mirrorVehs, 0, sizeof(guest.mirrorVehs));
 	// cars of the old world
@@ -1892,6 +1897,7 @@ RestartLinkWithGame(void)
 	// a loaded game's wallet: the guest's old count must not be applied to it (it would subtract the whole total)
 	host.guestMoneyGiven = 0;
 	host.guestMoneyEpoch = 0;
+	host.guestMoneyOwed = 0;
 	CCoop::BeforeRestart();	// (a test restart, COOP_TESTRESTART, comes here without the engine's)
 }
 
@@ -2089,6 +2095,11 @@ GuestFollowHost(void)
 			else if(guest.link.hostDownAt && (int32)(NowMs() - guest.link.hostDownAt) < COOP_FOLLOW_DOWN_MS){
 				jumpUntil = 0;
 				printf("[COOP] host was warped: back from its death or arrest, the guest stays\n");
+			}
+			// riding in the car the host still drives: the teleport (or a stall at speed) moved the car, the guest comes along in its seat
+			else if(remote.vehModel >= 0 && FindPlayerVehicle() && FindMirrorVeh(FindPlayerVehicle()) && FindMirrorVeh(FindPlayerVehicle())->hostDrives){
+				jumpUntil = 0;
+				printf("[COOP] host was warped in the car the guest rides in: the guest keeps its seat\n");
 			}
 			// seated (in the host's car, left behind by a script teleport): out first, then along
 			else if(FindPlayerVehicle() && !guest.forceExit){

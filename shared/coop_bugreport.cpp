@@ -7,8 +7,12 @@
 #define COOP_BUG_ID_CHARS 16	// the report's id: 16 hex digits (core/src/crashwatch.cpp makes it)
 
 static bool noteOpen;	// the note box is shown and takes the keyboard
+// the box took the player's controls (a script's or the co-op hold's own lock, already on, stays on when the box closes)
+static bool noteTookControls;
 static char noteText[COOP_BUG_NOTE_CHARS + 1];
 static bool noteSendWhenClosed;	// a test's note: sent the frame after it was set, no keys
+// the other game's report this player was told of and has not joined yet (report=ask): the next REPORT BUG goes under its id
+static char heldId[COOP_BUG_ID_CHARS + 1];
 
 // a character the note takes from a key: what a sentence needs, nothing that breaks the screen's text
 static bool
@@ -30,12 +34,15 @@ static void
 SendBugReport(const char *note)
 {
 	char id[COOP_BUG_ID_CHARS + 1] = "";
+	bool joins = heldId[0] != 0;	// the other game's report: its log went already, nothing to ask of it
+	if(joins) memcpy(id, heldId, sizeof(id));
 	if(!CoopBugReportStart(id, sizeof(id), MySide(), note)){
 		Say("A BUG REPORT IS STILL BEING SENT: TRY AGAIN IN A MOMENT.");
 		return;
 	}
+	heldId[0] = 0;
 	char text[160];
-	bool partner = coopState == COOP_LINKED && (WireCommon() & COOP_FEAT_BUG_REPORT);
+	bool partner = !joins && coopState == COOP_LINKED && (WireCommon() & COOP_FEAT_BUG_REPORT);
 	if(partner){
 		CoopEvent e = {};
 		e.kind = EV_BUG_REPORT;
@@ -62,6 +69,12 @@ ApplyBugReportEvent(const CoopEvent &e)
 		id[i] = c;
 	}
 	id[COOP_BUG_ID_CHARS] = 0;
+	if(CoopBugReportAsks()){	// this player's log is not sent unasked: its own REPORT BUG joins the report
+		memcpy(heldId, id, sizeof(heldId));
+		printf("[COOP] bug report %s: the other game reported a bug, this game's log waits for its player's REPORT BUG\n", id);
+		Say("YOUR FRIEND REPORTED A BUG. REPORT BUG IN THE CO-OP MENU SENDS YOUR LOG WITH IT.");
+		return;
+	}
 	printf("[COOP] bug report %s: the other game reported a bug, sending this game's log\n", id);
 	if(!CoopBugReportStart(id, sizeof(id), MySide(), "")) printf("[COOP] bug report %s: not sent: a report is still being sent\n", id);
 	else Say("YOUR FRIEND REPORTED A BUG: YOUR GAME'S LOG GOES WITH IT.");
@@ -90,7 +103,10 @@ BugReportTestNote(const char *note)
 static void
 NoteKeys(CPad *pad)
 {
-	pad->DisablePlayerControls |= PLAYERCONTROL_PLAYERINFO;
+	if(!(pad->DisablePlayerControls & PLAYERCONTROL_PLAYERINFO)){
+		pad->DisablePlayerControls |= PLAYERCONTROL_PLAYERINFO;
+		noteTookControls = true;
+	}
 	CKeyboardState &k = CPad::NewKeyState, &o = CPad::OldKeyState;
 	size_t len = strlen(noteText);
 	for(int c = 0; c < COOP_TYPED_KEYS; c++)
@@ -102,7 +118,8 @@ NoteKeys(CPad *pad)
 	bool enter = (k.ENTER && !o.ENTER) || (k.EXTENTER && !o.EXTENTER);
 	bool esc = k.ESC && !o.ESC;
 	if(!enter && !esc) return;
-	pad->DisablePlayerControls &= ~PLAYERCONTROL_PLAYERINFO;
+	if(noteTookControls) pad->DisablePlayerControls &= ~PLAYERCONTROL_PLAYERINFO;
+	noteTookControls = false;
 	noteOpen = false;
 	if(esc){
 		printf("[COOP] bug report: given up\n");

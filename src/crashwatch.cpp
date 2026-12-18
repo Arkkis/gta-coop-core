@@ -95,6 +95,16 @@ WatchThread(LPVOID)
 	return 0;
 }
 
+// REPORT BUG: the player is asked before a report goes ([crash] report=ask, the default): the other game's report does not send this one's
+// log by itself (coop_bugreport.cpp)
+bool
+CoopBugReportAsks(void)
+{
+	char mode[16];
+	ReportMode(mode, sizeof(mode));
+	return !strcmp(mode, "ask");
+}
+
 // from DllMain, once the exe is a known build: a thread, as a process started inside DllMain (under the loader's lock) may hang
 void
 CrashWatchStart(const char *log)
@@ -267,7 +277,8 @@ DialogProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 
 // true: send (note: the player's words)
 static bool
-AskPlayer(const std::string &report, int end, bool canSend, const char *savedAt, std::string &note)
+AskPlayer(const std::string &report, int end, bool canSend, const char *savedAt, std::string &note,
+	HANDLE lines, bool haveCode, DWORD code)
 {
 	WNDCLASSW wc = {};
 	wc.lpfnWndProc = DialogProc;
@@ -281,6 +292,7 @@ AskPlayer(const std::string &report, int end, bool canSend, const char *savedAt,
 	HWND w = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, title.c_str(), WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
 		(GetSystemMetrics(SM_CXSCREEN) - W) / 2, (GetSystemMetrics(SM_CYSCREEN) - H) / 2, W, H, nullptr, nullptr, wc.hInstance, nullptr);
 	if(!w) return false;
+	AddLogLine(lines, COOP_CRASH_ASKED_LINE " shown to the player (exit code %s%08lx)", haveCode ? "0x" : "unseen ", (unsigned long)code);
 	HFONT ui = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
 	HFONT mono = CreateFontW(-13, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, FIXED_PITCH, L"Consolas");
 	std::string head = end == CRASHEND_FROZEN ? "The game stopped responding." : "The game crashed.";
@@ -309,6 +321,8 @@ AskPlayer(const std::string &report, int end, bool canSend, const char *savedAt,
 	WinControl(w, L"BUTTON", canSend ? L"Don't send" : L"Close", BS_PUSHBUTTON | WS_TABSTOP, rc.right - 12 - 120, ch - 38, 120, 28, ID_DONT, ui);
 	WinControl(w, L"BUTTON", L"Copy the report", BS_PUSHBUTTON | WS_TABSTOP, 12, ch - 38, 140, 28, ID_COPY, ui);
 	EnableWindow(send, canSend);
+	ShowWindow(w, SW_SHOWNORMAL);
+	BringWindowToTop(w);
 	SetForegroundWindow(w);
 	dialogDone = false;
 	dialogSend = false;
@@ -340,10 +354,14 @@ Watch(const char *args)
 		if(sscanf(log, "%lu %n", &pid, &used) < 1) return;
 		log += used;
 		HANDLE p = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
-		if(!p) return;
-		WaitForSingleObject(p, INFINITE);
-		haveCode = GetExitCodeProcess(p, &code) != 0;
-		CloseHandle(p);
+		if(!p && GetLastError() == ERROR_ACCESS_DENIED) p = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)pid);
+		if(!p){
+			if(GetLastError() != ERROR_INVALID_PARAMETER) return;
+		}else{
+			WaitForSingleObject(p, INFINITE);
+			haveCode = GetExitCodeProcess(p, &code) != 0;
+			CloseHandle(p);
+		}
 	}
 	std::string text = ReadLog(log);
 	if(text.empty()) return;
@@ -353,7 +371,6 @@ Watch(const char *args)
 	ReportMode(answer, sizeof(answer));
 	if(!strcmp(answer, "off")) return;
 	HANDLE lines = OpenForLines(log);
-	AddLogLine(lines, COOP_CRASH_ASKED_LINE " shown to the player (exit code %s%08lx)", haveCode ? "0x" : "unseen ", (unsigned long)code);
 	CoopCrashScrub scrub;
 	MachineScrub(scrub);
 	char system[160];
@@ -373,8 +390,10 @@ Watch(const char *args)
 	ReportUrl(url, sizeof(url));
 	std::string note;
 	bool send;
-	if(!strcmp(answer, "send") || !strcmp(answer, "no")) send = !strcmp(answer, "send") && url[0];	// a test's answer
-	else send = AskPlayer(report, end, url[0] != 0, COOP_CRASH_REPORT_FILE " in the game's folder", note);
+	if(!strcmp(answer, "send") || !strcmp(answer, "no")){	// a test's answer
+		AddLogLine(lines, COOP_CRASH_ASKED_LINE " shown to the player (exit code %s%08lx)", haveCode ? "0x" : "unseen ", (unsigned long)code);
+		send = !strcmp(answer, "send") && url[0];
+	}else send = AskPlayer(report, end, url[0] != 0, COOP_CRASH_REPORT_FILE " in the game's folder", note, lines, haveCode, code);
 	if(!send){
 		AddLogLine(lines, COOP_CRASH_ASKED_LINE " not sent");
 		CloseHandle(lines);

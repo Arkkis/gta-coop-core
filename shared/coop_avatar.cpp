@@ -64,6 +64,7 @@ RemoveProxy(void)
 // when a blow takes it under 20 health. Friendly fire works both ways. Host: every hit on the guest's avatar (police, gangs, the host); guest: only its own
 // player's on the host's avatar (the host's world hits the host itself).
 static bool applyingRemoteHit;
+static bool remoteWasOnFire;	// the other player was burning in its own game at the last MirrorAvatarFire
 static bool avatarFireMirrored;	// the other player burns in its own game: flames on the avatar, no damage from them
 
 bool CCoop::ApplyingRemoteHit(void) { return applyingRemoteHit; }
@@ -363,7 +364,7 @@ AvatarWeapon(void)
 	}
 }
 
-// Host: the guest pressed its detonator: its own remote bombs go off, else the host's (the script rigs those to the host player).
+// Host: the guest pressed its detonator: its own remote bombs go off, else on a mission the host's (the script rigs those to the host player).
 static void
 AvatarDetonate(void)
 {
@@ -379,10 +380,10 @@ AvatarDetonate(void)
 	if(own){
 		printf("[COOP] the guest used its detonator: its own %d remote bomb(s) go off\n", own);
 		CWorld::UseDetonator(host.sensor);
-	}else{
-		printf("[COOP] the guest used its detonator: the host's remote bombs go off\n");
+	}else if(CTheScripts::IsPlayerOnAMission()){	// a mission's script rigged the bomb, to the host player
+		printf("[COOP] the guest used its detonator: the host's remote bombs go off (on a mission)\n");
 		CWorld::UseDetonator(FindPlayerPed());
-	}
+	}else printf("[COOP] the guest used its detonator with no bomb of its own: the host's shop bomb stays the host's\n");
 	CCoop::guestDetonates = false;
 }
 
@@ -473,9 +474,10 @@ AvatarDriveBy(void)
 		for(int i = 0; i < Min((int)remote.numAnims, COOP_MAX_ANIMS); i++)
 			on |= remote.anims[i].group == COOP_ANIMGRP_STD && remote.anims[i].id == id;
 		CAnimBlendAssociation *a = RpAnimBlendClumpGetAssociation(proxy->GetClump(), id);
-		if(on && (!a || a->blendDelta < 0.0f))
+		if(on && (!a || a->blendDelta < 0.0f)){
 			CAnimManager::AddAnimation(proxy->GetClump(), COOP_ANIMGRP_STD, (AnimationId)id);
-		else if(!on && a)
+			if(id == COOP_ANIM_CAR_DRIVEBY_RIGHT) GameSeatDriveByPose(proxy);
+		}else if(!on && a)
 			a->blendDelta = -1000.0f;
 	}
 	AvatarShots();
@@ -615,7 +617,15 @@ MirrorAvatarFire(void)
 		proxy->bFireProof = false;
 		avatarFireMirrored = false;
 		if(coopAudit) printf("[COOP] avatar fire out\n");
+	}else if(!remote.onFire && remoteWasOnFire && proxy->m_pFire){
+		// a fire here lit the avatar (its ticks lit the player there); the player's fire is out (water, time): so is the avatar's, else its
+		// ticks would set the player alight again
+		PedState st = proxy->m_nPedState;
+		proxy->m_pFire->Extinguish();
+		proxy->m_nPedState = st;
+		printf("[COOP] avatar fire out: its player's went out\n");
 	}
+	remoteWasOnFire = proxy && remote.onFire;
 }
 
 // Both sides: the other player sits in a vehicle (the car carries the avatar, only its drive-by runs here); true when it does.
@@ -1433,6 +1443,8 @@ PlaceHostCar(void)
 	}
 	m->veh->m_fGasPedal = remote.vehGas;
 	m->veh->m_fBrakePedal = remote.vehBrake;
+	m->veh->bIsHandbrakeOn = (remote.vehHandbrake & 1) != 0;
+	if(m->veh->GetStatus() != STATUS_WRECKED) m->veh->bEngineOn = true;
 	m->pos = m->veh->GetPosition();
 	m->posHeld = true;
 }
@@ -1637,7 +1649,7 @@ ApplyGuestCarHealth(CVehicle *v)
 {
 	// the stand-in's blast hurts as the guest (GuestBlastBegin); the avatar's hurt nobody
 	if(remote.vehHealth <= 0.5f){
-		if(v->GetStatus() != STATUS_WRECKED && (v->IsCar() || v->IsBike())){
+		if(v->GetStatus() != STATUS_WRECKED && (v->IsCar() || v->IsBike() || v->IsBoat())){
 			printf("[COOP] guest's car is dead on the guest: blowing up the copy\n");
 			v->BlowUpCar(host.sensor ? (CEntity*)host.sensor : (CEntity*)proxy);
 		}
@@ -1914,7 +1926,11 @@ CoopCheatEvent(const EvGame &g)
 	if(!FindPlayerPed()) return true;
 	printf("[COOP] the other player's cheat runs here\n");
 	CCoop::cheatRemote = true;
+	// the guest's wanted cheat raises or clears the guest's stars (the stand-in's, which the guest shows), not the host's
+	bool onGuest = isHost && host.sensor && (g.what & 0xFF) == EVG_CHEAT_KEYS && GameCheatIsWanted(typed);
+	if(onGuest) PlayerPush(host.sensor, PS_PED);
 	CPad::CoopReplayCheat(typed, (g.what & 0xFF) == EVG_CHEAT_PAD);
+	if(onGuest) PlayerPop();
 	CCoop::cheatRemote = false;
 	return true;
 }

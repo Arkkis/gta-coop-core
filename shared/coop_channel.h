@@ -72,6 +72,8 @@ enum {	// EvGame.what of the events that are not EV_CONTENT/EV_MODS parts (the l
 	EVG_CHEAT_PAD = 3,	// a cheat pressed on a controller
 	EVG_VEHGUN = 4,	// a vehicle gun's round (a police heli's in III)
 	EVG_ADRENALINE = 5,	// III: the guest's adrenaline pill began or ended
+	EVG_MELEEBLOW = 6,	// Vice City: the local player's melee blow (its one-off sound: the other player heard none)
+	EVG_PICKUPSOUND = 7,	// Vice City: a pickup's collect sound (the finder's own game plays it alone)
 	EVG_CHEAT_SWITCHES = 150	// the on/off cheats as they stand
 };
 // host: a ped seated in a vehicle fired (the ped list skips seated peds): its handle, weapon, shots since the last event, what it shoots at
@@ -238,7 +240,8 @@ enum CutKind {
 	CUT_LIGHTNING = 180,
 	CUT_LIGHTNING_END = 181,
 	CUT_GARAGE_CAMERA_MASK = 200,
-	CUT_GARAGE_CAMERA_BEHIND = 201
+	CUT_GARAGE_CAMERA_BEHIND = 201,
+	CUT_BIKE_KNOCK_RIDER = 202
 };
 // CarFlag: CutEv.a of CUT_CAR_FLAG, the car flag a script sets on the car the guest drives
 enum CarFlag {
@@ -362,6 +365,9 @@ CoopPastLife(uint8 life, uint8 current)
 // wallet). The guest shows the host's balance plus what the host has not applied of its count yet: a pickup counts at once, nothing twice.
 struct WalletHost { uint32 epoch; int32 given; uint32 newest; };	// newest: the latest count ever seen (kept through the host's resets)
 int32 WalletHostTake(WalletHost &w, uint32 epoch, int32 given);	// host: the guest's packet; returns what to add to the balance
+// host: the balance after the guest's change d. Both games check a purchase against their own view of the one balance, so both players can
+// spend the same money inside one round trip: what the balance cannot cover is owed and taken from the next money it gets, never let off
+int32 WalletApply(int32 balance, int32 d, int32 &owed);
 // guest: what its HUD shows
 inline int32 WalletGuestShow(int32 hostBalance, uint32 ackEpoch, int32 ackGiven, uint32 myEpoch, int32 myDelta) {
 	return hostBalance + (ackEpoch == myEpoch ? myDelta - ackGiven : myDelta);	// the host's ack counts only for this count

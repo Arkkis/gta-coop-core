@@ -1,6 +1,7 @@
 // core.cpp -- what every game's frame runs: the frame log and the test thread. No address and no engine class here (game.h).
 #include "coop_transport.h"	// first: winsock2.h has to come before windows.h
 #include <windows.h>
+#include <io.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -88,20 +89,25 @@ LogMainThread(void)
 	SuspendThread(t);
 	CONTEXT c;
 	c.ContextFlags = CONTEXT_CONTROL;
-	if(GetThreadContext(t, &c)){
+	char line[1024];
+	bool got = GetThreadContext(t, &c) != 0;
+	if(got){
 		DWORD meSize, me = OwnImage((void*)LogMainThread, &meSize);
-		char line[1024];
 		int n = c.Eip - me < meSize ? sprintf(line, "[COOP] test: main thread at asi+%lx, stack:",
 			c.Eip - me) : sprintf(line, "[COOP] test: main thread at %08lx, stack:", c.Eip);
-		n = AppendStackWords(line, n, (DWORD*)c.Esp, me, meSize, false);
-		HMODULE m;
+		AppendStackWords(line, n, (DWORD*)c.Esp, me, meSize, false);
+	}
+	// the loader lock (GetModuleHandleExA) and the CRT's file lock (Log) only once it runs again: the suspended main thread may hold
+	// either, and the watch waiting on it froze the game for good
+	ResumeThread(t);
+	CloseHandle(t);
+	if(got){
+		HMODULE m = nullptr;
 		char mod[MAX_PATH] = "?";
 		if(GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)c.Eip, &m))
 			GetModuleFileNameA(m, mod, sizeof(mod));
 		Log("%s (eip in %s+%lx)", line, mod, c.Eip - (DWORD)m);
 	}
-	ResumeThread(t);
-	CloseHandle(t);
 	EnumThreadWindows(mainThread, SayWindow, 0);
 }
 
@@ -160,24 +166,57 @@ CoreDescribePointer(unsigned long addr, char *out)
 	return 0;
 }
 
+static char crashLine[1024];
+static char modPath[MAX_PATH];
+
+static bool
+IsFatalCrashCode(DWORD code)
+{
+	return code == 0xC000041Du || code == 0xC0000374u || code == 0xC0000409u || code == EXCEPTION_STACK_OVERFLOW;
+}
+
+static bool
+IsCrashCode(DWORD code)
+{
+	return IsFatalCrashCode(code) || code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_ILLEGAL_INSTRUCTION
+		|| code == EXCEPTION_INT_DIVIDE_BY_ZERO || code == EXCEPTION_PRIV_INSTRUCTION
+		|| code == EXCEPTION_ARRAY_BOUNDS_EXCEEDED || code == EXCEPTION_INT_OVERFLOW
+		|| code == EXCEPTION_IN_PAGE_ERROR;
+}
+
 static LONG
 CrashLog(EXCEPTION_POINTERS *e)
 {
 	static LONG said;
 	DWORD code = e->ExceptionRecord->ExceptionCode;
-	if((code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_ILLEGAL_INSTRUCTION && code != EXCEPTION_INT_DIVIDE_BY_ZERO
-		&& code != EXCEPTION_STACK_OVERFLOW)
-		|| InterlockedExchange(&said, 1))
+	if(!IsCrashCode(code) || InterlockedExchange(&said, 1))
 		return EXCEPTION_CONTINUE_SEARCH;
 	MEMORY_BASIC_INFORMATION mi;
 	DWORD meSize, me = OwnImage((void*)CrashLog, &meSize);
+	DWORD exeSize, exe = OwnImage((void*)GetModuleHandleA(nullptr), &exeSize);
 	CONTEXT *c = e->ContextRecord;
-	char line[1024];
-	int n = sprintf(line, "[COOP] CRASH %08lx at ", code);
-	n += c->Eip - me < meSize ? sprintf(line + n, "asi+%lx", c->Eip - me) : sprintf(line + n, "%08lx", c->Eip);
-	if(code == EXCEPTION_ACCESS_VIOLATION)
-		n += sprintf(line + n, " %s %08lx", e->ExceptionRecord->ExceptionInformation[0] ? "writing" : "reading",
+	char *line = crashLine;
+	int n = snprintf(line, sizeof(crashLine), "[COOP] CRASH %08lx at ", code);
+	if(c->Eip - me < meSize)
+		n += snprintf(line + n, sizeof(crashLine) - n, "asi+%lx", c->Eip - me);
+	else if(c->Eip - exe < exeSize)
+		n += snprintf(line + n, sizeof(crashLine) - n, "%08lx", c->Eip);
+	else{
+		n += snprintf(line + n, sizeof(crashLine) - n, "%08lx", c->Eip);
+		HMODULE mod = nullptr;
+		if(GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)c->Eip, &mod)
+			&& GetModuleFileNameA(mod, modPath, sizeof(modPath))){
+			const char *slash = strrchr(modPath, '\\');
+			int w = snprintf(line + n, sizeof(crashLine) - n, " (%s+%lx)", slash ? slash + 1 : modPath, c->Eip - (DWORD)mod);
+			if(w > 0) n = n + w < (int)sizeof(crashLine) ? n + w : (int)sizeof(crashLine) - 1;
+		}
+	}
+	if(code == EXCEPTION_ACCESS_VIOLATION){
+		ULONG_PTR op = e->ExceptionRecord->ExceptionInformation[0];
+		int w = snprintf(line + n, sizeof(crashLine) - n, " %s %08lx", op == 0 ? "reading" : op == 1 ? "writing" : "executing",
 			(DWORD)e->ExceptionRecord->ExceptionInformation[1]);
+		if(w > 0) n = n + w < (int)sizeof(crashLine) ? n + w : (int)sizeof(crashLine) - 1;
+	}
 	n += sprintf(line + n, " eax %lx ebx %lx ecx %lx edx %lx esi %lx edi %lx, stack:", c->Eax, c->Ebx, c->Ecx, c->Edx, c->Esi, c->Edi);
 	n = AppendStackWords(line, n, (DWORD*)c->Esp, me, meSize, true);
 	Log("%s", line);
@@ -212,28 +251,42 @@ CrashLog(EXCEPTION_POINTERS *e)
 		for(int k = 0; k < 12; k++) n += sprintf(line + n, " %lx", ((DWORD*)regs[i])[k]);
 		Log("%s", line);
 	}
+	int fd = _fileno(stdout);
+	if(fd >= 0) FlushFileBuffers((HANDLE)_get_osfhandle(fd));
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
 // the hang watch (HangWatch): a main loop that has not turned for 20 s is said with where the main thread stands, and its
 // return too. It waits for the first beat (CoreBeat, from the game's timer update in the game and in the menu loop).
 static volatile DWORD beatAt;
+static DWORD logCapAt;	// CoreBeat: when the log's size was last looked at
+void LogCap(void);	// main.cpp
 void
 CoreBeat(void)
 {
 	DWORD t = GetTickCount();
+	if(t - logCapAt >= 1000){
+		logCapAt = t;
+		LogCap();
+	}
 	beatAt = t ? t : 1;
 }
 static DWORD WINAPI
 HangWatch(LPVOID)
 {
-	DWORD since = 0;
+	DWORD since = 0, idleAt = 0;	// idleAt: when the main loop was last seen waiting for the focus (no frames, and no hang)
 	for(int tick = 0;; tick++){
 		Sleep(250);
 		fflush(stdout);	// the log is buffered (main.cpp)
 		if(tick % 4) continue;
 		DWORD b = beatAt, now = GetTickCount();
 		if(!b) continue;
+		// a window in the background unlinked: the exe's own loop waits for a message (a quit from the taskbar then read as a freeze)
+		if(!since && gameInfo.foreground && !*gameInfo.foreground){
+			idleAt = now;
+			continue;
+		}
+		if(!since && idleAt && (int32_t)(idleAt - b) > 0) b = idleAt;	// back in front: the wait was no hang
 		if(!since && now - b > 20000){
 			since = b;
 			Log("[COOP] HANG: the main loop has not turned for %lu s (frozen, or one very long load); the main thread:", (now - b)/1000);
@@ -246,29 +299,79 @@ HangWatch(LPVOID)
 	}
 }
 
-// Seen first, before any handler of the code that raised it: a fault in the exe or in this plugin is logged here (the game's own
-// handler, or another mod's, may end the process before the unhandled-exception filter, CoopCrashInit's, runs). A fault inside
-// another library is left to that filter: a library may raise and catch its own (on Windows the intro movie's decoder does at every
+// A co-op session runs on while its window is in the background. The exe's main loop stops while the focus flag (gameInfo.foreground,
+// set by its window procedure) is down and waits for a message, so its frames, and with them every packet, stopped: a player who
+// switched windows for 5 s (COOP_TIMEOUT_MS) dropped the link and came back beside the host. While the game's frame says a session is
+// on (CoreKeepRunning), this thread raises the flag again and wakes the loop; when the session ends in the background it is put down.
+static volatile bool keepRunning;
+static bool
+WindowInBackground(void)
+{
+	DWORD pid = 0;
+	HWND w = GetForegroundWindow();
+	if(w) GetWindowThreadProcessId(w, &pid);
+	return pid != GetCurrentProcessId();
+}
+bool CoreInBackground(void) { return keepRunning && WindowInBackground(); }
+void CoreKeepRunning(bool on) { keepRunning = on; }
+enum { FOCUS_KEEP_POLL_MS = 20 };
+static DWORD WINAPI
+FocusKeep(LPVOID)
+{
+	bool raised = false;	// the flag is up because of this thread, not the window procedure
+	for(;;){
+		Sleep(FOCUS_KEEP_POLL_MS);
+		if(keepRunning && !*gameInfo.foreground){
+			*gameInfo.foreground = 1;
+			PostThreadMessageA(mainThread, WM_NULL, 0, 0);	// the loop may sit in WaitMessage already
+			if(!raised) Log("[COOP] the game window lost the focus during co-op: the game runs on in the background");
+			raised = true;
+		}else if(raised && !WindowInBackground()){
+			raised = false;
+			Log("[COOP] the game window has the focus again");
+		}else if(raised && !keepRunning){
+			raised = false;
+			*gameInfo.foreground = 0;
+			Log("[COOP] co-op ended with the game window in the background: the game waits for the focus as it does alone");
+		}
+	}
+}
+
+// Seen first, before any handler of the code that raised it: a fault in the exe, in this plugin, at an unmapped address, or a
+// fatal exception Windows never passes to SetUnhandledExceptionFilter (0xC000041D, 0xC0000374, 0xC0000409, stack overflow) is logged
+// here (the game's own handler, or another mod's, may end the process before CoopCrashInit's filter runs). Non-fatal faults inside
+// another library are left to that filter: a library may raise and catch its own (on Windows the intro movie's decoder does at every
 // start, and the log called that a crash and the crash watcher sent it as one).
 static LONG WINAPI
 CrashFirstChance(EXCEPTION_POINTERS *e)
 {
+	DWORD code = e->ExceptionRecord->ExceptionCode;
+	if(!IsCrashCode(code)) return EXCEPTION_CONTINUE_SEARCH;
+	if(IsFatalCrashCode(code)) return CrashLog(e);
 	DWORD meSize, me = OwnImage((void*)CrashLog, &meSize);
 	DWORD exeSize, exe = OwnImage((void*)GetModuleHandleA(nullptr), &exeSize);
 	DWORD eip = e->ContextRecord->Eip;
-	if(eip - me >= meSize && eip - exe >= exeSize) return EXCEPTION_CONTINUE_SEARCH;
+	HMODULE mod = nullptr;
+	if(eip - me >= meSize && eip - exe >= exeSize
+		&& GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)eip, &mod))
+		return EXCEPTION_CONTINUE_SEARCH;
 	return CrashLog(e);
 }
 
 void
 CoreTestStart(void)
 {
+	ULONG keep = 64 * 1024;
+	SetThreadStackGuarantee(&keep);
 	AddVectoredExceptionHandler(1, CrashFirstChance);
 	mainThread = GetCurrentThreadId();
 	HANDLE hw = CreateThread(nullptr, 0, HangWatch, nullptr, 0, nullptr);
 	Log("[COOP] crash watch on: exception handler, hang watch %s", hw ? "on" : "OFF");
 	if(hw) CloseHandle(hw);
 	if(TestEnv("COOP_BACKGROUND")) CreateThread(nullptr, 0, TestWatch, nullptr, 0, nullptr);
+	HANDLE fk = CreateThread(nullptr, 0, FocusKeep, nullptr, 0, nullptr);
+	if(fk) CloseHandle(fk);
+	else Log("[COOP] no focus keeper: co-op stops while the game window is in the background");
 }
 
 void
@@ -300,17 +403,19 @@ CoreMenuFrame(void)
 	}
 }
 
-// the CO-OP menu page's rows (the game directories put the page in the exe's menu table and ask for its texts here)
+// the CO-OP menu page's rows (the game directories put the page in the exe's menu table and ask for its texts here), and the co-op race's
+// lines (the side jobs show them by key: the game's text table has none of them)
 const unsigned short *
 CoreMenuText(const char *key)
 {
-	static const char *keys[] = { "CO_MENU", "CO_HOST", "CO_ONLN", "CO_JOIN", "CO_DISC", "CO_BUG" },
-		*texts[] = { "CO-OP", "HOST", "HOST ONLINE", "JOIN", "DISCONNECT", "REPORT BUG" };
-	static unsigned short wide[sizeof(keys) / sizeof(keys[0])][16];
+	static const char *keys[] = { "CO_MENU", "CO_HOST", "CO_ONLN", "CO_JOIN", "CO_DISC", "CO_BUG", "CO_RACE", "CO_RACE1", "CO_5TH" },
+		*texts[] = { "CO-OP", "HOST", "HOST ONLINE", "JOIN", "DISCONNECT", "REPORT BUG", "~g~Both players must stop in a starting marker each.",
+			"~g~Both players must stop in the marker, each in a vehicle.", "~g~5th" };
+	static unsigned short wide[sizeof(keys) / sizeof(keys[0])][64];
 	if(!key || key[0] != 'C' || key[1] != 'O' || key[2] != '_') return 0;
 	for(int i = 0; i < (int)(sizeof(keys) / sizeof(keys[0])); i++)
 		if(!strcmp(key, keys[i])){
-			if(!wide[i][0]) for(int c = 0; c < 15; c++){
+			if(!wide[i][0]) for(int c = 0; c < 63; c++){
 				wide[i][c] = (unsigned char)texts[i][c];
 				if(!texts[i][c]) break;
 			}

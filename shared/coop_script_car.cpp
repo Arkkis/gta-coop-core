@@ -363,7 +363,18 @@ GuestFailsMission(CRunningScript *s)
 {
 	bool wasted = CCoop::GuestWasted();
 	if(!wasted && !CCoop::GuestBusted()) return false;
+	// a fail inside the mission's cutscene leaves its HAS_CUTSCENE_FINISHED loop with the cutscene never cleared: both players locked in it
+	if(CCutsceneMgr::IsRunning()){
+		static uint32 said;
+		if(CoopEvery(said, 2000)) printf("[COOP] mission %.8s: the guest's fail waits for the cutscene's end\n", s->m_abScriptName);
+		return false;
+	}
 	printf("[COOP] mission %.8s failed: the guest was %s\n", s->m_abScriptName, wasted ? "wasted" : "busted");
+	// the host's own death fades in at its restart; the guest's leaves a faded-out host (the mission's start fade) black, and the guest with it
+	if(TheCamera.GetScreenFadeStatus() != FADE_0){
+		TheCamera.Fade(0.5f, FADE_IN);
+		printf("[COOP] the host's screen fades in after the guest's fail\n");
+	}
 	return true;
 }
 
@@ -372,6 +383,14 @@ bool
 CCoop::GuestCross(void)
 {
 	return IsHostLinked() && (remote.act & COOP_ACT_CROSS);
+}
+
+// host: the guest's cross as the script's IS_BUTTON_PRESSED 0 16, only while the guest's controls are held (a scene, its shop). Free, cross is
+// its sprint and accelerate: it bought in the host's Ammu-Nation every 300 ms and skipped the host's intros wherever the guest was
+bool
+CCoop::GuestCrossPressed(void)
+{
+	return GuestCross() && GuestControlsHeld();
 }
 
 // host: the guest's cross went down this frame. Asked only while a script waits with its skip on (MESSAGE_WAIT): a frame without a
@@ -484,14 +503,15 @@ CCoop::ScriptPosedCar(CVehicle *v, bool moved, const CVector &from)
 	CutEvent(CUT_CAR_POSED, h, HandleOfVehicle(v), moved ? 1 : 0, &at);
 }
 
-// host: EXPLODE_CAR on the car the guest drives. The copy here blows up and its avatar dies (the guest dies through killSeq), but the guest owns its
-// car's health: BlowUpCar is no InflictDamage (dmgToGuestCar never saw it) and the blast's damage to its own copy is blocked there (OnDamage), so
-// the guest would die in a whole car. Event 161: the guest blows up its own copy.
+// host: a blow-up of the car the guest drives (EXPLODE_CAR, a bomb, a blast: CCoop::BlowUpBlocked, from each game's BlowUpCar hooks). The copy
+// here blows up and its avatar dies (the guest dies through killSeq), but the guest owns its car's health: BlowUpCar is no InflictDamage
+// (dmgToGuestCar never saw it) and the blast's damage to its own copy is blocked there (OnDamage), so the guest would die in a whole car.
+// Event 161: the guest blows up its own copy.
 void
 CCoop::ScriptBlowsUpCar(CVehicle *v)
 {
 	if(!IsHostLinked() || !v || !IsGuestCar(v) || host.guestCurSeat != 0 || v->GetStatus() == STATUS_WRECKED) return;
-	printf("[COOP] script blows up car %d, which the guest drives: the guest's own copy too\n", HandleOfVehicle(v));	// always on
+	printf("[COOP] car %d, which the guest drives, blows up here: the guest's own copy too\n", HandleOfVehicle(v));	// always on
 	CutEvent(CUT_CAR_EXPLODED, 0, HandleOfVehicle(v));
 }
 

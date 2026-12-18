@@ -16,23 +16,34 @@
 #define COOP_CRASH_LINE_MAX 1200	// one line's bytes in a report (a raw stack line is about 900)
 #define COOP_CRASH_MIN_WORD 3	// a machine name shorter than this would eat ordinary words
 
+static const char *
+FindLineStart(const char *s, const char *prefix)
+{
+	size_t n = strlen(prefix);
+	for(const char *p = s; p; p = strchr(p, '\n')){
+		if(*p == '\n') p++;
+		if(!strncmp(p, prefix, n)) return p;
+	}
+	return nullptr;
+}
+
 int
 CoopCrashJudge(const char *log, bool haveExitCode, uint32_t exitCode)
 {
-	if(strstr(log, CRASH_LINE)) return CRASHEND_CRASH;
-	// 0xC0000409 (a failed stack check), 0xC0000374 (heap corruption), an exception no handler saw: never a code a game exits with
-	if(haveExitCode && exitCode >= 0x80000000u) return CRASHEND_CRASH;
+	if(FindLineStart(log, CRASH_LINE)) return CRASHEND_CRASH;
+	// 0xC0000409 (a failed stack check), 0xC0000374 (heap corruption), 0xC000041D (user callback), 3 (abort): never a normal exit
+	if(haveExitCode && (exitCode >= 0x80000000u || exitCode == 3u)) return CRASHEND_CRASH;
 	const char *hang = nullptr;
-	for(const char *q = log; (q = strstr(q, HANG_LINE)) != nullptr; q++) hang = q;
+	for(const char *q = FindLineStart(log, HANG_LINE); q; q = FindLineStart(q + 1, HANG_LINE)) hang = q;
 	if(hang && strncmp(hang, HANG_OVER_LINE, strlen(HANG_OVER_LINE)) != 0) return CRASHEND_FROZEN;
 	if(haveExitCode) return exitCode == 0 ? CRASHEND_CLEAN : CRASHEND_KILLED;
-	return strstr(log, WATCH_LINE) && !strstr(log, EXIT_LINE) ? CRASHEND_KILLED : CRASHEND_CLEAN;
+	return FindLineStart(log, WATCH_LINE) && !FindLineStart(log, EXIT_LINE) ? CRASHEND_KILLED : CRASHEND_CLEAN;
 }
 
 bool
 CoopCrashAsked(const char *log)
 {
-	return strstr(log, COOP_CRASH_ASKED_LINE) != nullptr;
+	return FindLineStart(log, COOP_CRASH_ASKED_LINE) != nullptr;
 }
 
 // ---- the scrub's shapes, each over one line: replace [from, to) with what
@@ -316,12 +327,14 @@ ExitCodeName(uint32_t code)
 	switch(code){
 	case 0xC0000005: return "access violation";
 	case 0xC0000409: return "failed stack check";
+	case 0xC000041D: return "user callback exception";
 	case 0xC0000374: return "heap corruption";
 	case 0xC00000FD: return "stack overflow";
 	case 0xC0000094: return "divide by zero";
 	case 0xC000001D: return "illegal instruction";
 	case 0x80000003: return "breakpoint";
 	case 0xE06D7363: return "uncaught C++ exception";
+	case 3: return "abort";
 	}
 	return code >= 0x80000000u ? "an exception" : "exit code";
 }
@@ -371,7 +384,7 @@ ModNames(const std::vector<std::string> &lines)
 static bool
 IsCrashLine(const std::string &line)
 {
-	return line.find(CRASH_LINE) != std::string::npos || line.find(HANG_LINE) != std::string::npos;
+	return line.compare(0, strlen(CRASH_LINE), CRASH_LINE) == 0 || line.compare(0, strlen(HANG_LINE), HANG_LINE) == 0;
 }
 
 // the whole log, scrubbed: what the session did up to the end is what finds a bug; a log too long for the report keeps its last lines

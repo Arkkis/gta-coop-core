@@ -682,11 +682,18 @@ PostWorld(void)	// both sides, after CWorld::Process and the placing (what this 
 				struct PA { static void Log(uint32 t, const char *tag, int id, CPed *q){
 					if(!q->m_rwObject) return;
 					static const AnimationId gait[] = { COOP_ANIM_IDLE, COOP_ANIM_WALK, COOP_ANIM_RUN, COOP_ANIM_RUNFAST };
-					char buf[200]; int o = 0;
+					char buf[400];
+					int o = 0;
 					for(int g = 0; g < 4; g++){ CAnimBlendAssociation *a = RpAnimBlendClumpGetAssociation(q->GetClump(),
 						gait[g]); o += snprintf(buf + o,
-						sizeof(buf) - o, " %.2f/%.2f/%.2f/%d", a ? a->blendAmount : 0.0f, a ? a->speed : 0.0f, a ? a->currentTime : 0.0f,
-						a ? (int)!!(a->flags & ASSOC_RUNNING) : 0); }
+						sizeof(buf) - o, " %.2f/%.2f/%.2f/%d/%d", a ? a->blendAmount : 0.0f, a ? a->speed : 0.0f, a ? a->currentTime : 0.0f,
+						a ? (int)!!(a->flags & ASSOC_RUNNING) : 0, a ? GameAssocGroup(a) : -1); }
+					// what else is drawn over the gait (an arm-only partial anim shows as arms held differently): id/blend/group/partial
+					for(CAnimBlendAssociation *a = RpAnimBlendClumpGetFirstAssociation(q->GetClump()); a && o < (int)sizeof(buf) - 40;
+						a = RpAnimBlendGetNextAssociation(a))
+						if(!CoopAnimIsGait(a->animId) && a->blendAmount > 0.05f)
+							o += snprintf(buf + o, sizeof(buf) - o, " x%d/%.2f/%d/%d", a->animId, a->blendAmount, GameAssocGroup(a),
+								(int)!!(a->flags & ASSOC_PARTIAL));
 					printf("[COOP] %s %u %d model %d group %d move %d state %d%s onscreen %d\n",
 						tag, t, id, q->GetModelIndex(), q->m_animGroup, q->m_nMoveState, q->m_nPedState, buf, (int)q->GetIsOnScreen());
 				} };
@@ -712,11 +719,18 @@ PostWorld(void)	// both sides, after CWorld::Process and the placing (what this 
 				struct PA { static void Log(uint32 t, const char *tag, int id, CPed *q){
 					if(!q->m_rwObject) return;
 					static const AnimationId gait[] = { COOP_ANIM_IDLE, COOP_ANIM_WALK, COOP_ANIM_RUN, COOP_ANIM_RUNFAST };
-					char buf[200]; int o = 0;
+					char buf[400];
+					int o = 0;
 					for(int g = 0; g < 4; g++){ CAnimBlendAssociation *a = RpAnimBlendClumpGetAssociation(q->GetClump(),
 						gait[g]); o += snprintf(buf + o,
-						sizeof(buf) - o, " %.2f/%.2f/%.2f/%d", a ? a->blendAmount : 0.0f, a ? a->speed : 0.0f, a ? a->currentTime : 0.0f,
-						a ? (int)!!(a->flags & ASSOC_RUNNING) : 0); }
+						sizeof(buf) - o, " %.2f/%.2f/%.2f/%d/%d", a ? a->blendAmount : 0.0f, a ? a->speed : 0.0f, a ? a->currentTime : 0.0f,
+						a ? (int)!!(a->flags & ASSOC_RUNNING) : 0, a ? GameAssocGroup(a) : -1); }
+					// what else is drawn over the gait (an arm-only partial anim shows as arms held differently): id/blend/group/partial
+					for(CAnimBlendAssociation *a = RpAnimBlendClumpGetFirstAssociation(q->GetClump()); a && o < (int)sizeof(buf) - 40;
+						a = RpAnimBlendGetNextAssociation(a))
+						if(!CoopAnimIsGait(a->animId) && a->blendAmount > 0.05f)
+							o += snprintf(buf + o, sizeof(buf) - o, " x%d/%.2f/%d/%d", a->animId, a->blendAmount, GameAssocGroup(a),
+								(int)!!(a->flags & ASSOC_PARTIAL));
 					printf("[COOP] %s %u %d model %d group %d move %d state %d%s onscreen %d\n",
 						tag, t, id, q->GetModelIndex(), q->m_animGroup, q->m_nMoveState, q->m_nPedState, buf, (int)q->GetIsOnScreen());
 				} };

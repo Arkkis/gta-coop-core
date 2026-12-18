@@ -148,16 +148,61 @@ PuppetCarEntry(MirrorPed *m, const NpcPed &np, CPed *ped, const CVector &pos, ui
 // guest: a copy placed where the host's ped is by now (a long way: at once, else part of the way), its heading, dead or alive, and its
 // gait and walk style
 static void
-PlaceCopyPed(MirrorPed *m, const NpcPed &np, CPed *ped, CVector pos)
+PlaceCopyPed(MirrorPed *m, const NpcPed &np, CPed *ped, CVector pos, bool atDoor)
 {
 	CWorld::Remove(ped);
 	CVector cur = ped->GetPosition();
-	// walking/running: where it is on the host by now, less the step this frame's walk animation adds after this
-	if(np.speed > 0.6f && !(np.flags & NPF_DEAD))
-		pos += CVector(-Sin(np.heading), Cos(np.heading), 0.0f)*(np.speed/30.0f)*(Max(0.0f, guest.npcAgeMs/COOP_STEP_MS - CTimer::GetTimeStep()));
-	ped->SetPosition((pos - cur).Magnitude() > 15.0f ? pos : cur + (pos - cur)*0.6f);
+	uint8 ms = (np.flags & NPF_DEAD) ? (uint8)COOP_MOVE_NONE : CoopMoveOK(np.moveState & NPM_STATE_MASK) ? np.moveState & NPM_STATE_MASK
+		: np.speed > 6.0f ? (uint8)COOP_MOVE_SPRINT : np.speed > 3.0f ? (uint8)COOP_MOVE_RUN : np.speed > 0.4f ? (uint8)COOP_MOVE_WALK
+		: (uint8)COOP_MOVE_STILL;
+	// Walking or running on foot: on a track the host's list gives (TrackRunningCopies moves it every frame after the world step). Pulled
+	// 60% toward each list as it landed, between lists moved by its own gait anim, a running copy stepped short and long in turn (1.9,
+	// 13.5, 5.3, 13.8 m/s against the host's steady 5-10: gait_probe60) and slid. Not at a car door (PuppetCarEntry places it), not in a
+	// full-body anim of the host's (a fall, cowering: those move it themselves)
+	bool track = !atDoor && !(np.flags & (NPF_DEAD | NPF_SEATED)) && !ped->bInVehicle && !ped->DyingOrDead()
+		&& (ms == COOP_MOVE_WALK || ms == COOP_MOVE_RUN || ms == COOP_MOVE_SPRINT) && !GaitBlocked(ped, np.animA, np.animB);
+	if(track){
+		uint32 now = NowMs();
+		uint32 at = now - (uint32)Max(0, (int)guest.npcAgeMs);
+		// Its velocity from the list's own positions, the host's ped's real ground speed: np.speed (|m_vecMoveSpeed|*30) read a running
+		// ped at 1 m/s against the 5 it covers (its anim's root motion is not in m_vecMoveSpeed when the list is filled). Averaged with
+		// the last (the list's age is known to a few ms, at 16-33 ms apart); the first list, or one far in time or space: along its heading
+		CVector vel = CVector(-Sin(np.heading), Cos(np.heading), 0.0f)*(np.speed/30.0f/COOP_STEP_MS);
+		int32 dt = (int32)(at - m->trackAt);
+		if(m->tracking && dt >= 8 && dt <= 300){
+			CVector meas = (pos - m->trackPos)/(float)dt;
+			meas.z = 0.0f;
+			if(meas.Magnitude() < 0.015f) vel = m->trackVel*0.5f + meas*0.5f;	// 15 m/s: faster is a teleport, not a run
+		}
+		CVector was = m->trackPos + m->trackVel*(float)Clamp((int32)(now - m->trackAt), (int32)0, (int32)250);	// the old track, now
+		m->trackPos = pos;
+		m->trackVel = vel;
+		m->trackAt = at;
+		CVector target = pos + m->trackVel*(float)Min((int32)(now - m->trackAt), (int32)250);
+		CVector d = cur - target;
+		d.z = 0.0f;
+		// new on the track, or far off it: there at once
+		if(!m->tracking || d.Magnitude() > 3.0f){
+			ped->SetPosition(target);
+			m->trackOfs = CVector(0.0f, 0.0f, 0.0f);
+		}else{
+			// on from where the old track has it this frame, not from where it stood last frame (a frame behind the new target: at 60 fps
+			// a list comes every frame, and each one's frame added to the offset kept the copy 130 ms behind). The offset fades out
+			m->trackOfs = was + m->trackOfs*expf(-(int32)(now - m->trackLast)/120.0f) - target;
+			m->trackOfs.z = 0.0f;
+		}
+		m->trackLast = now;
+		m->tracking = true;
+		ped->m_vecMoveSpeed = m->trackVel*COOP_STEP_MS;
+	}else{
+		m->tracking = false;
+		// walking/running: where it is on the host by now, less the step this frame's walk animation adds after this
+		if(np.speed > 0.6f && !(np.flags & NPF_DEAD))
+			pos += CVector(-Sin(np.heading), Cos(np.heading), 0.0f)*(np.speed/30.0f)*(Max(0.0f, guest.npcAgeMs/COOP_STEP_MS - CTimer::GetTimeStep()));
+		ped->SetPosition((pos - cur).Magnitude() > 15.0f ? pos : cur + (pos - cur)*0.6f);
+		ped->m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.0f);
+	}
 	ped->m_fRotationCur = ped->m_fRotationDest = np.heading;
-	ped->m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.0f);
 	// a corpse here the host lists alive: it stands up now: the line names how (given back by
 	// ownership, a handle reused, the host's own ped)
 	if(!(np.flags & NPF_DEAD) && ped->m_nPedState == COOP_PED_DEAD)
@@ -169,9 +214,6 @@ PlaceCopyPed(MirrorPed *m, const NpcPed &np, CPed *ped, CVector pos)
 	// gait: the host ped's own move state; the engine blends a walk in over a second (SetMoveAnim, delta 1), which would show the mirror
 	// standing while the host's ped walks
 	{
-		uint8 ms = (np.flags & NPF_DEAD) ? (uint8)COOP_MOVE_NONE : CoopMoveOK(np.moveState) ? np.moveState
-			: np.speed > 6.0f ? (uint8)COOP_MOVE_SPRINT : np.speed > 3.0f ? (uint8)COOP_MOVE_RUN : np.speed > 0.4f ? (uint8)COOP_MOVE_WALK
-			: (uint8)COOP_MOVE_STILL;
 		bool changed = ped->m_nMoveState != ms;
 		ped->m_nMoveState = (eMoveState)ms;
 		// its walk style
@@ -182,9 +224,56 @@ PlaceCopyPed(MirrorPed *m, const NpcPed &np, CPed *ped, CVector pos)
 		// The gait is checked on every update, not only when the move state changes: SetMoveAnim does nothing while a blocking
 		// anim plays (hands up or cowering at a gunshot) or when its stored state already matches, so a walk lost that way never
 		// came back and the mirror slid along with no legs moving (ped-gait.py: every gait at blend 0 while the host's walked).
-		if(!(np.flags & NPF_DEAD)) KeepGait(ped, ms, np.animA, np.animB, changed, m->id);
+		if(!(np.flags & NPF_DEAD)){
+			KeepGait(ped, ms, np.animA, np.animB, changed, m->id);
+			KeepGaitSpeed(ped, np.moveState >> NPM_SPEED_SHIFT);
+			// a ped fleeing from someone blends its run in at 3 (SetMoveAnim), the copy (state NONE here) at 1: for half a second it showed
+			// the walk's lowered arms under the host's arms-up run (gait-probe60: full run 240 ms after the host's, p90 520). That rate, both
+			// ways. Not for one fleeing a spot (FLEE_POS: 1 there too, the copy then ran ahead of it)
+			if(np.state == COOP_PED_FLEE_ENTITY && ped->m_rwObject)
+				for(int g = 0; g < 4; g++)
+					if(CAnimBlendAssociation *a = RpAnimBlendClumpGetAssociation(ped->GetClump(), gaitAnims[g])){
+						if(a->blendDelta > 0.0f && a->blendDelta < 3.0f) a->blendDelta = 3.0f;
+						else if(a->blendDelta < 0.0f && a->blendDelta > -3.0f) a->blendDelta = -3.0f;
+					}
+		}
 	}
 	CWorld::Add(ped);
+}
+
+// guest, after the world step (PostWorld, before the frame is drawn and sampled): each copy on a track (PlaceCopyPed) where the host's ped
+// is by now, extrapolated from the list at most 250 ms (a list that stops coming leaves it standing, not running off), plus what is left
+// of the offset it had when that list came. Only x and y: its height is the engine's (ground, steps). Its move speed set to the track's
+// so the engine's own code (collisions, the gait's root motion next frame) sees it moving
+void
+TrackRunningCopies(void)
+{
+	uint32 now = NowMs();
+	for(int i = 0; i < COOP_MIRROR_PEDS; i++){
+		MirrorPed *m = &guest.mirrorPeds[i];
+		if(!m->tracking) continue;
+		CPed *ped = m->ped;
+		if(!ped || m->owned || ped == proxy || ped->bInVehicle || ped->DyingOrDead()){
+			m->tracking = false;
+			continue;
+		}
+		int32 dt = (int32)(now - m->trackLast);
+		m->trackLast = now;
+		if(dt > 0) m->trackOfs *= expf(-dt/120.0f);
+		CVector target = m->trackPos + m->trackVel*(float)Clamp((int32)(now - m->trackAt), (int32)0, (int32)250);
+		CVector cur = ped->GetPosition();
+		CVector want = target + m->trackOfs;
+		CVector d = want - cur;
+		d.z = 0.0f;
+		if(d.Magnitude() > 3.0f){	// far off (pushed, blocked): on the track itself
+			m->trackOfs = CVector(0.0f, 0.0f, 0.0f);
+			want = target;
+		}
+		CWorld::Remove(ped);
+		ped->SetPosition(CVector(want.x, want.y, cur.z));
+		ped->m_vecMoveSpeed = m->trackVel*COOP_STEP_MS;
+		CWorld::Add(ped);
+	}
 }
 
 // guest: what the host's list says of a copy besides its pose: bleeding, scorched, the game's bit, can't be dragged out, its line, its
@@ -271,7 +360,7 @@ NpcPedEntry(const uint8 *q, uint32 now)
 	// at all within the budget and be warped in
 	bool atDoor = PuppetCarEntry(m, np, ped, pos, now);
 	ped->bUsesCollision = !atDoor;
-	PlaceCopyPed(m, np, ped, pos);
+	PlaceCopyPed(m, np, ped, pos, atDoor);
 	ApplyPedAnims(m, np);
 	ApplyPedFlags(m, np, ped);
 	ApplyHeldWeapon(m, np, ped);
@@ -889,7 +978,7 @@ FillNpcPed(CPed *p, NpcPed &e)
 	CPool<CPed,CPlayerPed> *pp = CPools::GetPedPool();
 	bool rider = p->bInVehicle && p->m_pMyVehicle && p->m_pMyVehicle->IsTrain();
 	e.id = pp->GetIndex(p);
-	e.model = p->GetModelIndex();
+	e.model = WireModelOf(p);
 	e.fade = (p->bFadeOut ? NPFADE_OUT : 0) | CoopPedArea(p) << NPFADE_AREA_SHIFT | CoopPedLostPart(p) << NPFADE_PART_SHIFT;
 	e.x = p->GetPosition().x;
 	e.y = p->GetPosition().y;
@@ -934,7 +1023,21 @@ FillNpcPed(CPed *p, NpcPed &e)
 			e.moveState = CoopMoveOfGait(g);
 		}
 	}
-	e.animGroup = p->m_leader && p->m_leader->IsPlayer() ? COOP_ANIMGRP_PLAYER : p->m_animGroup;
+	// the speed its walk/run/sprint plays at (see NpmSpeedCode): the copy's legs keep the host ped's cadence
+	int gaitGroup = -1;
+	if(p->m_rwObject && !p->DyingOrDead()){
+		CAnimBlendAssociation *best = nil;
+		for(int g = 1; g < 4; g++)
+			if(CAnimBlendAssociation *a = RpAnimBlendClumpGetAssociation(p->GetClump(), gaitAnims[g]))
+				if(a->blendAmount > 0.3f && (!best || a->blendAmount > best->blendAmount)) best = a;
+		if(best) e.moveState |= NpmSpeedCode(best->speed) << NPM_SPEED_SHIFT;
+		gaitGroup = best ? GameAssocGroup(best) : -1;
+		// VC: a group known per association and holding that gait (III keeps none: the ped's group)
+		if(best && !GameGroupHasAnim(gaitGroup, best->animId)) gaitGroup = -1;
+	}
+	// the walk style: the group the gait it is drawn with came from. Its m_animGroup can differ from it (a jogger's arms-up jog drawn
+	// from another group than the one the ped names), and the copy, made from that group, ran with its arms down
+	e.animGroup = gaitGroup >= 0 ? gaitGroup : p->m_leader && p->m_leader->IsPlayer() ? COOP_ANIMGRP_PLAYER : p->m_animGroup;
 	e.aimYaw = p->m_fRotationCur;
 	if((e.flags & NPF_FIRING) && p->m_pPointGunAt){	// shooting at something: the mirror's gun points there too (the tracer went along its heading)
 		CVector t = p->m_pPointGunAt->GetPosition();
@@ -972,7 +1075,7 @@ FillNpcVeh(CVehicle *v, NpcVeh &e)
 		CPed *o = k == 0 ? v->pDriver : v->pPassengers[k - 1];
 		if(o && IsProxyEntity(o)) o = nil;	// the guest's own avatar: the guest seats itself, mirroring it would show it twice
 		if(o && isHost && FindOwnedPed(o)) e.occOwned |= 1 << k;
-		e.occ[k] = o ? o->GetModelIndex() : -1;
+		e.occ[k] = o ? WireModelOf(o) : -1;
 		e.occId[k] = o ? CPools::GetPedRef(o) : -1;
 		e.occState[k] = o ? (o->m_nPedState & OCC_STATE_MASK) | (CoopOccShielded(o) ? OCC_SHIELD : 0) : 0;
 	}

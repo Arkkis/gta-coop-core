@@ -88,6 +88,19 @@ WalletHostTake(WalletHost &w, uint32 epoch, int32 given)
 	return d;
 }
 
+int32
+WalletApply(int32 balance, int32 d, int32 &owed)
+{
+	int64 b = (int64)balance + d;
+	if(b < 0){
+		owed += (int32)-b;
+		b = 0;
+	}
+	int64 pay = owed < b ? owed : b;
+	owed -= (int32)pay;
+	return (int32)(b - pay);
+}
+
 // ---------------------------------------------------------------- the packet head, the handshake and the tagged blocks
 bool
 CoopProtocolAgree(uint16 mine, uint16 mineMin, uint16 theirs, uint16 theirsMin, uint16 *common)

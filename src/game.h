@@ -9,6 +9,10 @@ void Log(const char *fmt, ...);
 void LogModules(void);	// once: every other module in the process (other mods, wrappers), for compatibility reports
 void CoreFrame(void);	// once per game frame, from the game's frame hook
 void CoreBeat(void);	// once per turn of the main loop, menus too (the game's timer update): the hang watch's heartbeat
+// each game frame, from the game's frame: a co-op session is on (hosting, joining or linked), so the game runs on while its window is in
+// the background (the exe's main loop would stop, and the link with it)
+void CoreKeepRunning(bool on);
+bool CoreInBackground(void);	// a session is on and another program's window has the focus: the player's keys are not for the game
 // after the hooks are placed: the test thread (focus, movies, COOP_WHERE)
 void CoreTestStart(void);
 // the CO-OP menu page's texts (CO_MENU, CO_HOST, CO_ONLN, CO_JOIN, CO_DISC, CO_BUG) for the game's text lookup, nil for any other key

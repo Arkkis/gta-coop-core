@@ -247,5 +247,9 @@
 		CCoop::SideMissionLaunched(m, P[0]);
 		CCoop::missionByGuest = s->m_coop.guestLocate && CCoop::IsHostLinked();
 		printf("[COOP] mission %d started by the %s\n", P[0], CCoop::missionByGuest ? "guest" : "host");
+		// the guest's trigger held its controls before the launch; the mission's own SET_PLAYER_CONTROL is never the guest's script, so its
+		// release never cleared this and the guest stayed frozen through the mission and after (shooting range, payphone hits, RC jobs)
+		if(CCoop::guestOnlyHold) printf("[COOP] mission %d takes over the guest's controls from its trigger: released\n", P[0]);
+		CCoop::guestOnlyHold = false;
 		break;
 	}

@@ -652,6 +652,16 @@ HostControlLock(void)
 	return hostScene;
 }
 
+// host: its scene, its script or the guest's own side mission or shop holds the guest's controls (CoopPacket.ctrlLock); not the
+// interior doors' script: its hold is the walking player's own, the other player plays on (the guest's movement stalled whenever
+// the host walked a door)
+bool
+GuestControlsHeld(void)
+{
+	return HostControlLock() || (CCoop::scriptHoldsPlayer && !CCoop::DoorScript()) || guestMissionHold || CCoop::guestOnlyHold
+		|| CCoop::GuestSideHold();
+}
+
 // both: the aim (locked on, free, first person or the crosshair) and the head's look, as act bits and angles
 static void
 FillAim(CoopPacket &p, CPlayerPed *pp)
@@ -738,10 +748,9 @@ FillActions(CoopPacket &p)
 {
 	p.act = 0;
 	p.moveState = FindPlayerPed() ? FindPlayerPed()->m_nMoveState : COOP_MOVE_NONE;
-	bool hostScene = HostControlLock();
 	p.area = CoopArea();	// each side its own: the host runs its pass around the guest in the guest's area
 	// a side mission the guest runs holds the guest only
-	p.ctrlLock = isHost && (hostScene || CCoop::scriptHoldsPlayer || guestMissionHold || CCoop::guestOnlyHold || CCoop::GuestSideHold());
+	p.ctrlLock = isHost && GuestControlsHeld();
 	p.letterbox = isHost && TheCamera.m_WideScreenOn;
 	p.session = hostSession;
 	p.peerSession = evPeerSession;
@@ -943,6 +952,12 @@ SanitizePacket(CoopPacket &p)
 			return false;
 	for(int i = 0; i < COOP_MAX_PROJ; i++)
 		if(p.proj[i].type && !(CoopFinite(p.proj[i].pos, 3) && CoopFinite(p.proj[i].vel, 3))) return false;
+	// finite but off the map would index past the sector grid where the position is placed
+	CoopToMap(&p.x);
+	CoopToMap(p.trainPos);
+	CoopToMap(p.pedPos);
+	for(int i = 0; i < COOP_MAX_PUSHED; i++) if(p.pushed[i].id1) CoopToMap(p.pushed[i].pos);
+	for(int i = 0; i < COOP_MAX_PROJ; i++) if(p.proj[i].type) CoopToMap(p.proj[i].pos);
 	// GiveWeapon places by the weapon's slot (none: no place), GetWeaponInfo is indexed by type
 	if(!CoopWeaponOK(p.weapon)) p.weapon = COOP_WEAPON_UNARMED;
 	if(p.guestSeat < 0 || p.guestSeat > COOP_VEH_SEATS - 1) p.guestSeat = 0;	// WarpSeat: pPassengers[seat - 1]
@@ -951,14 +966,14 @@ SanitizePacket(CoopPacket &p)
 	if(p.numAnims > COOP_MAX_ANIMS) p.numAnims = COOP_MAX_ANIMS;
 	if(p.clockMinutes < 0 || p.clockMinutes >= 24*60) p.clockMinutes = 12*60;
 	if(p.clockSeconds < 0 || p.clockSeconds > 59) p.clockSeconds = 0;
-	if(p.weatherOld < 0 || p.weatherOld > WEATHER_FOGGY) p.weatherOld = WEATHER_SUNNY;
-	if(p.weatherNew < 0 || p.weatherNew > WEATHER_FOGGY) p.weatherNew = WEATHER_SUNNY;
+	if(p.weatherOld < 0 || p.weatherOld > COOP_WEATHER_MAX) p.weatherOld = WEATHER_SUNNY;
+	if(p.weatherNew < 0 || p.weatherNew > COOP_WEATHER_MAX) p.weatherNew = WEATHER_SUNNY;
 	p.weatherInterp = Clamp(p.weatherInterp, 0.0f, 1.0f);
 	if(p.area > COOP_MAX_AREA) p.area = 0;	// the main map
 	p.outfit[sizeof(p.outfit) - 1] = '\0';
 	p.skin[sizeof(p.skin) - 1] = '\0';
 	if(p.vehModel < -1 || p.vehModel >= MODELINFOSIZE) p.vehModel = -1;
-	if(p.radio != COOP_RADIO_NONE && p.radio >= NUM_RADIOS) p.radio = COOP_RADIO_NONE;
+	if(p.radio != COOP_RADIO_NONE && p.radio > RADIO_OFF) p.radio = COOP_RADIO_NONE;	// off (and III's police band past it) are stations too
 	if(p.hostFps != COOP_FPS_LOW && p.hostFps != COOP_FPS_HIGH) p.hostFps = 0;
 	if(p.wanted < 0 || p.wanted > 6) p.wanted = 0;
 	if(p.moveState > COOP_MOVE_SPRINT) p.moveState = COOP_MOVE_STILL;
@@ -1182,9 +1197,11 @@ HandleStatePacket(const uint8 *buf, int n)
 		host.guestMoneyNewest = w.newest;
 		if(restart)
 			printf("[COOP] wallet: guest's count restarts at %d (%s)\n", p.moneyGiven, d ? "a new count: applied" : "seen before: adopted");
-		if(d){
-			CWorld::Players[0].m_nMoney = Max(0, CWorld::Players[0].m_nMoney + d);
-			printf("[COOP] wallet: guest %+d, balance %d\n", d, CWorld::Players[0].m_nMoney);
+		int32 owedBefore = host.guestMoneyOwed;
+		if(d || owedBefore){
+			CWorld::Players[0].m_nMoney = WalletApply(CWorld::Players[0].m_nMoney, d, host.guestMoneyOwed);
+			if(d || owedBefore != host.guestMoneyOwed)
+				printf("[COOP] wallet: guest %+d, balance %d, owed %d\n", d, CWorld::Players[0].m_nMoney, host.guestMoneyOwed);
 		}
 	}
 	otherClaim = p.claimVeh;
@@ -1260,8 +1277,12 @@ Receive(void)
 		// the host answered from another address of its own (two interfaces on one network, a hairpin NAT): its reply would be dropped as a
 		// stranger's and the join never link; taken once its version matches
 		bool otherAddr = match == 2 && !isHost && coopState == COOP_JOINING;
+		// the guest's address changed mid-session (a NAT rebind): its linked state packet (hello 0, its key's version) comes from a new
+		// address once the old one went quiet, and is taken from there instead of dropping the link. A restarted guest says hello and rejoins.
+		bool rebind = isHost && coopState == COOP_LINKED && match != 1 && !type && !head.hello && lastRecv
+			&& (int32)(ArrivedMs() - lastRecv) > COOP_STALL_MS;
 		// a stranger's packet goes before its version is read: else it would put VERSION MISMATCH on the screen every 10 s
-		if(HavePeer() && !otherAddr && match != 1){
+		if(HavePeer() && !otherAddr && !rebind && match != 1){
 			dbgBadPeer++;
 			continue;
 		}
@@ -1303,6 +1324,13 @@ Receive(void)
 			char was[32];
 			snprintf(was, sizeof(was), "%s", PeerAddr());
 			printf("[COOP] the host answers from %s, not %s: talking to that address\n", inet_ntoa(from.sin_addr), was);
+			AdoptPeer(from);
+		}
+		if(rebind){
+			char was[32];
+			snprintf(was, sizeof(was), "%s", PeerAddr());
+			printf("[COOP] the guest's address changed from %s to %s:%d mid-session: talking to that address\n", was,
+				inet_ntoa(from.sin_addr), ntohs(from.sin_port));
 			AdoptPeer(from);
 		}
 		dbgRecv++;

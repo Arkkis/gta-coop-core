@@ -8,6 +8,7 @@
 #include "coop_rules.h"
 
 static FILE *logFile;
+static char logName[MAX_PATH];	// its path (LogCap)
 
 void Log(const char *fmt, ...)
 {
@@ -32,6 +33,22 @@ RotateLogs(const char *log)
 	CoopLogSibling(prev2, sizeof(prev2), log, "prev2");
 	MoveFileExA(prev, prev2, MOVEFILE_REPLACE_EXISTING);
 	MoveFileExA(log, prev, MOVEFILE_REPLACE_EXISTING);
+}
+
+// Main thread, once a second (CoreBeat): a log past 256 MB is set aside as coop-asi.cut.log and a fresh one goes on (a 7 h session with the
+// audit lines on wrote 2 GB); the disk holds at most two parts, and the newest lines, the ones a crash is read from, are in the live one.
+void
+LogCap(void)
+{
+	if(!logFile || ftell(logFile) < (256L << 20)) return;
+	char cut[MAX_PATH];
+	CoopLogSibling(cut, sizeof(cut), logName, "cut");
+	Log("[COOP] the log reached 256 MB: this part is kept as %s, the session goes on in a fresh log", cut);
+	freopen("NUL", "wb", stdout);	// closes the log, so it can be moved
+	MoveFileExA(logName, cut, MOVEFILE_REPLACE_EXISTING);
+	logFile = freopen(logName, "wb", stdout);
+	if(logFile) setvbuf(logFile, nullptr, _IOFBF, 1 << 16);
+	Log("[COOP] log continued: its first part is %s", cut);
 }
 
 // Which exe this is, 0 = unknown (no hooks are placed): the PE header's entry point, as plugin-sdk's GetGameVersion reads it, against
@@ -73,6 +90,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 	RotateLogs(path);
 	// the shared co-op files log with printf; binary: text mode wrote "\r\n" and checks anchored at a line's end missed (blips_short_range)
 	logFile = freopen(path, "wb", stdout);
+	snprintf(logName, sizeof(logName), "%s", path);
 	// buffered: unbuffered, every line was a WriteFile, and under Wine a chatty log (COOP_QUIET=0 with
 	if(logFile) setvbuf(logFile, nullptr, _IOFBF, 1 << 16);
 	// traffic, 200 lines a second) held frames 60-110 ms (ride_guest_drives_traffic); the hang watch flushes it 4 times a second, Log at once

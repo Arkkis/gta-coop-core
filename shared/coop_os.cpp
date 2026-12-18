@@ -296,6 +296,7 @@ CrashName(DWORD code)
 	case 0xC0000094: return "integer division by zero";
 	case 0xC0000096: return "privileged instruction";
 	case 0xC0000409: return "stack buffer overrun (security check)";
+	case 0xC000041D: return "user callback exception";
 	case 0xC0000374: return "heap corruption";
 	case 0xC0000006: return "page could not be read (disk)";
 	case 0xC0000017: return "out of memory";
@@ -643,6 +644,17 @@ CoopCrashInit(void)
 
 #endif
 
+static const char *
+FindLineStart(const char *s, const char *prefix)
+{
+	size_t n = strlen(prefix);
+	for(const char *p = s; p; p = strchr(p, '\n')){
+		if(*p == '\n') p++;
+		if(!strncmp(p, prefix, n)) return p;
+	}
+	return NULL;
+}
+
 // How the session in the previous log ended, said in the new one. Judged only for a log of a build that has the crash watch (its start line):
 // an older build wrote no exit line.
 void
@@ -654,7 +666,7 @@ CoopCrashPrevEnd(const char *prevLog)
 	size_t hn = fread(head, 1, sizeof(head) - 1, f);
 	head[hn] = 0;
 	for(size_t i = 0; i < hn; i++) if(!head[i]) head[i] = ' ';
-	bool watched = strstr(head, "[COOP] crash watch on") != NULL;
+	bool watched = FindLineStart(head, "[COOP] crash watch on") != NULL;
 	fseek(f, 0, SEEK_END);
 	long size = ftell(f);
 	long from = size > (long)sizeof(tail) - 1 ? size - ((long)sizeof(tail) - 1) : 0;
@@ -663,12 +675,12 @@ CoopCrashPrevEnd(const char *prevLog)
 	tail[tn] = 0;
 	fclose(f);
 	for(size_t i = 0; i < tn; i++) if(!tail[i]) tail[i] = ' ';
-	const char *crash = strstr(tail, "[COOP] CRASH");
-	if(!crash) crash = strstr(head, "[COOP] CRASH");
+	const char *crash = FindLineStart(tail, "[COOP] CRASH");
+	if(!crash) crash = FindLineStart(head, "[COOP] CRASH");
 	const char *hang = NULL;
-	for(const char *q = tail; (q = strstr(q, "[COOP] HANG")) != NULL; q++) hang = q;	// the last one
+	for(const char *q = FindLineStart(tail, "[COOP] HANG"); q; q = FindLineStart(q + 1, "[COOP] HANG")) hang = q;	// the last one
 	bool hangOver = hang && !strncmp(hang, "[COOP] HANG over", 16);
-	bool clean = strstr(tail, "[COOP] process exits normally") != NULL;
+	bool clean = FindLineStart(tail, "[COOP] process exits normally") != NULL;
 	char last[240];
 	last[0] = 0;
 	{	// its last line that says something

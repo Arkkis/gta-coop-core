@@ -120,6 +120,8 @@ CCoop::CanStartMission(void *script, bool hostCan)
 		why = "another contact's start is under way";
 	// the call's end makes the host unsafe and ends the letterbox: inside the mission's cutscene
 	else if(CPhoneInfo::bDisplayingPhoneMessage || CPhoneInfo::bPickingUpPhone) why = "the host is on a payphone call";
+	// the world runs on behind the host's menu while linked: a save made there would hold the guest's mission running (stuck on load)
+	else if(FrontEndMenuManager.m_bMenuActive) why = "the host is in the menu";
 	bool can = false;
 	if(!why){
 		// the guest reached the contact: its state, not the host's (the host walking into a car held the guest's start)

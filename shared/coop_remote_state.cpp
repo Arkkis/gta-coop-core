@@ -25,6 +25,15 @@ static const bool noPastRide = TestEnv("COOP_NOPASTRIDE") != nil;	// a passenger
 #define COOP_AV_WARP_M 10.0f
 #define COOP_AV_NO_MATRIX_SQ 0.25f
 #define COOP_AV_CARRY_MS 200
+// how much of the newest state's speed a carried pose still has: all of it while it is carried, none a carry later. The shown pose holds
+// still after COOP_AV_CARRY_MS, and a car that kept its speed was moved on by it here (SteadyPlacing) and pulled back, creeping and
+// snapping over a lag spike, and rammed what it met
+static float
+CarriedSpeedShare(uint32 show, uint32 t)
+{
+	int32 late = (int32)(show - t) - COOP_AV_CARRY_MS;
+	return late <= 0 ? 1.0f : Max(0.0f, 1.0f - (float)late/COOP_AV_CARRY_MS);
+}
 static AvState avBuf[32];
 static int avNewest = -1, avCount;
 static float avInterval = 33.0f, avLate = 30.0f, avLateDev = 10.0f;
@@ -151,8 +160,8 @@ HostCarShown(CMatrix &m, CVector &sp, CVector &tn)
 		float steps = Min(COOP_AV_CARRY_MS, Max(0, (int32)(show - a->t)))/COOP_STEP_MS;
 		SetMatrix9(m, a->vehMat);
 		m.GetPosition() = a->vehPos + a->vehSp*steps;
-		sp = a->vehSp;
-		tn = a->vehTn;
+		sp = a->vehSp*CarriedSpeedShare(show, a->t);
+		tn = a->vehTn*CarriedSpeedShare(show, a->t);
 	}
 	return true;
 }
@@ -456,8 +465,8 @@ CarShown(int32 id1, CMatrix &m, CVector &sp, CVector &tn, const CoopPushed **ent
 			TurnMatrix(m, w);
 		}
 		m.GetPosition() = pa + sa*steps;
-		sp = sa;
-		tn = ta;
+		sp = sa*CarriedSpeedShare(show, a->t);
+		tn = ta*CarriedSpeedShare(show, a->t);
 	}
 	return true;
 }

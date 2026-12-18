@@ -227,7 +227,8 @@ struct NpcPed
 	int32 targetVeh;	// ... and which one (host vehicle handle), -1 otherwise
 	float aimYaw;	// while firing: where the gun points (at its target, else its heading)
 	uint16 sound;	// the line it is saying (CPed::m_queuedSound, SOUND_NO_SOUND when quiet): the mirror says it too
-	// its m_nMoveState (still/walk/run/sprint): the mirror's gait, instead of a speed threshold (which flapped at walking speed)
+	// low 3 bits (NPM_STATE_MASK): its m_nMoveState (still/walk/run/sprint): the mirror's gait, instead of a speed threshold (which
+	// flapped at walking speed); high 5 bits: the speed its walk/run/sprint anim plays at (NpmSpeedCode, 0 = none sent)
 	uint8 moveState;
 	// the walk style SetMoveAnim uses: m_animGroup (a script's SET_ANIM_GROUP_FOR_CHAR: 8-Ball, Misty), ASSOCGRP_PLAYER while it follows a
 	// player
@@ -245,6 +246,19 @@ struct NpcPed
 };
 
 static_assert(sizeof(NpcPed) == 60, "NpcPed grew: 12 of them no longer fit a packet");
+
+// NpcPed.moveState: the move state and its gait anim's playback speed in one byte (the struct has no room to grow). SetMoveAnim plays
+// each ped's walk/run at its own speed (1.2 - its random seed * 0.4, the leader's, 1.0 for mission chars): played at 1.0 on the copy,
+// its legs did not match its ground speed. Code k > 0: speed 0.5 + k*0.035 (0.535..1.585, steps of 3.5%)
+#define NPM_STATE_MASK 7
+#define NPM_SPEED_SHIFT 3
+static inline uint8
+NpmSpeedCode(float speed)
+{
+	int k = (int)((speed - 0.5f)/0.035f + 0.5f);
+	return (uint8)(k < 1 ? 1 : k > 31 ? 31 : k);
+}
+static inline float NpmSpeed(int code) { return 0.5f + code*0.035f; }
 
 // a car's doors (front left, front right, rear left, rear right); the seats a vehicle entry names (the driver and 3 passengers) and the
 // crew entry's seats 4-8 (COOP_VEH_SEATS in all); CoopPacket.radio on foot (no station) and CoopPacket.ammoSlot when no weapon slot goes

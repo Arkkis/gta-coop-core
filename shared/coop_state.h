@@ -35,6 +35,12 @@ struct MirrorPed {
 	CVector listPos;
 	bool taskTaken;
 	uint32 taskSent;
+	// walking/running on foot: followed every frame along the host's track (TrackRunningCopies), not pulled toward each list as it lands.
+	// trackPos where the list had it, trackVel its ground velocity (m/ms), trackAt the local time that position holds for, trackOfs where
+	// the copy was against that track when the list came (decays to nothing: no jump), trackLast the frame it was last moved
+	bool tracking;
+	CVector trackPos, trackVel, trackOfs;
+	uint32 trackAt, trackLast;
 };
 
 // hist/histAt: where the host had it at its own clock (the list's sentMs), oldest first: a moving one (the range's targets) is played back
@@ -180,6 +186,7 @@ struct CoopHost {
 	uint32 guestMoneyEpoch;	// the guest's count this total belongs to (CoopPacket.moneyEpoch)
 	// the latest count ever seen (WalletHost.newest; never reset: a newer count started at 0 and is applied whole)
 	uint32 guestMoneyNewest;
+	int32 guestMoneyOwed;	// spending the balance could not cover (WalletApply): taken from the next money in; kept through a lost link
 	float guestCarDmg;	// running total of weapon/explosion damage to the host's copy of the guest's car (CoopPacket.dmgToGuestCar)
 	int32 guestCarDmgVeh;	// the car that total is for: it restarts when the guest's car changes
 	// an event from a past life of the guest is being applied (ApplyEvent; held contacts carry it): its damage, nobody's crime
@@ -260,6 +267,7 @@ struct CoopHost {
 	struct { EvContact c; uint32 atLocal, arrived; bool oldLife; int32 veh; } contacts[16];
 	int numContacts;
 	struct {	// reset at every link start and when the guest restarts (ResetLink): what was compared with the last guest's state
+		bool joinerEventsSent;	// SendCut: GameJoinerEvents ran for this guest
 		PacketAge ownAge;	// HandleOwnPacket
 		// the newest owned-state packet's send time: an older one (reordered) would pair the wrong samples in the ring
 		uint32 ownSentLast; bool ownSentKnown;

@@ -745,9 +745,9 @@ ApplyOwnedCar(CoopHost::OwnedEnt &o, const OwnedPose &p)
 	v->AutoPilot.m_nCruiseSpeed = o.nv.cruise;
 	v->m_fHealth = o.nv.health*4.0f;	// its health and fire are the guest's (OwnsCarFire: it blows up there)
 	// blown up on the guest: the wreck here too, the blast as the guest's (its own blast has no culprit and never comes here)
-	if((o.nv.vflags & NVF_WRECKED) && v->GetStatus() != STATUS_WRECKED && v->IsCar()){
+	if((o.nv.vflags & NVF_WRECKED) && v->GetStatus() != STATUS_WRECKED && (v->IsCar() || v->IsBike() || v->IsBoat())){
 		printf("[COOP] owned car %d blew up on the guest: blowing up the copy\n", o.id);
-		((CAutomobile*)v)->BlowUpCar(GuestOutOfPlay() ? nil : host.sensor ? (CEntity*)host.sensor : (CEntity*)proxy);
+		v->BlowUpCar(GuestOutOfPlay() ? nil : host.sensor ? (CEntity*)host.sensor : (CEntity*)proxy);
 	}
 	if(o.nv.vfire && !v->m_pCarFire) gFireManager.StartFire(v, nil, 0.8f, false);
 	else if(!o.nv.vfire && v->m_pCarFire) v->m_pCarFire->Extinguish();
@@ -848,7 +848,7 @@ ApplyOwnedPed(CoopHost::OwnedEnt &o, const OwnedPose &p)
 		// seated: PED_DRIVING, which car deletion, carjacks and BlowUpCar ask for
 		ped->m_nPedState = ped->bInVehicle && ped->m_pMyVehicle ? COOP_PED_DRIVING : COOP_PED_NONE;
 		ped->m_fHealth = np.health;
-		uint8 ms = CoopMoveOK(np.moveState) ? np.moveState : (uint8)COOP_MOVE_STILL;
+		uint8 ms = CoopMoveOK(np.moveState & NPM_STATE_MASK) ? np.moveState & NPM_STATE_MASK : (uint8)COOP_MOVE_STILL;
 		bool changed = ped->m_nMoveState != ms;
 		ped->m_nMoveState = (eMoveState)ms;
 		if(np.animGroup < NUM_ANIM_ASSOC_GROUPS && ped->m_animGroup != (AssocGroupId)np.animGroup){
@@ -856,6 +856,7 @@ ApplyOwnedPed(CoopHost::OwnedEnt &o, const OwnedPose &p)
 			changed = true;
 		}
 		KeepGait(ped, ms, np.animA, np.animB, changed, o.id);
+		KeepGaitSpeed(ped, np.moveState >> NPM_SPEED_SHIFT);
 	}
 	ApplyPedAnims(&o.pm, np);
 	// burning on the guest: flames here (its health comes from the guest each frame)
@@ -1342,9 +1343,9 @@ CCoop::OwnsCarFire(CVehicle *v)
 		MirrorVeh *m = FindMirrorVeh(v);
 		return Predicting(v) || !m || m->owned;
 	}
-	// the guest's car and the cars it owns blow up on the guest (their health reaches 0 here after; the fire shows here from the owned
-	// state)
-	return !IsGuestCar(v) && !FindOwnedVeh(v);
+	// the car the guest drives and the cars it owns blow up on the guest (their health reaches 0 here after; the fire shows here from the
+	// owned state). A car the guest only rides in is the host's: it never burns out on the guest, and left to it it blew up as the guest got out
+	return v != GuestDrives() && !FindOwnedVeh(v);
 }
 
 // host: the copy of the guest's car is drawn a moment in the past, the host's cars now, so it touched cars the guest's car never met and the host's
