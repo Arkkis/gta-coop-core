@@ -131,6 +131,13 @@ CVehicle*
 MakeVehicle(int model, int extra1, int extra2)
 {
 	CVehicle *v;
+	// a variation from the other side, kept to the model info's six extras (0-5, -1 none): past them the engine indexes its atomics with it
+	if(extra1 < -2 || extra1 > 5 || extra2 < -2 || extra2 > 5){
+		static bool said;
+		if(!said){ said = true; printf("[COOP] car model %d: variation %d %d out of range: a random one (said once)\n", model, extra1, extra2); }
+		if(extra1 < -2 || extra1 > 5) extra1 = -2;
+		if(extra2 < -2 || extra2 > 5) extra2 = -2;
+	}
 	CVehicleModelInfo::SetComponentsToUse(extra1, extra2);	// the host's variation, not a fresh random one (-2: random)
 	if(CModelInfo::IsBoatModel(model))
 		v = new CBoat(model, MISSION_VEHICLE);
@@ -416,12 +423,23 @@ SeatedPeds(CVehicle *v, CPed *(&seated)[COOP_VEH_SEATS], int count)
 	for(int i = 0; i < count; i++) seated[i + 1] = v->pPassengers[i];
 }
 
+// a ped just warped in sits at its seat this frame: WarpPedIntoCar gives it the sitting pose at once but leaves it where it stood until its
+// next step (a warp after the world's step drew it sitting beside the car for a frame)
+static void
+SeatNow(CPed *ped)
+{
+	if(ped->bInVehicle && ped->m_pMyVehicle) RefitSeated(ped);
+}
+
 void
 WarpSeat(CPed *ped, CVehicle *v, int seat)	// 0 = driver, n = passenger slot n-1
 {
 	ped->m_objective = seat == 0 ? OBJECTIVE_ENTER_CAR_AS_DRIVER : OBJECTIVE_ENTER_CAR_AS_PASSENGER;
 	ped->WarpPedIntoCar(v);
-	if(seat == 0) return;
+	if(seat == 0){
+		SeatNow(ped);
+		return;
+	}
 	int want = seat - 1, at = PassengerSlotOf(v, ped, (int)ARRAY_SIZE(v->pPassengers));
 	// WarpPedIntoCar looks at the first four slots only (vanilla): a Coach's back rows
 	if(at < 0 && want >= 0 && want < v->m_nNumMaxPassengers && want < (int)ARRAY_SIZE(v->pPassengers) && !v->pPassengers[want]){
@@ -447,6 +465,7 @@ WarpSeat(CPed *ped, CVehicle *v, int seat)	// 0 = driver, n = passenger slot n-1
 	// the arms forward as if on a wheel
 	if(ped->m_rwObject) ped->StopNonPartialAnims();
 	if(ped->m_pVehicleAnim) ped->m_pVehicleAnim->SetCurrentTime(0.0f);
+	SeatNow(ped);
 }
 
 void
@@ -1259,7 +1278,18 @@ ReadPuppetState(CoopPacket &p)
 		p.seatIdx = 0;
 		if(sv->pDriver != me) p.seatIdx = PassengerSlotOf(sv, me, (int)ARRAY_SIZE(sv->pPassengers)) + 1;
 	}
-	CVehicle *dv = sv ? sv : (me->m_nPedState == COOP_PED_SEEK_CAR || me->EnteringCar()
+	// Seated, the door goes out only while it is part of getting in or out: the door closing after the get-in (3 s) and the exit.
+	// Sent all the time it was a fight: a passenger whose m_vehDoor names another seat's door (the driver's: it got in through it,
+	// was moved over) sent that door as its own, each side put the other's reading of it on its copy, a frame late each way, and a door
+	// swinging with the car banged open and shut for good
+	static uint32 seatedAt;
+	static CVehicle *seatedIn;
+	if(sv != seatedIn){
+		seatedIn = sv;
+		seatedAt = NowMs();
+	}
+	bool seatDoor = sv && ((int32)(NowMs() - seatedAt) < 3000 || me->m_nPedState == COOP_PED_EXIT_CAR);
+	CVehicle *dv = sv ? (seatDoor ? sv : nil) : (me->m_nPedState == COOP_PED_SEEK_CAR || me->EnteringCar()
 		|| me->m_nPedState == COOP_PED_CARJACK) ? me->m_carInObjective : nil;
 	if(dv && dv->m_vehType == VEHICLE_TYPE_CAR){
 		for(int i = 0; i < COOP_CAR_DOORS; i++) if(doorMap[i].comp == me->m_vehDoor) p.doorIdx = i;

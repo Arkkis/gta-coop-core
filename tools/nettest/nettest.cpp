@@ -106,15 +106,16 @@ static bool
 TestChannelOverflow(void)
 {
 	Side a, b; memset(&a.ch, 0, sizeof(a.ch)); memset(&b.ch, 0, sizeof(b.ch)); b.lost = 0; b.applied.clear();
-	for(int i = 0; i < 100; i++){ CoopEvent e; memset(&e, 0, sizeof(e)); e.kind = EV_HIT; e.hit.target = (int32)(a.ch.seq + 1); a.ch.Queue(e, 0); }	// the other side heard nothing meanwhile
+	const int queued = COOP_EVENT_QUEUE + 36;	// 36 more than the queue holds
+	for(int i = 0; i < queued; i++){ CoopEvent e; memset(&e, 0, sizeof(e)); e.kind = EV_HIT; e.hit.target = (int32)(a.ch.seq + 1); a.ch.Queue(e, 0); }	// the other side heard nothing meanwhile
 	CHECK(a.ch.count == COOP_EVENT_QUEUE, "the queue holds %d, not %d", a.ch.count, COOP_EVENT_QUEUE);
-	for(int step = 0; step < 50 && a.ch.count; step++){
+	for(int step = 0; step < 500 && a.ch.count; step++){
 		Pkt p = Packet(a, step);
 		b.lost += b.ch.Receive(p.base, p.ev, p.n, false, Apply, &b);
 		a.ch.Acked(b.ch.ackIn);
 	}
-	CHECK(b.lost == 100 - COOP_EVENT_QUEUE, "%d reported lost, not %d", b.lost, 100 - COOP_EVENT_QUEUE);
-	CHECK(b.applied.size() == COOP_EVENT_QUEUE && b.applied.front() == 100 - COOP_EVENT_QUEUE + 1 && b.applied.back() == 100, "after the loss: %zu applied, %u..%u", b.applied.size(), b.applied.empty() ? 0 : b.applied.front(), b.applied.empty() ? 0 : b.applied.back());
+	CHECK(b.lost == queued - COOP_EVENT_QUEUE, "%d reported lost, not %d", b.lost, queued - COOP_EVENT_QUEUE);
+	CHECK(b.applied.size() == COOP_EVENT_QUEUE && b.applied.front() == queued - COOP_EVENT_QUEUE + 1 && b.applied.back() == (uint32)queued, "after the loss: %zu applied, %u..%u", b.applied.size(), b.applied.empty() ? 0 : b.applied.front(), b.applied.empty() ? 0 : b.applied.back());
 	return true;
 }
 

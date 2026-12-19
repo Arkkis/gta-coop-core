@@ -17,12 +17,17 @@ How a crash gets from a player to the developer.
   A debug build watches only with `COOP_CRASHREPORT=1` (`send` or `no` answers by itself; `rundll32 <asi>,CoopCrashWatch show <log>` shows a log's report).
 
 ## Bug reports (`shared/coop_bugreport.cpp`)
-- REPORT BUG on the CO-OP page (main and pause menus, either player). From the pause menu a note box (200 characters, Enter sends,
-  Esc cancels); from the main menu it sends at once. The report (`CoopBugReportMake`) starts `coop bug report 1`, then `bug: <id>`
+- REPORT BUG on the CO-OP page (main and pause menus, either player) opens the crash handler's window beside the game
+  (`CoopBugReportOpen`: the watcher's rundll32 in `bug <id> <side> <joins> <pid> <log>` mode): the report word for word, a box for what
+  went wrong, Send / Don't send. Nothing is typed in the game, which runs on behind it (a fullscreen game goes to the taskbar and is
+  brought back when the window closes). The window never writes the live log: its last word goes to `coop-bug-said.txt`, which the game
+  reads, logs as `[COOP] bug report <id> (<side>, window): sent|not sent: ...` and deletes; its exit code says sent, not sent or closed.
+  Only `[crash] report=ask` (the default) opens it; otherwise, or when it cannot start, the report goes at once without a note. The report (`CoopBugReportMake`) starts `coop bug report 1`, then `bug: <id>`
   (16 hex digits, random), `side: host|guest|alone`, the same system, game, plugin and mods lines, the note, the crash and hang lines and
   the whole log, scrubbed like a crash report, up to about 1 MB (its last lines past that).
 - While linked, the id goes to the other game as `EV_BUG_REPORT` (`docs/WIRE.md`) and that game sends its own log under it, so both
-  land in one folder. Each sends in a thread of the watcher's code (`CoopBugReportStart`, `src/crashwatch.cpp`); the result is logged
+  land in one folder. The other game's log (and a test's note, `COOP_REPORTBUG`) is sent in a thread of the watcher's code (`CoopBugReportStart`,
+  `src/crashwatch.cpp`), no window; the result is logged
   `[COOP] bug report <id> (<side>, <bytes> bytes): sent|not sent: ...` and said on screen.
 - `[crash] report=off` turns REPORT BUG off too. A test build sends only with `COOP_CRASHREPORT` set; `COOP_CRASHURL` points it at a
   local `crashd.py` (scenario `report_bug`).

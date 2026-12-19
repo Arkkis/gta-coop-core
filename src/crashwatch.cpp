@@ -25,6 +25,12 @@
 #define COOP_CRASH_URL "https://crash.arkkis.com/v1/report"	// server/crashd.py, one for every game (docs/CRASHREPORTS.md)
 #endif
 #define COOP_CRASH_REPORT_FILE "coop-crash-report.txt"
+#define COOP_BUG_REPORT_FILE "coop-bug-report.txt"
+// the bug report window's last word (the server's answer or why not), for the game's log: the window never writes the live log, whose
+// own writes (stdout, not in append mode) would overwrite its lines
+#define COOP_BUG_SAID_FILE "coop-bug-said.txt"
+// how the bug report window ended: its process's exit code
+enum { BUGEXIT_SENT = 1, BUGEXIT_NOTSENT, BUGEXIT_CLOSED };
 #define COOP_CRASH_READ_MAX (8u * 1024 * 1024)	// a log's last bytes the report is made from (its first 256 KB too: the game and mod lines)
 #define COOP_CRASH_HEAD_BYTES (256u * 1024)
 
@@ -58,8 +64,9 @@ ReportUrl(char *out, size_t size)
 // ---- the game's side: start the watcher
 static char watchLog[MAX_PATH];	// this session's log
 
+// keep: the watcher's process handle, for the caller to wait on (the bug report window); else closed
 static bool
-StartWatcher(const char *mode, const char *log)
+StartWatcher(const char *mode, const char *log, HANDLE *keep = nullptr)
 {
 	char sys[MAX_PATH], self[MAX_PATH], cmd[3 * MAX_PATH + 64];
 	if(!GetSystemDirectoryA(sys, sizeof(sys))) return false;	// a 32-bit game gets the 32-bit rundll32 (SysWOW64) through the redirection
@@ -76,7 +83,8 @@ StartWatcher(const char *mode, const char *log)
 		return false;
 	}
 	CloseHandle(pi.hThread);
-	CloseHandle(pi.hProcess);
+	if(keep) *keep = pi.hProcess;
+	else CloseHandle(pi.hProcess);
 	return true;
 }
 
@@ -275,10 +283,11 @@ DialogProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 	return DefWindowProcW(w, msg, wp, lp);
 }
 
-// true: send (note: the player's words)
+// true: send (note: the player's words). bugId: a bug report (REPORT BUG on the CO-OP page), not a crash; joins: it sends this game's log
+// under the friend's report
 static bool
 AskPlayer(const std::string &report, int end, bool canSend, const char *savedAt, std::string &note,
-	HANDLE lines, bool haveCode, DWORD code)
+	HANDLE lines, bool haveCode, DWORD code, const char *bugId = nullptr, bool joins = false)
 {
 	WNDCLASSW wc = {};
 	wc.lpfnWndProc = DialogProc;
@@ -288,14 +297,19 @@ AskPlayer(const std::string &report, int end, bool canSend, const char *savedAt,
 	wc.lpszClassName = L"CoopCrashReport";
 	RegisterClassW(&wc);
 	const int W = 760, H = 600;
-	std::wstring title = WinWide(std::string(gameInfo.name) + " co-op: crash report");
+	std::wstring title = WinWide(std::string(gameInfo.name) + (bugId ? " co-op: bug report" : " co-op: crash report"));
 	HWND w = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, title.c_str(), WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
 		(GetSystemMetrics(SM_CXSCREEN) - W) / 2, (GetSystemMetrics(SM_CYSCREEN) - H) / 2, W, H, nullptr, nullptr, wc.hInstance, nullptr);
 	if(!w) return false;
-	AddLogLine(lines, COOP_CRASH_ASKED_LINE " shown to the player (exit code %s%08lx)", haveCode ? "0x" : "unseen ", (unsigned long)code);
+	if(!bugId)
+		AddLogLine(lines, COOP_CRASH_ASKED_LINE " shown to the player (exit code %s%08lx)", haveCode ? "0x" : "unseen ", (unsigned long)code);
 	HFONT ui = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
 	HFONT mono = CreateFontW(-13, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, FIXED_PITCH, L"Consolas");
-	std::string head = end == CRASHEND_FROZEN ? "The game stopped responding." : "The game crashed.";
+	std::string head = !bugId ? end == CRASHEND_FROZEN ? "The game stopped responding." : "The game crashed."
+		: joins ? "Your friend reported a bug: this sends your game's log with theirs, so the developer sees both sides. The game runs on"
+			" behind this window."
+		: "Report a bug: this report with your game's log goes to the developer (while you play together, your friend's game is asked"
+			" for its log too). The game runs on behind this window.";
 	head += " This report can help the developer fix it. Below is everything it holds, word for word: your name, your computer's"
 		" name, folders and network addresses (yours and your friends') were taken out.";
 	if(canSend) head += " Send it to the developer?";
@@ -313,8 +327,8 @@ AskPlayer(const std::string &report, int end, bool canSend, const char *savedAt,
 		crlf += c;
 	}
 	SetWindowTextW(box, WinWide(crlf).c_str());
-	WinControl(w, L"STATIC", L"What were you doing when it happened? (optional, sent with the report; leave out names)", 0, 12, ch - 122, cw, 18,
-		0, ui);
+	WinControl(w, L"STATIC", bugId ? L"What went wrong, and what were you doing? (sent with the report; leave out names)"
+		: L"What were you doing when it happened? (optional, sent with the report; leave out names)", 0, 12, ch - 122, cw, 18, 0, ui);
 	noteBox = WinControl(w, L"EDIT", L"", ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP, 12, ch - 102, cw, 54, ID_NOTE, ui);
 	EnableWindow(noteBox, canSend);
 	HWND send = WinControl(w, L"BUTTON", L"Send to the developer", BS_DEFPUSHBUTTON | WS_TABSTOP, rc.right - 12 - 300, ch - 38, 170, 28, ID_SEND, ui);
@@ -324,6 +338,7 @@ AskPlayer(const std::string &report, int end, bool canSend, const char *savedAt,
 	ShowWindow(w, SW_SHOWNORMAL);
 	BringWindowToTop(w);
 	SetForegroundWindow(w);
+	if(bugId && canSend) SetFocus(noteBox);	// the player came here to type
 	dialogDone = false;
 	dialogSend = false;
 	MSG m;
@@ -411,15 +426,94 @@ Watch(const char *args)
 	}
 }
 
+// a file beside the log: name in place of the log's own
+static void
+BesideLog(char *out, size_t size, const char *log, const char *file)
+{
+	snprintf(out, size, "%s", log);
+	char *slash = strrchr(out, '\\'), *fwd = strrchr(out, '/');
+	char *name = slash > fwd ? slash + 1 : fwd ? fwd + 1 : out;
+	snprintf(name, size - (name - out), "%s", file);
+}
+
+struct GameWindowFind { DWORD pid; HWND w; };
+static BOOL CALLBACK
+FindGameWindow(HWND w, LPARAM lp)
+{
+	GameWindowFind *f = (GameWindowFind *)lp;
+	DWORD p = 0;
+	GetWindowThreadProcessId(w, &p);
+	if(p != f->pid || !IsWindowVisible(w) || GetWindow(w, GW_OWNER)) return TRUE;
+	f->w = w;
+	return FALSE;
+}
+
+// the bug report window is done: the game's own window back in front (a fullscreen game went to the taskbar when the window opened)
+static void
+GameToFront(DWORD pid)
+{
+	GameWindowFind f = { pid, nullptr };
+	EnumWindows(FindGameWindow, (LPARAM)&f);
+	if(!f.w) return;
+	if(IsIconic(f.w)) ShowWindow(f.w, SW_RESTORE);
+	SetForegroundWindow(f.w);
+}
+
+// bug <id> <side> <joins> <pid> <log>: REPORT BUG's window, the game still running (CoopBugReportOpen); the exit code says how it ended
+// (BUGEXIT_*), COOP_BUG_SAID_FILE beside the log the server's answer or why not
+static int
+BugWindow(const char *args)
+{
+	char id[2 * 8 + 1] = {}, side[8] = {};
+	int joins = 0, used = 0;
+	unsigned long pid = 0;
+	if(sscanf(args, "%16s %7s %d %lu %n", id, side, &joins, &pid, &used) < 4) return BUGEXIT_NOTSENT;
+	const char *log = args + used;
+	std::string text = ReadLog(log);
+	CoopCrashScrub scrub;
+	MachineScrub(scrub);
+	char system[160], url[512], saved[MAX_PATH], said[256] = "";
+	SystemLine(system, sizeof(system));
+	ReportUrl(url, sizeof(url));
+	std::string report = CoopBugReportMake(text.c_str(), id, side, system, "", scrub);
+	std::string note;
+	bool send = AskPlayer(report, CRASHEND_CLEAN, url[0] != 0, COOP_BUG_REPORT_FILE " in the game's folder", note, INVALID_HANDLE_VALUE,
+		false, 0, id, joins != 0);
+	if(!note.empty()) report = CoopBugReportMake(text.c_str(), id, side, system, note.c_str(), scrub);	// the note after the head lines
+	BesideLog(saved, sizeof(saved), log, COOP_BUG_REPORT_FILE);
+	FILE *f = fopen(saved, "wb");
+	if(f){
+		fwrite(report.data(), 1, report.size(), f);
+		fclose(f);
+	}
+	int result = BUGEXIT_CLOSED;
+	if(!send) snprintf(said, sizeof(said), "the player closed the window without sending (%u bytes, note of %u)", (unsigned)report.size(),
+		(unsigned)note.size());
+	else{
+		bool ok = SendReport(url, report, said, sizeof(said));
+		result = ok ? BUGEXIT_SENT : BUGEXIT_NOTSENT;
+		size_t n = strlen(said);
+		snprintf(said + n, sizeof(said) - n, " (%u bytes, note of %u)", (unsigned)report.size(), (unsigned)note.size());
+	}
+	BesideLog(saved, sizeof(saved), log, COOP_BUG_SAID_FILE);
+	f = fopen(saved, "wb");
+	if(f){
+		fputs(said, f);
+		fclose(f);
+	}
+	GameToFront((DWORD)pid);
+	return result;
+}
+
 extern "C" void CALLBACK
 CoopCrashWatch(HWND, HINSTANCE, LPSTR args, int)
 {
+	if(args && !strncmp(args, "bug ", 4)) ExitProcess((UINT)BugWindow(args + 4));	// rundll32's own exit code says nothing
 	if(args) Watch(args);
 }
 
 // ---- the bug report (pause CO-OP page, REPORT BUG): this game's log, scrubbed, sent from a thread of the game itself; the partner's
 // game sends its own under the same id (shared/coop_bugreport.cpp)
-#define COOP_BUG_REPORT_FILE "coop-bug-report.txt"
 #define COOP_BUG_ID_BYTES 8
 static struct {
 	char id[2 * COOP_BUG_ID_BYTES + 1];
@@ -460,22 +554,27 @@ BugThread(LPVOID)
 	return 0;
 }
 
+// a new report's id, random (the server groups the two games' reports by it)
+static void
+NewBugId(char *id, size_t idSize)
+{
+	typedef BOOLEAN (WINAPI *GenRandomFn)(PVOID, ULONG);
+	HMODULE adv = LoadLibraryA("advapi32.dll");
+	GenRandomFn gen = adv ? (GenRandomFn)(void*)GetProcAddress(adv, "SystemFunction036") : nullptr;
+	unsigned char bytes[COOP_BUG_ID_BYTES] = {};
+	if(!gen || !gen(bytes, sizeof(bytes))){
+		LARGE_INTEGER t;
+		QueryPerformanceCounter(&t);
+		for(int i = 0; i < COOP_BUG_ID_BYTES; i++) bytes[i] = (unsigned char)((t.QuadPart >> (i * 8)) ^ (GetCurrentProcessId() * 131 + i));
+	}
+	for(int i = 0; i < COOP_BUG_ID_BYTES && 2 * i + 2 < (int)idSize; i++) snprintf(id + 2 * i, 3, "%02x", bytes[i]);
+}
+
 bool
 CoopBugReportStart(char *id, size_t idSize, const char *side, const char *note)
 {
 	if(InterlockedCompareExchange(&bug.busy, 1, 0) != 0) return false;
-	if(!id[0]){	// a new report: its id, random (the server groups the two games' reports by it)
-		typedef BOOLEAN (WINAPI *GenRandomFn)(PVOID, ULONG);
-		HMODULE adv = LoadLibraryA("advapi32.dll");
-		GenRandomFn gen = adv ? (GenRandomFn)(void*)GetProcAddress(adv, "SystemFunction036") : nullptr;
-		unsigned char bytes[COOP_BUG_ID_BYTES] = {};
-		if(!gen || !gen(bytes, sizeof(bytes))){
-			LARGE_INTEGER t;
-			QueryPerformanceCounter(&t);
-			for(int i = 0; i < COOP_BUG_ID_BYTES; i++) bytes[i] = (unsigned char)((t.QuadPart >> (i * 8)) ^ (GetCurrentProcessId() * 131 + i));
-		}
-		for(int i = 0; i < COOP_BUG_ID_BYTES && 2 * i + 2 < (int)idSize; i++) snprintf(id + 2 * i, 3, "%02x", bytes[i]);
-	}
+	if(!id[0]) NewBugId(id, idSize);
 	snprintf(bug.id, sizeof(bug.id), "%s", id);
 	snprintf(bug.side, sizeof(bug.side), "%s", side);
 	bug.note = note ? note : "";
@@ -489,9 +588,75 @@ CoopBugReportStart(char *id, size_t idSize, const char *side, const char *note)
 	return true;
 }
 
+// REPORT BUG with [crash] report=ask: the crash handler's window (BugWindow, a watcher process) shows the report and takes the player's
+// note while the game runs on; the game does not wait for it (CoopBugReportResult hears how it ended). 1 opened, 0 a report is still
+// under way, -1 the window did not start (the caller sends without a note)
+static HANDLE bugWindow;
+int
+CoopBugReportOpen(char *id, size_t idSize, const char *side, bool joins)
+{
+	if(InterlockedCompareExchange(&bug.busy, 1, 0) != 0) return 0;
+	if(!id[0]) NewBugId(id, idSize);
+	snprintf(bug.id, sizeof(bug.id), "%s", id);
+	snprintf(bug.side, sizeof(bug.side), "%s", side);
+	char said[MAX_PATH];
+	BesideLog(said, sizeof(said), watchLog, COOP_BUG_SAID_FILE);
+	DeleteFileA(said);	// an earlier window's word is not this one's
+	fflush(stdout);	// the log as it is now, every line written: the window reads it
+	char mode[96];
+	snprintf(mode, sizeof(mode), "bug %s %s %d %lu", bug.id, bug.side, joins ? 1 : 0, (unsigned long)GetCurrentProcessId());
+	if(!StartWatcher(mode, watchLog, &bugWindow)){
+		bugWindow = nullptr;
+		InterlockedExchange(&bug.busy, 0);
+		return -1;
+	}
+	Log("[COOP] bug report %s (%s): the report window is open", bug.id, bug.side);
+	return 1;
+}
+
+// the window ended: its result for CoopBugReportResult, its word in the log
+static void
+BugWindowDone(void)
+{
+	DWORD code = 0;
+	if(!GetExitCodeProcess(bugWindow, &code)) code = BUGEXIT_NOTSENT;
+	CloseHandle(bugWindow);
+	bugWindow = nullptr;
+	char path[MAX_PATH];
+	BesideLog(path, sizeof(path), watchLog, COOP_BUG_SAID_FILE);
+	bug.said[0] = 0;
+	FILE *f = fopen(path, "rb");
+	if(f){
+		size_t n = fread(bug.said, 1, sizeof(bug.said) - 1, f);
+		bug.said[n] = 0;
+		fclose(f);
+		DeleteFileA(path);
+	}
+	if(!bug.said[0]) snprintf(bug.said, sizeof(bug.said), "the report window ended with code %lu", (unsigned long)code);
+	Log("[COOP] bug report %s (%s, window): %s: %s", bug.id, bug.side, code == BUGEXIT_SENT ? "sent" : "not sent", bug.said);
+	InterlockedExchange(&bug.result, code == BUGEXIT_SENT ? 1 : code == BUGEXIT_CLOSED ? 2 : -1);
+	InterlockedExchange(&bug.busy, 0);
+}
+
+#ifdef COOP_TESTHOOKS
+// test only: the report window (another process) as a player would use it: the note typed, then Send or Don't send
+bool
+CoopBugReportTestPress(bool send, const char *note)
+{
+	HWND w = FindWindowW(L"CoopCrashReport", nullptr);
+	if(!w) return false;
+	HWND box = GetDlgItem(w, ID_NOTE), button = GetDlgItem(w, send ? ID_SEND : ID_DONT);
+	if(!box || !button) return false;
+	if(note) SendMessageW(box, WM_SETTEXT, 0, (LPARAM)WinWide(note).c_str());
+	PostMessageW(button, BM_CLICK, 0, 0);
+	return true;
+}
+#endif
+
 int
 CoopBugReportResult(char *out, size_t size)
 {
+	if(bugWindow && WaitForSingleObject(bugWindow, 0) == WAIT_OBJECT_0) BugWindowDone();
 	LONG r = InterlockedExchange(&bug.result, 0);
 	if(r) snprintf(out, size, "%s", bug.said);
 	return (int)r;

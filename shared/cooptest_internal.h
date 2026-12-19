@@ -114,12 +114,12 @@ StepFnType Step_tp, Step_toother, Step_enter, Step_exit, Step_spawn, Step_spawnp
 	Step_siren, Step_fling, Step_specialchar, Step_hurtped, Step_guesthit, Step_hitcar, Step_horn, Step_cannon, Step_drive, Step_handbrake,
 	Step_burns, Step_fire, Step_arm, Step_shootobj, Step_detonate, Step_auto, Step_launch, Step_launchguest, Step_launchmenu, Step_aimlock,
 	Step_timer, Step_cutskip, Step_wake, Step_cue, Step_blips, Step_tpguest, Step_fkey, Step_clock, Step_ground, Step_loaded, Step_tophone,
-	Step_lid, Step_helptext, Step_nowtext, Step_money, Step_shot, Step_wanted, Step_guestwanted, Step_listobj, Step_logglobal,
+	Step_lid, Step_helptext, Step_nowtext, Step_money, Step_shot, Step_wanted, Step_guestwanted, Step_listobj, Step_carsin, Step_logglobal,
 	Step_setglobal, Step_toobj, Step_shoot, Step_cross, Step_scripthide, Step_engineshow, Step_key, Step_toblip_2, Step_grenade, Step_say,
 	Step_where, Step_scriptdriver, Step_hide, Step_armalarm, Step_seatfire;
 // cooptest_cars.cpp
 HookFn Hook_COOP_LOCALCAR, Hook_Soak, Hook_COOP_HITGUESTCAR, Hook_AuditSkyJumps, Hook_AuditHostCars, Hook_COOP_PEDCARLOG,
-	Hook_COOP_VEHSTATE, Hook_COOP_HOSTREVERSE, Hook_COOP_HOSTCANNON, Hook_COOP_TURRETMOUSE, Hook_COOP_DRIVEGUN, Hook_COOP_DRIVEFIRE,
+	Hook_COOP_VEHSTATE, Hook_COOP_DOORLOG, Hook_COOP_HOSTREVERSE, Hook_COOP_HOSTCANNON, Hook_COOP_TURRETMOUSE, Hook_COOP_DRIVEGUN, Hook_COOP_DRIVEFIRE,
 	Hook_COOP_AUTODRIVE, Hook_COOP_FLIPMYCAR, Hook_COOP_HOSTGAS, Hook_COOP_TESTDETONATE, Hook_COOP_HORN, Hook_COOP_RADIOKEY,
 	Hook_COOP_DRIVEBY, Hook_COOP_CARGUN, Hook_COOP_GOD, Hook_HoldRcCar, Hook_HoldHandbrake, Hook_DriveTo, Hook_COOP_DELETEGUESTCAR,
 	Hook_COOP_TESTDETONATOR, Hook_COOP_PROOFCAR, Hook_COOP_TESTHORNCHECK, Hook_COOP_SCRIPTCAR, Hook_COOP_BOMBTEST, Hook_COOP_ROADBLOCKS,
@@ -160,7 +160,7 @@ HookFn Hook_COOP_STAGELOG, Hook_COOP_SKIPINTRO, Hook_COOP_KILLHOST, Hook_COOP_SK
 // cooptest_net.cpp
 HookFn Hook_COOP_POPLOG, Hook_COOP_DROPLINK, Hook_COOP_HOSTSKIP, Hook_COOP_WORLDLOG, Hook_COOP_HOSTPOP, Hook_COOP_MIRRORLOG,
 	Hook_COOP_CLOCK, Hook_COOP_SETWEATHER, Hook_COOP_WEATHERLOG, Hook_COOP_FPSSETTING, Hook_COOP_SETFPS, Hook_COOP_FPS, Hook_COOP_STALL,
-	Hook_COOP_FREECONTROLS, Hook_COOP_WARPHOLD, Hook_COOP_REPORTBUG, Hook_COOP_PAUSEMENU, Hook_COOP_PAUSEMENU_OPEN, Hook_COOP_LOADSLOT,
+	Hook_COOP_FREECONTROLS, Hook_COOP_WARPHOLD, Hook_COOP_REPORTBUG, Hook_COOP_REPORTBUGWIN, Hook_COOP_PAUSEMENU, Hook_COOP_PAUSEMENU_OPEN, Hook_COOP_LOADSLOT,
 	Hook_COOP_PRESAVE, Hook_COOP_CHEATSWITCHES, Hook_COOP_DISCONNECT, Hook_COOP_PAUSENEWGAME, Hook_COOP_TESTRESTART, Hook_COOP_WORLDOFF,
 	Hook_COOP_LATTEST, Hook_COOP_TESTSAVE;
 }	// namespace CoopTest

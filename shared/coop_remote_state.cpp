@@ -97,7 +97,11 @@ AvatarDelay(void)
 {
 	// the shown moment has a state on each side nearly always (a newer one has arrived); the full deviation and half interval would buy
 	// 30-40 ms of delay for the rare frame that now extrapolates a little (CarShown/AvatarAt carry on from the newest)
-	return (int32)Clamp(avLate + avLateDev*COOP_AV_DELAY_DEV_W + avInterval*COOP_AV_DELAY_INT_W, COOP_AV_DELAY_MIN_MS, COOP_AV_DELAY_MAX_MS);
+	// a lossy link: one packet interval more, so a single lost state still leaves one on each side of the shown moment (no carry, then a
+	// correction)
+	float lossCover = LinkLossy() ? avInterval : 0.0f;
+	return (int32)Clamp(avLate + avLateDev*COOP_AV_DELAY_DEV_W + avInterval*COOP_AV_DELAY_INT_W + lossCover, COOP_AV_DELAY_MIN_MS,
+		COOP_AV_DELAY_MAX_MS);
 }
 
 // where the avatar is at the shown moment, and the state whose anims it plays (with their age); false: nothing buffered, or not wanted

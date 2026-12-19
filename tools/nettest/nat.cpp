@@ -200,7 +200,67 @@ TestAddresses(void)
 	return true;
 }
 
+static bool
+TestPortMapping(void)
+{
+	const uint8_t nonce[COOP_PCP_NONCE] = { 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 11, 12 };
+	uint8_t req[COOP_PCP_MAP_LEN];
+	CoopPcpMapRequest(req, 0xC0A80105u, 27015, 7200, nonce);
+	CHECK(req[0] == 2 && req[1] == 1 && req[4] == 0 && req[5] == 0 && req[6] == 0x1C && req[7] == 0x20, "PCP head: version, MAP, lifetime");
+	CHECK(req[18] == 0xFF && req[19] == 0xFF && req[20] == 192 && req[21] == 168 && req[22] == 1 && req[23] == 5 && req[17] == 0,
+		"PCP client address ::ffff:192.168.1.5");
+	CHECK(memcmp(req + 24, nonce, COOP_PCP_NONCE) == 0 && req[36] == 17 && req[40] == 0x69 && req[41] == 0x87 && req[42] == 0x69
+		&& req[43] == 0x87, "PCP MAP: nonce, UDP, internal and suggested port 27015");
+	CHECK(req[54] == 0xFF && req[55] == 0xFF && req[56] == 0 && req[59] == 0, "PCP MAP: any external address (::ffff:0.0.0.0)");
+	// the router's success answer: the answer bit, result 0, 3600 s, port 40123 at 203.0.113.7
+	uint8_t ans[COOP_PCP_MAP_LEN];
+	memcpy(ans, req, sizeof(ans));
+	ans[1] = 0x81;
+	ans[3] = 0;
+	static const uint8_t life[] = { 0, 0, 0x0E, 0x10 }, outside[] = { 40123 >> 8, 40123 & 255 }, ip[] = { 203, 0, 113, 7 };
+	memcpy(ans + 4, life, 4);
+	memcpy(ans + 42, outside, 2);
+	memcpy(ans + 56, ip, 4);
+	CoopPortAnswer a;
+	CHECK(CoopPcpMapParse(ans, sizeof(ans), nonce, 27015, &a) && a.result == 0 && a.lifetime == 3600 && a.port == 40123
+		&& a.ip == 0xCB007107u, "PCP answer: result %d, %u s, port %u, ip %08x", a.result, a.lifetime, a.port, a.ip);
+	uint8_t other[COOP_PCP_NONCE] = { 0 };
+	CHECK(!CoopPcpMapParse(ans, sizeof(ans), other, 27015, &a), "PCP answer to another nonce taken");
+	CHECK(!CoopPcpMapParse(ans, sizeof(ans), nonce, 27016, &a), "PCP answer for another port taken");
+	CHECK(!CoopPcpMapParse(ans, 40, nonce, 27015, &a), "a cut PCP answer taken");
+	CHECK(!CoopPcpMapParse(req, sizeof(req), nonce, 27015, &a), "our own request taken as the answer");
+	ans[3] = 2;	// NOT_AUTHORIZED
+	CHECK(CoopPcpMapParse(ans, sizeof(ans), nonce, 27015, &a) && a.result == 2, "PCP refusal: result %d", a.result);
+	const uint8_t oldRouter[8] = { 0, 0x81, 0, 1, 0, 0, 0, 5 };	// NAT-PMP's "unsupported version" to a PCP request
+	CHECK(CoopPcpMapParse(oldRouter, sizeof(oldRouter), nonce, 27015, &a) && a.result == COOP_PCP_OLD, "NAT-PMP-only router not seen");
+	const uint8_t unsupp[24] = { 2, 0x81, 0, 1 };	// PCP's own UNSUPP_VERSION, cut short
+	CHECK(CoopPcpMapParse(unsupp, sizeof(unsupp), nonce, 27015, &a) && a.result == COOP_PCP_OLD, "PCP UNSUPP_VERSION not seen");
+	// NAT-PMP
+	uint8_t pm[COOP_PMP_MAP_LEN];
+	CoopPmpMapRequest(pm, 27015, 7200);
+	const uint8_t pmWant[COOP_PMP_MAP_LEN] = { 0, 1, 0, 0, 0x69, 0x87, 0x69, 0x87, 0, 0, 0x1C, 0x20 };
+	CHECK(memcmp(pm, pmWant, sizeof(pm)) == 0, "NAT-PMP UDP map request");
+	CoopPmpMapRequest(pm, 27015, 0);
+	CHECK(pm[6] == 0 && pm[7] == 0 && pm[8] == 0 && pm[11] == 0, "NAT-PMP removal: external port and lifetime 0");
+	uint8_t ar[COOP_PMP_ADDR_LEN];
+	CoopPmpAddressRequest(ar);
+	CHECK(ar[0] == 0 && ar[1] == 0, "NAT-PMP address request");
+	const uint8_t pmAns[16] = { 0, 129, 0, 0, 0, 0, 1, 0, 0x69, 0x87, 0x9C, 0xBB, 0, 0, 0x0E, 0x10 };
+	CHECK(CoopPmpMapParse(pmAns, sizeof(pmAns), 27015, &a) && a.result == 0 && a.port == 40123 && a.lifetime == 3600,
+		"NAT-PMP map answer: result %d, port %u, %u s", a.result, a.port, a.lifetime);
+	CHECK(!CoopPmpMapParse(pmAns, sizeof(pmAns), 27016, &a), "NAT-PMP answer for another port taken");
+	CHECK(!CoopPmpMapParse(pmAns, 12, 27015, &a), "a cut NAT-PMP answer taken");
+	const uint8_t pmNo[8] = { 0, 129, 0, 2, 0, 0, 1, 0 };
+	CHECK(CoopPmpMapParse(pmNo, sizeof(pmNo), 27015, &a) && a.result == 2, "NAT-PMP refusal: result %d", a.result);
+	const uint8_t addrAns[12] = { 0, 128, 0, 0, 0, 0, 1, 0, 198, 51, 100, 9 };
+	CHECK(CoopPmpAddressParse(addrAns, sizeof(addrAns), &a) && a.result == 0 && a.ip == 0xC6336409u, "NAT-PMP address: %08x", a.ip);
+	CHECK(!CoopPmpAddressParse(pmAns, sizeof(pmAns), &a), "a map answer taken as the address");
+	return true;
+}
+
 const NetTest natTests[] = {
+	{ "nat: PCP and NAT-PMP map requests and answers (success, refusal, other nonce or port, cut, a NAT-PMP-only router)",
+		TestPortMapping },
 	{ "nat: STUN request and answers (good, other txid, truncated, error, IPv6, random)", TestStun },
 	{ "nat: invite code round trip, loose typing, junk, key, topic and tag", TestInviteCode },
 	{ "nat: the signal line", TestSignalLine },

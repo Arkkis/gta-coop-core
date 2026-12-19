@@ -361,14 +361,40 @@ CCoop::GuestBusted(void)
 bool __cdecl
 GuestFailsMission(CRunningScript *s)
 {
+	// a fail held through a cutscene (below): this mission's, while the link stands. The guest's dead or arrested state does not last as
+	// long as an intro cutscene can (it respawns), so the fail is kept here and fires once the cutscene is over
+	// (another script's check leaves it alone; one held longer than any cutscene runs is stale: its mission ended some other way, and a
+	// mission launched since is a new run, even in the same slot under the same name)
+	static CRunningScript *heldFor;
+	static unsigned heldLaunch;
+	static char heldName[8];
+	static bool heldWasted;
+	static uint32 heldAt;
+	if(heldFor && (!CCoop::IsHostLinked() || (int32)(NowMs() - heldAt) > 300000 || heldLaunch != CCoop::missionLaunches)){
+		printf("[COOP] mission %.8s: the guest's held fail dropped (%s)\n", heldName,
+			heldLaunch != CCoop::missionLaunches ? "a mission was launched since" : "stale");
+		heldFor = nil;
+	}
+	bool mine = heldFor == s && !memcmp(heldName, s->m_abScriptName, sizeof(heldName));
 	bool wasted = CCoop::GuestWasted();
-	if(!wasted && !CCoop::GuestBusted()) return false;
+	bool busted = !wasted && CCoop::GuestBusted();
+	if(!wasted && !busted && mine){
+		wasted = heldWasted;
+		busted = !heldWasted;
+	}
+	if(!wasted && !busted) return false;
 	// a fail inside the mission's cutscene leaves its HAS_CUTSCENE_FINISHED loop with the cutscene never cleared: both players locked in it
 	if(CCutsceneMgr::IsRunning()){
 		static uint32 said;
 		if(CoopEvery(said, 2000)) printf("[COOP] mission %.8s: the guest's fail waits for the cutscene's end\n", s->m_abScriptName);
+		if(!mine) heldAt = NowMs();
+		heldFor = s;
+		heldLaunch = CCoop::missionLaunches;
+		memcpy(heldName, s->m_abScriptName, sizeof(heldName));
+		heldWasted = wasted;
 		return false;
 	}
+	if(mine) heldFor = nil;
 	printf("[COOP] mission %.8s failed: the guest was %s\n", s->m_abScriptName, wasted ? "wasted" : "busted");
 	// the host's own death fades in at its restart; the guest's leaves a faded-out host (the mission's start fade) black, and the guest with it
 	if(TheCamera.GetScreenFadeStatus() != FADE_0){

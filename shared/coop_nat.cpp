@@ -418,3 +418,104 @@ CoopInviteAddress(uint32_t upnpIp, bool upnpMapped, uint16_t gamePort, uint32_t 
 	}
 	return false;
 }
+
+// ---- PCP and NAT-PMP
+#define PCP_VERSION 2
+#define PCP_OP_MAP 1
+#define PCP_ANSWER 0x80
+#define PCP_UNSUPP_VERSION 1
+#define PCP_UDP 17
+#define PMP_OP_ADDR 0
+#define PMP_OP_UDP 1
+#define PMP_ANSWER 128
+
+// an IPv4 address as PCP's 16-byte IPv4-mapped IPv6 (::ffff:a.b.c.d)
+static void
+PutMapped(uint8_t *p, uint32_t ip)
+{
+	memset(p, 0, 10);
+	p[10] = p[11] = 0xFF;
+	Put32(p + 12, ip);
+}
+
+void
+CoopPcpMapRequest(uint8_t out[COOP_PCP_MAP_LEN], uint32_t clientIp, uint16_t port, uint32_t lifetime,
+	const uint8_t nonce[COOP_PCP_NONCE])
+{
+	memset(out, 0, COOP_PCP_MAP_LEN);
+	out[0] = PCP_VERSION;
+	out[1] = PCP_OP_MAP;
+	Put32(out + 4, lifetime);
+	PutMapped(out + 8, clientIp);
+	memcpy(out + 24, nonce, COOP_PCP_NONCE);
+	out[36] = PCP_UDP;
+	Put16(out + 40, port);
+	Put16(out + 42, port);	// the same port outside, when the router can
+	PutMapped(out + 44, 0);	// any external address
+}
+
+bool
+CoopPcpMapParse(const uint8_t *buf, int len, const uint8_t nonce[COOP_PCP_NONCE], uint16_t port, CoopPortAnswer *a)
+{
+	memset(a, 0, sizeof(*a));
+	// a NAT-PMP router answers a version it does not know in its own head: version 0, the opcode with the answer bit, result 1
+	if(len >= 4 && buf[0] == 0 && (buf[1] & PCP_ANSWER)){
+		a->result = COOP_PCP_OLD;
+		return true;
+	}
+	if(len < 4 || buf[0] != PCP_VERSION || buf[1] != (PCP_ANSWER | PCP_OP_MAP)) return false;
+	if(buf[3] == PCP_UNSUPP_VERSION){	// a short error answer may carry no opcode part
+		a->result = COOP_PCP_OLD;
+		return true;
+	}
+	if(len < COOP_PCP_MAP_LEN || memcmp(buf + 24, nonce, COOP_PCP_NONCE) != 0 || buf[36] != PCP_UDP || Get16(buf + 40) != port)
+		return false;
+	a->result = buf[3];
+	a->lifetime = Get32(buf + 4);
+	a->port = Get16(buf + 42);
+	static const uint8_t v4[12] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF };
+	if(memcmp(buf + 44, v4, sizeof(v4)) == 0) a->ip = Get32(buf + 56);
+	return true;
+}
+
+void
+CoopPmpMapRequest(uint8_t out[COOP_PMP_MAP_LEN], uint16_t port, uint32_t lifetime)
+{
+	memset(out, 0, COOP_PMP_MAP_LEN);
+	out[1] = PMP_OP_UDP;
+	Put16(out + 4, port);
+	Put16(out + 6, lifetime ? port : 0);	// a removal names no external port
+	Put32(out + 8, lifetime);
+}
+
+void
+CoopPmpAddressRequest(uint8_t out[COOP_PMP_ADDR_LEN])
+{
+	out[0] = 0;
+	out[1] = PMP_OP_ADDR;
+}
+
+bool
+CoopPmpMapParse(const uint8_t *buf, int len, uint16_t port, CoopPortAnswer *a)
+{
+	memset(a, 0, sizeof(*a));
+	if(len < 4 || buf[0] != 0 || buf[1] != (PMP_ANSWER | PMP_OP_UDP)) return false;
+	a->result = Get16(buf + 2);
+	if(a->result) return true;	// an error answer may be cut short
+	if(len < 16 || Get16(buf + 8) != port) return false;
+	a->port = Get16(buf + 10);
+	a->lifetime = Get32(buf + 12);
+	return true;
+}
+
+bool
+CoopPmpAddressParse(const uint8_t *buf, int len, CoopPortAnswer *a)
+{
+	memset(a, 0, sizeof(*a));
+	if(len < 4 || buf[0] != 0 || buf[1] != (PMP_ANSWER | PMP_OP_ADDR)) return false;
+	a->result = Get16(buf + 2);
+	if(a->result) return true;
+	if(len < 12) return false;
+	a->ip = Get32(buf + 8);
+	return true;
+}

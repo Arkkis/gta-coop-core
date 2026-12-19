@@ -1959,6 +1959,23 @@ Step_listobj(CPed *me, const char *verb, char *args)
 	}
 }
 
+// carsin:x1,y1,z1,x2,y2,z2: the vehicles standing in that box, counted (a script's clear of an area)
+void
+Step_carsin(CPed *me, const char *verb, char *args)
+{
+	float b[6] = {};
+	if(sscanf(args, "%f,%f,%f,%f,%f,%f", &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]) != 6) return;
+	auto *vp = CPools::GetVehiclePool();
+	int n = 0;
+	for(int i = 0; i < vp->GetSize(); i++){
+		CVehicle *v = vp->GetSlot(i);
+		if(!v) continue;
+		const CVector &p = v->GetPosition();
+		if(p.x >= b[0] && p.x <= b[3] && p.y >= b[1] && p.y <= b[4] && p.z >= b[2] && p.z <= b[5]) n++;
+	}
+	printf("[COOP] test: carsin: %d vehicle(s) in the box\n", n);
+}
+
 // logglobal:n[,n..] (host): prints the script globals $n (a mission's stage counters) as ints
 void
 Step_logglobal(CPed *me, const char *verb, char *args)

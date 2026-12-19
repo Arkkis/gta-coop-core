@@ -397,6 +397,28 @@ Hook_COOP_REPORTBUG(void)
 }
 
 bool
+Hook_COOP_REPORTBUGWIN(void)
+{
+	// test only: the menu's REPORT BUG (its window), then COOP_REPORTBUGPRESS=send|dont pressed in it 2 s later, the note typed first
+	static uint32 openedAt;
+	static bool pressed;
+	if(!getenv("COOP_REPORTBUGWIN")) return false;
+	if(!openedAt && coopState == COOP_LINKED && frames == EnvFrame("COOP_REPORTBUGWIN")){
+		CCoop::ReportBug(true);
+		openedAt = NowMs();
+	}
+	const char *press = getenv("COOP_REPORTBUGPRESS");
+	if(openedAt && press && !pressed && NowMs() - openedAt > 2000){
+		const char *note = getenv("COOP_REPORTBUGNOTE");
+		if(CoopBugReportTestPress(!strcmp(press, "send"), note ? note : "TEST REPORT")){
+			pressed = true;
+			printf("[COOP] test: report window: %s pressed\n", press);
+		}
+	}
+	return false;
+}
+
+bool
 Hook_COOP_PAUSEMENU(void)
 {
 	// test only: open the pause menu (for a frame grab)

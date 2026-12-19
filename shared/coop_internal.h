@@ -173,6 +173,9 @@ CoopPoolAlive(CPool<T, U> *pool, T *e, int32 ref)
 }
 // a car mission that goes after the player, up to the close-range handbrake block
 inline bool IsChaseMission(int mission) { return mission >= MISSION_RAMPLAYER_FARAWAY && mission <= MISSION_BLOCKPLAYER_HANDBRAKESTOP; }
+// a driving style from the other side, kept inside the engine's five (stop for cars ... stop for cars ignoring lights, 0-4: III's last one
+// is unproven, and a style past the ones it knows only misses its checks): past them, stop for cars
+inline eCarDrivingStyle CoopDrivingStyle(uint8 s) { return s <= 4 ? (eCarDrivingStyle)s : DRIVINGSTYLE_STOP_FOR_CARS; }
 inline bool PedAlive(CPed *p) { return CoopPoolAlive(CPools::GetPedPool(), p); }
 inline bool PedAlive(CPed *p, int32 ref) { return CoopPoolAlive(CPools::GetPedPool(), p, ref); }
 inline bool VehAlive(CVehicle *v) { return CoopPoolAlive(CPools::GetVehiclePool(), v); }
@@ -203,7 +206,7 @@ CoopMissionIp(uint32 ip)
 }
 
 // ---- coop.cpp: the link state machine, CCoop::Process, the menu, the other player's state
-#define COOP_TYPED_KEYS 128	// the key codes scanned for typed text: the address box and the bug report's note (ASCII)
+#define COOP_TYPED_KEYS 128	// the key codes scanned for typed text: the address box (ASCII)
 extern uint32 processStartMs;
 void ResetLink(void);
 extern bool coopAudit;	// COOP_AUDIT, read once at start (a getenv per use scans the whole environment every frame)
@@ -218,6 +221,8 @@ extern CoopPacket remote;
 // wall time the newest state packet's positions were true (its pingMs aged like NpcHeader.sentMs): the avatar extrapolates from there
 extern uint32 remoteAtMs;
 extern bool haveRemote;
+extern bool peerBye;	// the other side's bye came: the link drops this frame
+void SendBye(void);	// both, linked: the other side drops the link at once (a disconnect, a quit, a load)
 extern CCivilianPed *proxy;
 extern int32 proxyRef;
 extern float rttMs;
@@ -263,6 +268,9 @@ void QueueEvent(CoopEvent &e);	// into the event channel (seq and atMs are set h
 // pingMs)
 extern int32 peerClockOffset;
 void SendDue(uint32 now);
+void PaceFrame(uint32 now);	// each frame while linked: the link's counts and the send budget (coop_net.cpp)
+float PaceScale(void);	// the send budget's share of the full rate: 1 on a clear link, down to 0.25 on a congested one
+int LinkSummary(char *out, int cap);	// the link's counts and the budget for the COOP_NETSTATS line
 void Receive(void);
 const char *NetTypeName(uint32 magic);	// NetStats: a packet magic as its name in the net out line
 
@@ -300,9 +308,8 @@ void UpdateProxy(void);
 void UpdateSteal(void);
 
 // ---- coop_bugreport.cpp: REPORT BUG, this game's log and the other game's to the crash server
-void BugReportFrame(class CPad *pad);	// every frame: the note box's keys, a test's note, what became of the report
-bool BugReportLine(char *out, size_t size);	// the note box's line for the HUD; false while it is closed
-void BugReportTestNote(const char *note);	// test: report a bug with this note, no box
+void BugReportFrame(class CPad *pad);	// every frame: a test's note, what became of the report (and its window)
+void BugReportTestNote(const char *note);	// test: report a bug with this note, no window
 void ApplyBugReportEvent(const CoopEvent &e);	// EV_BUG_REPORT: the other game reported a bug, this one sends its log too
 
 // ---- coop_content.cpp: the data files and the mods, compared between the two games
@@ -338,6 +345,7 @@ struct AvState { uint32 t; CVector pos, vel; float heading; uint8 numAnims,
 #define COOP_AV_AGE_MAX_MS 300
 void DropAvatarStates(void);
 int32 AvatarDelay(void);
+bool LinkLossy(void);	// the other side's packets are being lost now (with hysteresis): AvatarDelay adds a packet interval
 // the avatar drawn at the moment AvatarDelay() behind: its place, heading and the state its animations are carried forward from
 bool AvatarAt(CVector &pos, float &heading, const AvState **animState, int32 &animAge);
 // guest, riding along: the host's car between two received states at the shown moment
@@ -453,6 +461,12 @@ struct CoopDoorMap
 	int door;
 };
 extern const CoopDoorMap doorMap[COOP_CAR_DOORS];
+#ifdef COOP_TESTHOOKS
+extern uint32 testRemoteDoorSets;	// test: the other player's door put on this game's car (COOP_DOORLOG)
+#endif
+#ifdef COOP_TESTHOOKS
+void DoorAudit(const char *who);	// COOP_DOORAUDIT=1: the door a player works through, on every change
+#endif
 void ApplyRemoteDoor(void);	// receiver: that door on this game's copy of the car
 float DoorRatio(CAutomobile *a, int door);
 void ReadDoors(CVehicle *v, uint8 *out);
@@ -491,6 +505,8 @@ void SendNpcs(void);
 void ShowPedShots(CPed *ped, MirrorPed *m, const NpcPed &np);
 void FillNpcPed(CPed *p, NpcPed &e);
 void FillNpcVeh(CVehicle *v, NpcVeh &e);
+void PackNpcVeh(NpcVehWire &w, const NpcVeh &e);	// a car to and from the list's compact record (the owned list's too)
+void UnpackNpcVeh(NpcVeh &e, const uint8 *q);
 
 // ---- coop_ownership.cpp: guest-owned peds and cars, the host's grants and take-backs, the task hand-off, the collision rules
 // ownership timings: a taken-back or freshly given-up car or ped is not asked for again for NOOWN_MS (NOOWN_GRANTED_MS if it had been
@@ -602,6 +618,7 @@ void HandleCutPacket(const uint8 *buf, int n);
 void HandleMiscPacket(const uint8 *buf, int n);
 void HandleTextPacket(const uint8 *buf, int n);
 void MissionStartFrame(void);	// each frame: a mission picked in the pause menu starts once the menu is closed
+void MissionApartFrame(void);	// coop_standin.cpp, each frame outside the scripts: says why a mission start was refused (both screens)
 // the guest draws at the host's draw distance (coop_script.cpp); coop.cpp gives it its own back after the link
 extern bool guestLodHeld;
 void SendCut(void);

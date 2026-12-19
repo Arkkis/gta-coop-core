@@ -664,6 +664,104 @@ CCoop::LawApart(void)
 	return (g - hostPed->GetPosition()).Magnitude2D() >= 60.0f || remote.area != (passActive ? passHostArea : CoopArea());
 }
 
+// Story missions start with both players together: a contact's trigger refuses while the other player is over COOP_MISSION_NEAR m away or
+// in another area (an interior). The trigger is one that launches a story mission: its LOAD_AND_LAUNCH_MISSION_INTERNAL comes a few commands
+// after CAN_PLAYER_START_MISSION (the main.scm triggers within 240 bytes in both games), and the mission it names is one of the game's story
+// missions (GameStoryMission); the save points and the phone ask it too and launch none. A side job, odd job, race, stadium event or
+// property sale starts with the players apart (the stadium's events refused the host on Ocean Beach, "Both players must be together", with
+// the guest 33 m off).
+// Vice City's property sales (VCPTBY, SKUMBY, ...) ask it every frame wherever the player is, before HAS_PICKUP_BEEN_COLLECTED on the
+// house's sale pickup: no contact, so no together rule (refused, they put "Both players must be together" on both screens every 5 s
+// anywhere on the map while the players were apart)
+// A trigger that asks before its locate (the stadium's evening events ask at any place, then look for the player at the entrance): the
+// asking player stands nowhere near that locate's spot, the trigger would launch nothing this frame, and a refusal said "Both players
+// must be together" on both screens every 5 s wherever the players were. *nearest: how far `me` is from the closest locate spot after the
+// question (a player variable, then three float numbers) before the launch, *hasAt: there is one. Every locate counts, not only the first
+// (a trigger that checks a car or a second marker first would have been judged by that spot).
+#define COOP_MISSION_NEAR 30.0f
+#define COOP_TRIGGER_NEAR 15.0f
+static bool
+TriggerLaunchesMission(CRunningScript *s, const CVector2D &me, float *nearest, bool *hasAt, int *mission)
+{
+	*hasAt = false;
+	*nearest = 0.0f;
+	*mission = -1;
+	uint32 ip = s->m_nIp;
+	if(ip >= SIZE_MAIN_SCRIPT - 3) return false;
+	uint32 end = Min(ip + 320u, (uint32)SIZE_MAIN_SCRIPT - 16);
+	for(uint32 i = ip; i < end; i++){
+		const uint8 *b = (const uint8*)&CTheScripts::ScriptSpace[i];
+		// HAS_PICKUP_BEEN_COLLECTED (0x0214, or its NOT) with a variable: a sale pickup decides, not a marker
+		if(b[0] == 0x14 && (b[1] & 0x7F) == 0x02 && (b[2] == 2 || b[2] == 3)) return false;
+		// a locate of the player (LOCATE_PLAYER_ANY_MEANS/ON_FOOT/IN_CAR, stopped or not, 2D 0x00EC-0x00F1 and 3D 0x00FE-0x0103, or their
+		// NOT): its opcode just before the variable. Not any command with a variable and three numbers (a teleport, SET_CHAR_COORDINATES)
+		uint16 op = i >= 2 ? (uint16)((b[-2] | b[-1] << 8) & 0x7FFF) : 0;
+		bool locate = (op >= 0x00EC && op <= 0x00F1) || (op >= 0x00FE && op <= 0x0103);
+		if(locate && (b[0] == 2 || b[0] == 3) && b[3] == 6 && b[8] == 6 && b[13] == 6){
+			CVector2D at;
+			memcpy(&at.x, b + 4, 4);
+			memcpy(&at.y, b + 9, 4);
+			float d = (me - at).Magnitude();
+			if(!*hasAt || d < *nearest) *nearest = d;
+			*hasAt = true;
+		}
+		// the opcode, then its number's type (1 int32, 2 global, 3 local, 4 int8, 5 int16): the mission it launches
+		if(b[0] == 0x17 && b[1] == 0x04 && b[2] >= 1 && b[2] <= 5){
+			int16 at;
+			memcpy(&at, b + 3, 2);
+			int32 n = 0;
+			if(b[2] == 1) memcpy(&n, b + 3, 4);
+			else if(b[2] == 4) n = (int8)b[3];
+			else if(b[2] == 5) n = at;
+			else if(b[2] == 2 && at >= 0 && (uint32)at + 4 <= SIZE_MAIN_SCRIPT) memcpy(&n, &CTheScripts::ScriptSpace[at], 4);
+			else if(b[2] == 3 && at >= 0 && at < NUM_LOCAL_VARS) n = s->m_anLocalVariables[at];
+			*mission = n;
+			return GameStoryMission(n);
+		}
+	}
+	return false;
+}
+
+static uint32 apartSayAt;	// a refused start's message is due (shown by MissionApartFrame, outside the script command)
+
+bool
+CCoop::MissionStartTogether(void *script, bool can)
+{
+	CRunningScript *s = (CRunningScript*)script;
+	if(!can || !IsHostLinked() || !s || s->m_bIsMissionScript) return can;
+	CVector g;
+	CPlayerPed *hostPed = RealHostPed();
+	if(!hostPed || !GuestWorldPos(&g)) return can;
+	float nearest;
+	bool hasAt;
+	int mission;
+	if(!TriggerLaunchesMission(s, CVector2D(s->m_coop.player == 2 ? g : hostPed->GetPosition()), &nearest, &hasAt, &mission)) return can;
+	if(hasAt && nearest > COOP_TRIGGER_NEAR) return can;	// at none of its spots: no start anyway
+	float d = (g - hostPed->GetPosition()).Magnitude();
+	bool sameArea = remote.area == (passActive ? passHostArea : CoopArea());
+	if(d <= COOP_MISSION_NEAR && sameArea) return true;
+	static uint32 said;
+	// always on (the trigger asks every frame while its player stands on the marker)
+	if(CoopEvery(said, 5000)){
+		printf("[COOP] %.8s at %u: no start of story mission %d for the %s: the players are %.0f m apart%s\n", s->m_abScriptName, s->m_nIp,
+			mission, s->m_coop.player == 2 ? "guest" : "host", d, sameArea ? "" : " (different areas)");
+		apartSayAt = NowMs() | 1;
+	}
+	return false;
+}
+
+void
+MissionApartFrame(void)
+{
+	if(!apartSayAt) return;
+	apartSayAt = 0;
+	if(!CCoop::IsHostLinked()) return;
+	uint8 was = CCoop::textFor;
+	CCoop::textFor = 0;	// both screens: the partner learns why too
+	Say("Both players must be together to start a story mission.");
+	CCoop::textFor = was;
+}
+
 // where the two players stand when they are apart, and whether the wanted level `w` is the guest's
 struct LawSides {
 	CVector guestPos, hostPos;
@@ -1858,7 +1956,8 @@ ApplyTestSeed(void)
 static void
 RestartLinkWithGame(void)
 {
-	// a load or new game while linked: carry on by itself
+	// a load or new game while linked: carry on by itself (the other side drops the link at once, not after the timeout)
+	SendBye();
 	bool wasHost = isHost && coopState >= COOP_HOSTING, wasGuest = !isHost && coopState >= COOP_JOINING;
 	menuMode = menuPending;
 	menuPending = 0;

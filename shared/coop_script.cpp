@@ -509,12 +509,17 @@ void GuestHostLetterbox(bool on) { hostLetterbox = on; }
 // the guest's held START_CUTSCENE (a start replayed before the cutscene's data had loaded, e.g. its models still streaming): the
 // exe would drop the start for ever; held here, it starts once the data has loaded
 static CutEv pendingCutStart;
+static uint8 gameJoin[sizeof(MiscGame)];	// MiscGame's halves as they came (ApplyGameHalf); a new link waits for both again
+static bool gameHalf[2];
+static bool guestCamFromHost;	// the camera here is the host's scripted one, replayed (CutCameraEvent), not a shop's or garage's of mine
 static uint32 pendingCutStartAt;
 // guest: the host's looping sounds, mission flag and HUD timer stay behind otherwise (restart: the engine destroyed the
 void
 GuestScriptLinkLost(bool restart)
 {	// sound objects already: only forgotten, they were deleted a second time and filled the 16 slots)
 	hostLetterbox = barsFromHost = false;
+	guestCamFromHost = false;
+	gameHalf[0] = gameHalf[1] = false;	// the old host's half would apply with the new one's
 	pendingCutStart.type = 0;
 	pendingCutStartAt = 0;
 	for(int i = 0; i < (int)ARRAY_SIZE(soundMap); i++){
@@ -821,7 +826,9 @@ static uint32 heldIslandAt, heldSceneAt;
 static bool
 SeesHostWorld(const CVector *at)
 {
-	if(CCutsceneMgr::HasLoaded() || CCutsceneMgr::IsRunning() || !TheCamera.m_bLookingAtPlayer) return true;
+	// a cutscene, or the host's scripted camera replayed here (not one of this game's own: a far guest's shop or garage camera saw
+	// nothing of the host's world, and took the host's load anyway)
+	if(CCutsceneMgr::HasLoaded() || CCutsceneMgr::IsRunning() || (!TheCamera.m_bLookingAtPlayer && guestCamFromHost)) return true;
 	CVector me = FindPlayerCoors();
 	if(haveRemote && (me - CVector(remote.x, remote.y, remote.z)).MagnitudeSqr() < 40.0f*40.0f) return true;
 	return at && (me - *at).MagnitudeSqr() < 200.0f*200.0f;
@@ -1272,14 +1279,17 @@ CutCameraEvent(const CutEv &e)
 	switch(e.type){
 	// scripted cutscenes are camera commands, not a cutscene file: the host's script camera, letterbox and control lock on the guest too
 	case CUT_CAMERA_FIXED:
+		guestCamFromHost = true;
 		TheCamera.SetCamPositionForFixedMode(CVector(e.x, e.y, e.z), CVector(e.tx, e.ty, e.tz));
 		break;
 	case CUT_CAMERA_AT_POINT:
+		guestCamFromHost = true;
 		TheCamera.TakeControlNoEntity(CVector(e.x, e.y, e.z), e.a, CAMCONTROL_SCRIPT);
 		break;
 	case CUT_CAMERA_AT_CAR: {
 		MirrorVeh *mv = FindMirrorVehById(e.id);
 		if(CCoop::GuestRcCamera(mv ? mv->veh : nil, e.a, e.id2)) break;	// the host's RC car: the guest's camera is on its own
+		guestCamFromHost = true;
 		TheCamera.TakeControl(mv ? mv->veh : nil, e.a, e.id2, CAMCONTROL_SCRIPT);
 		break; }
 	case CUT_CAMERA_AT_CHAR: case CUT_CAMERA_AT_PLAYER: {
@@ -1288,12 +1298,15 @@ CutCameraEvent(const CutEv &e)
 			MirrorPed *mp = FindMirrorPedById(e.id);
 			if(mp) at = mp->ped;
 		}
+		guestCamFromHost = true;
 		TheCamera.TakeControl(at, e.a, e.id2, CAMCONTROL_SCRIPT);
 		break; }
 	case CUT_RESTORE_CAMERA:
+		guestCamFromHost = false;
 		TheCamera.Restore();
 		break;
 	case CUT_RESTORE_CAMERA_JUMPCUT:
+		guestCamFromHost = false;
 		TheCamera.RestoreWithJumpCut();
 		break;
 	case CUT_WIDESCREEN:
@@ -1810,6 +1823,7 @@ void
 LaunchMissionScript(int n, bool byGuest, bool fromMenu)
 {
 	CCoop::lastLaunch = n;
+	CCoop::missionLaunches++;
 	CCoop::DropSide2();
 	CCoop::missionByGuest = byGuest;
 	menuMissionPending = fromMenu && n >= 0;
@@ -1937,8 +1951,9 @@ static bool miscFloor;	// this call is the 4 Hz one: every part goes
 // the misc lists' number: kept across links, the guest keeps its watermarks (guest.link.miscSeq) while it stays in this world through a
 // relink, and a restarted count would be dropped there as old
 static uint32 miscSeqOut;
-static uint32 miscKey[10], miscSentAt[10], hdrKey;
-static bool miscKeyKnown[10];
+#define MISC_GAME_A ((int)sizeof(MiscGame)/2)	// MiscGame's first half, part 5's bytes
+static uint32 miscKey[MISCPART_LAST + 1], miscSentAt[MISCPART_LAST + 1], hdrKey;
+static bool miscKeyKnown[MISCPART_LAST + 1];
 // the chunks of the host's radar blips (COOP_MISC_BLIPS each: III's 32 go in one, VC's 75 in three)
 static const uint8 blipParts[3] = { MISCPART_BLIPS0, MISCPART_BLIPS1, MISCPART_BLIPS2 };
 static_assert(NUMRADARBLIPS <= ARRAY_SIZE(blipParts)*COOP_MISC_BLIPS, "the blip chunks cannot carry every radar blip");
@@ -1961,7 +1976,7 @@ MiscPartKey(int part, const uint8 *body, int n, int entrySize, uint32 &key)
 	static uint8 tmp[COOP_MAX_PACKET];
 	if(part == MISCPART_CRANES || part == MISCPART_DRAWS) return false;	// cranes and the script's draws move every frame
 	memcpy(tmp, body, n*entrySize);
-	if(part == MISCPART_GARAGES) for(int i = 0; i < n; i++) ((MiscGarage*)tmp)[i].door = 0.0f;	// the door's position runs at 4 Hz; its state is the change
+	if(part == MISCPART_GARAGES || part == MISCPART_GARAGES2 || part == MISCPART_GARAGES3) for(int i = 0; i < n; i++) ((MiscGarage*)tmp)[i].door = 0.0f;	// the door's position runs at 4 Hz; its state is the change
 	if(part == MISCPART_BLIPS0 || part == MISCPART_BLIPS1 || part == MISCPART_BLIPS2) for(int i = 0; i < n; i++){	// an entity blip follows its entity: the position is not a change
 		MiscBlip &e = ((MiscBlip*)tmp)[i];
 		if(e.type == BLIP_CAR || e.type == BLIP_CHAR || e.type == BLIP_OBJECT) e.x = e.y = e.z = 0.0f;
@@ -1988,6 +2003,22 @@ SendMiscPart(MiscHeader &h, uint8 *out, int part, int n, int entrySize)	// the e
 		miscKeyKnown[part] = true;
 	}
 	miscSentAt[part] = now;
+	if(part == MISCPART_GAME){	// in two halves (MISCPART_GAME2 the second): whole it did not fit a 576-byte [net] mtu and never arrived
+		static uint8 half[sizeof(MiscHeader) + sizeof(MiscGame)];
+		const int a = MISC_GAME_A, b = (int)sizeof(MiscGame) - MISC_GAME_A;
+		h.n = 1;
+		h.part = MISCPART_GAME;
+		h.seq = ++miscSeqOut;
+		memcpy(half, &h, sizeof(h));
+		memcpy(half + sizeof(h), out + sizeof(h), a);
+		Out(half, sizeof(h) + a);
+		h.part = MISCPART_GAME2;
+		h.seq = ++miscSeqOut;
+		memcpy(half, &h, sizeof(h));
+		memcpy(half + sizeof(h), out + sizeof(h) + a, b);
+		Out(half, sizeof(h) + b);
+		return;
+	}
 	h.part = part;
 	h.n = n;
 	h.seq = ++miscSeqOut;
@@ -2066,15 +2097,28 @@ SendMiscGarages(MiscHeader &h, uint8 *out)
 		GameGarageWire(o, e.box, &e.pad);
 		e.door = o.m_fDoorPos;
 	}
-	SendMiscPart(h, out, MISCPART_GARAGES, n, sizeof(MiscGarage));
+	// in chunks of COOP_MISC_GARAGES, each its own part (a chunk with none is not sent: the guest applies each garage by its index)
+	static const int parts[] = { MISCPART_GARAGES, MISCPART_GARAGES2, MISCPART_GARAGES3 };
+	static_assert(3*COOP_MISC_GARAGES >= NUM_GARAGES, "three garage parts hold them all");
+	static MiscGarage all[NUM_GARAGES];
+	memcpy(all, g, n*sizeof(MiscGarage));
+	for(int c = 0; c < 3 && (c == 0 || c*COOP_MISC_GARAGES < n); c++){
+		int k = Min(n - c*COOP_MISC_GARAGES, COOP_MISC_GARAGES);
+		if(k < 0) k = 0;
+		memcpy(g, all + c*COOP_MISC_GARAGES, k*sizeof(MiscGarage));
+		SendMiscPart(h, out, parts[c], k, sizeof(MiscGarage));
+	}
 }
 
 // host: parts 2, 8 and 9, the script's radar blips (not the one that marks the guest)
 static void
 SendMiscBlips(MiscHeader &h, uint8 *out)
 {
-	static MiscBlip b[NUMRADARBLIPS];	// chunks of COOP_MISC_BLIPS go as parts 2, 8 and 9 (VC has 75 slots, too many for one packet)
-	int n = 0;
+	// chunks of COOP_MISC_BLIPS go as parts 2, 8 and 9 (VC has 75 slots, too many for one packet). A chunk holds the blips of its own
+	// slots (chunk c: slots c*COOP_MISC_BLIPS on), not a share of one packed list: the guest joins each chunk's last copy, and a packed list
+	// that shifted between two sends showed a blip twice or not at all, and rebuilt every blip (their arrows restarting)
+	static MiscBlip b[NUMRADARBLIPS];
+	int chunkN[(NUMRADARBLIPS + COOP_MISC_BLIPS - 1) / COOP_MISC_BLIPS] = {};
 	for(int i = 0; i < NUMRADARBLIPS; i++){
 		sRadarTrace &t = CRadar::ms_RadarTrace[i];
 		// not the host's own side job's blips either (its fare, its destination). friendBlip is the unique index, not the slot: compared to
@@ -2082,7 +2126,8 @@ SendMiscBlips(MiscHeader &h, uint8 *out)
 		if(!t.m_bInUse || t.m_eBlipType == BLIP_NONE || (friendBlip >= 0 && CRadar::GetActualBlipArrayIndex(friendBlip) == i)
 			|| CCoop::BlipHostOnly(i))
 			continue;
-		MiscBlip &e = b[n];
+		int c = i / COOP_MISC_BLIPS;
+		MiscBlip &e = b[c*COOP_MISC_BLIPS + chunkN[c]];
 		memset(&e, 0, sizeof(e));
 		e.type = t.m_eBlipType;
 		e.display = t.m_eBlipDisplay;
@@ -2103,10 +2148,10 @@ SendMiscBlips(MiscHeader &h, uint8 *out)
 		e.x = pos.x;
 		e.y = pos.y;
 		e.z = pos.z;
-		n++;
+		chunkN[c]++;
 	}
 	for(int c = 0; c < CoopChunks(NUMRADARBLIPS, COOP_MISC_BLIPS); c++){
-		int cn = CoopChunkLen(n, c, COOP_MISC_BLIPS);
+		int cn = chunkN[c];
 		memcpy(out + sizeof(h), b + c*COOP_MISC_BLIPS, cn*sizeof(MiscBlip));
 		SendMiscPart(h, out, blipParts[c], cn, sizeof(MiscBlip));	// an empty chunk still goes: the guest drops what it held there
 	}
@@ -2738,25 +2783,35 @@ ApplyText(const uint8 *body, int n)	// part 6: DISPLAY_TEXT lines
 }
 
 
+// parts 5 and 10: MiscGame's halves, applied once both came (each half then applies with the other's last copy; gameJoin, gameHalf)
 static void
-ApplyGame(const uint8 *body, int n)	// part 5
+ApplyGameHalf(int k, const uint8 *body)
 {
-	(void)n;
+	if(k == 0) memcpy(gameJoin, body, MISC_GAME_A); else memcpy(gameJoin + MISC_GAME_A, body, sizeof(MiscGame) - MISC_GAME_A);
+	gameHalf[k] = true;
+	if(!gameHalf[0] || !gameHalf[1]) return;
 	MiscGame gm;
-	memcpy(&gm, body, sizeof(gm));
+	memcpy(&gm, gameJoin, sizeof(gm));
+	static bool said;
+	if(!said){ said = true; printf("[COOP] game state from the host (missions passed %d, saves %u)\n", gm.missionsPassed, gm.saveSeq); }
 	GuestGameState(gm);
 }
+static void ApplyGameA(const uint8 *body, int n) { (void)n; ApplyGameHalf(0, body); }
+static void ApplyGameB(const uint8 *body, int n) { (void)n; ApplyGameHalf(1, body); }
 
 // The misc packet's parts, each sent as its own packet under the shared header: the entry struct (a packet must hold exactly
 // h.n of them), the most entries a part may carry, and what applies it on the guest.
 static const struct { int part; int entrySize; int maxN; void (*apply)(const uint8 *body, int n); } miscParts[] = {
-	{ MISCPART_GARAGES, sizeof(MiscGarage), NUM_GARAGES, ApplyGarages },
+	{ MISCPART_GARAGES, sizeof(MiscGarage), COOP_MISC_GARAGES, ApplyGarages },
+	{ MISCPART_GARAGES2, sizeof(MiscGarage), COOP_MISC_GARAGES, ApplyGarages },
+	{ MISCPART_GARAGES3, sizeof(MiscGarage), COOP_MISC_GARAGES, ApplyGarages },
 	{ MISCPART_BLIPS0, sizeof(MiscBlip), COOP_MISC_BLIPS, ApplyBlipChunk<0> },
 	{ MISCPART_BLIPS1, sizeof(MiscBlip), COOP_MISC_BLIPS, ApplyBlipChunk<1> },
 	{ MISCPART_BLIPS2, sizeof(MiscBlip), COOP_MISC_BLIPS, ApplyBlipChunk<2> },
 	{ MISCPART_SPHERES, sizeof(MiscSphere), MAX_NUM_SCRIPT_SPHERES, ApplySpheres },
 	{ MISCPART_DRAWS, sizeof(MiscDraw), COOP_MAX_DRAWS, ApplyDraws },
-	{ MISCPART_GAME, sizeof(MiscGame), 1, ApplyGame },
+	{ MISCPART_GAME, MISC_GAME_A, 1, ApplyGameA },
+	{ MISCPART_GAME2, (int)sizeof(MiscGame) - MISC_GAME_A, 1, ApplyGameB },
 	{ MISCPART_TEXT, sizeof(MiscText), COOP_MISC_TEXTS, ApplyText },
 };
 
@@ -2843,14 +2898,15 @@ static void
 HealStuckStates(void)
 {
 	// the held start of the host's cutscene: started once its data has loaded
+	// (the heals below go on meanwhile: a lost landing flag waited out the whole hold)
 	if(pendingCutStart.type){
 		if(!CCutsceneMgr::HasLoaded()){
 			if((int32)(NowMs() - pendingCutStartAt) > 10000) pendingCutStart.type = 0;
-			return;
+		}else{
+			pendingCutStart.type = 0;
+			CCutsceneMgr::ms_cutsceneLoadStatus = 1;
+			printf("[COOP] the host's cutscene's start held %u ms for its data: started\n", NowMs() - pendingCutStartAt);
 		}
-		pendingCutStart.type = 0;
-		CCutsceneMgr::ms_cutsceneLoadStatus = 1;
-		printf("[COOP] the host's cutscene's start held %u ms for its data: started\n", NowMs() - pendingCutStartAt);
 	}
 	// the landing animation's finish callback can be lost (anims reset on entry); bIsLanding then blocks every objective, so the guest can
 	// never enter a car

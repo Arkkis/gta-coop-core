@@ -483,9 +483,13 @@ Hook_COOP_TELEPORT(void)
 {
 	// test only: COOP_TELEPORT=x,y,z[,heading] at COOP_TELEPORT_AT (default 450), and a second move COOP_TELEPORT2 at COOP_TELEPORT2_AT
 	// (the guest only once it is in the host world, or it would be pulled back)
-	const char *tp = getenv("COOP_TELEPORT")
-		&& frames == (getenv("COOP_TELEPORT_AT") ? EnvFrame("COOP_TELEPORT_AT") : 450) ? getenv("COOP_TELEPORT")
-		: getenv("COOP_TELEPORT2") && getenv("COOP_TELEPORT2_AT") && frames == EnvFrame("COOP_TELEPORT2_AT") ? getenv("COOP_TELEPORT2")
+	// Each move once a process: a loaded save (or any restart while linked) sets "entered" again, and the move would then take the
+	// players off the save point the game just put them on
+	static bool moved1, moved2;
+	bool first = !moved1 && getenv("COOP_TELEPORT")
+		&& frames == (getenv("COOP_TELEPORT_AT") ? EnvFrame("COOP_TELEPORT_AT") : 450);
+	const char *tp = first ? getenv("COOP_TELEPORT")
+		: !moved2 && getenv("COOP_TELEPORT2") && getenv("COOP_TELEPORT2_AT") && frames == EnvFrame("COOP_TELEPORT2_AT") ? getenv("COOP_TELEPORT2")
 		: nil;
 	// a host that links late moves before
 	if(tp && FindPlayerPed()
@@ -503,6 +507,8 @@ Hook_COOP_TELEPORT(void)
 				TheCamera.SetCameraDirectlyBehindForFollowPed_CamOnAString();	// else the idle player turns back to the camera's direction
 			}
 			printf("[COOP] teleported to %.0f %.0f %.0f\n", x, y, z);
+			if(first) moved1 = true;
+			else moved2 = true;
 		}
 	}
 	return false;
@@ -514,7 +520,8 @@ Hook_COOP_GOTO(void)
 	// test only: COOP_GOTO=<spot>[,dx,dy] puts the player on a named test spot, on the ground, at COOP_GOTO_AT (default "entered":
 	// after the link, the guest in the host world; a fixed frame is a different moment at another frame rate). dx/dy shift it (two players
 	// on one spot). Spots: COOP_TEST_SPOTS (coop_game.h)
-	if(getenv("COOP_GOTO") && FindPlayerPed()
+	static bool moved;	// once a process, as COOP_TELEPORT: not again after a loaded save
+	if(!moved && getenv("COOP_GOTO") && FindPlayerPed()
 		&& frames == (getenv("COOP_GOTO_AT") ? EnvFrame("COOP_GOTO_AT") : TestFrame("COOP_GOTO_AT", "entered"))
 		&& (isHost || guest.guestActive)){
 		struct { const char *name; float x, y, z, heading; } spots[] = {
@@ -542,6 +549,7 @@ Hook_COOP_GOTO(void)
 			gotoFixedZ = fixedZ;
 			gotoSince = NowMs();
 			strcpy(gotoName, name);
+			moved = true;
 		}
 	}
 	return false;

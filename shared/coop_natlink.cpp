@@ -701,13 +701,14 @@ static void
 HostCodeFrame(void)
 {
 	uint32 upnpIp = 0;
-	bool mapped = CoopUpnpExternal(&upnpIp);
+	uint16 upnpPort = 0;
+	bool mapped = CoopUpnpExternal(&upnpIp, &upnpPort);
 	const StunServer *seen = NULL;
 	for(int i = 0; i < nat.stunCount && !seen; i++) if(nat.stun[i].ip) seen = &nat.stun[i];
 	uint32 ip;
 	uint16 port;
-	if(!CoopInviteAddress(upnpIp, mapped, (uint16)COOP_PORT, seen ? seen->ip : 0, seen ? seen->port : 0, &ip, &port)) return;
-	bool byRouter = mapped && ip == upnpIp && port == COOP_PORT;
+	if(!CoopInviteAddress(upnpIp, mapped, upnpPort, seen ? seen->ip : 0, seen ? seen->port : 0, &ip, &port)) return;
+	bool byRouter = mapped && ip == upnpIp && port == upnpPort;
 	if(!byRouter && !nat.symmetricSaid && nat.stunCount == 2 && nat.stun[0].ip && nat.stun[0].ip == nat.stun[1].ip
 		&& CoopNatSymmetric(nat.stun[0].port, nat.stun[1].port)){
 		nat.symmetricSaid = true;

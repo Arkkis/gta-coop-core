@@ -247,6 +247,40 @@ struct NpcPed
 
 static_assert(sizeof(NpcPed) == 60, "NpcPed grew: 12 of them no longer fit a packet");
 
+// The NPC list sends each entry in two parts (review: what changes every list and what hardly ever does; measured on a drive through
+// traffic, a ped's model, weapon, walk style, target car, health and interior changed in under 0.1 % of its listings, its position, heading
+// and gait in 75-95 %). The dynamic part goes every time the entry goes; the static part only when it changed (and in the lists of the
+// next NPC_STAT_HEAL_MS, for a lost packet) or NPC_STAT_FLOOR_MS since it last went (a late joiner, a loss past the healing). A dynamic
+// part says whether its static part follows (NPC_STAT_FOLLOWS) and which of its entity's static parts it goes with (the low bits: bumped
+// at each change), so the guest never makes or moves a mirror it has no static part for, and knows when the one it has is stale.
+#define NPC_STAT_FOLLOWS 0x80
+#define NPC_STAT_SEQ_MASK 0x7F
+#define COOP_WIRE_ANGLE 5000.0f	// an angle in radians (heading, aim): +-6.5, 0.0002 fine
+#define COOP_WIRE_PEDSPEED 1000.0f	// NpcPed.speed: +-32
+struct NpcPedDyn
+{
+	int32 id;
+	float x, y, z;
+	int16 heading, aimYaw;	// x COOP_WIRE_ANGLE
+	int16 speed;	// x COOP_WIRE_PEDSPEED
+	uint8 state, flags, moveState, shots, owner, ownerSeq;
+	uint8 stat;	// NPC_STAT_FOLLOWS | its static part's seq
+	uint8 pad;
+	int16 animA;
+	uint16 timeA, flagsA;
+	int16 animB;
+	uint16 timeB, flagsB;
+	uint16 sound;
+};
+static_assert(sizeof(NpcPedDyn) == 44, "NpcPedDyn has padding or grew");
+struct NpcPedStat
+{
+	int16 model, fade;
+	uint8 entryBits, weapon, animGroup, health;
+	int32 targetVeh;
+};
+static_assert(sizeof(NpcPedStat) == 12, "NpcPedStat has padding or grew");
+
 // NpcPed.moveState: the move state and its gait anim's playback speed in one byte (the struct has no room to grow). SetMoveAnim plays
 // each ped's walk/run at its own speed (1.2 - its random seed * 0.4, the leader's, 1.0 for mission chars): played at 1.0 on the copy,
 // its legs did not match its ground speed. Code k > 0: speed 0.5 + k*0.035 (0.535..1.585, steps of 3.5%)
@@ -310,7 +344,7 @@ struct NpcVeh
 // A vehicle as the NPC list carries it (the host's list is most of its upload: NpcVeh whole was 136 bytes a car). NpcVeh's fields up to
 // `colours` as they are, but an empty seat's model and handle and a missing variation part go as 0 (the value plus one), so the packet's
 // zero runs pack them away; forward and up at 1/32767 (right is their cross product), move and turn speed in fixed point. Position stays
-// in floats. The guest unpacks it into an NpcVeh (PackNpcVeh/UnpackNpcVeh); the owned-entity packet still carries NpcVeh whole.
+// in floats. The guest unpacks it into an NpcVeh (PackNpcVeh/UnpackNpcVeh); the guest's owned-entity packet carries it too.
 #define COOP_WIRE_AXIS 32767.0f	// a unit axis component
 #define COOP_WIRE_SPEED 4000.0f	// move speed per step: 8 a step (400 m/s) at most, 1.3 cm/s fine
 #define COOP_WIRE_TURN 16000.0f	// turn speed per step: 2 rad a step at most
@@ -337,6 +371,39 @@ struct NpcVehWire
 	uint8 health, vfire, style, cruise;
 };
 static_assert(sizeof(NpcVehWire) == 100, "NpcVehWire has padding or grew");
+
+// A car's two parts in the NPC list (as NpcPedDyn/NpcPedStat; measured: its seats, colours, variation, radio, lock, mission, style and
+// health changed in under 0.1 % of its listings, its place and speeds in 20-80 %). Moving doors, a bike's lean or a turret, the horn and
+// the flags (the host drives it, a warp) are in the dynamic part: they move with it, or must not wait for a static part. Fields as
+// NpcVehWire.
+struct NpcVehDyn
+{
+	int32 id;
+	float x, y, z;
+	int16 forward[3], up[3];
+	int16 sp[3];
+	int16 turn[3];
+	int16 gunLR, gunUD;
+	uint8 door[COOP_CAR_DOORS];
+	int8 steer;
+	uint8 horn, hornHeld, vflags, cannonOn, owner, ownerSeq;
+	uint8 stat;	// NPC_STAT_FOLLOWS | its static part's seq
+};
+static_assert(sizeof(NpcVehDyn) == 56, "NpcVehDyn has padding or grew");
+struct NpcVehStat
+{
+	int16 model;
+	int8 fade;
+	uint8 occOwned;
+	uint16 occ[COOP_ENTRY_SEATS];
+	uint32 occId[COOP_ENTRY_SEATS];
+	uint8 occState[COOP_ENTRY_SEATS];
+	int32 colours;
+	uint8 extras[2];
+	uint8 radio, lock, mission, health, vfire, style;
+	uint8 cruise, pad[3];
+};
+static_assert(sizeof(NpcVehStat) == 48, "NpcVehStat has padding or grew");
 
 // A car's seats past NpcVeh.occ's four (the Coach seats eight passengers: its back rows were never mirrored) and the lines its seated
 // peds say (a seated ped is never in the ped list, so NpcPed.sound never carried them). After the vehicles of a list packet, one for each
@@ -464,7 +531,10 @@ struct CoopPacket
 	uint8 radio;		// radio station of the car the sender sits in, 0xFF on foot (the driver's choice reaches the other side's copy)
 	// hidden: bit 0 the script made the sender's player invisible (SET_PLAYER_VISIBLE 0): so is its avatar; bits 1-7 the power of its last
 	// throw x100 (0 none yet)
-	uint8 hidden, hiddenPad[3];
+	uint8 hidden;
+	uint8 revive;		// REV_* below: the host's revive setting and whether it applies now, the sender down or giving CPR
+	uint8 downLeft;		// the sender is down: seconds before it bleeds out
+	uint8 reviveSeq;	// revives the sender has completed (a new value: the down player it worked on gets up)
 	// host: when this game of its started (CCoop::Init); a new value while linked = the host loaded or restarted, the guest enters again
 	uint32 session;
 	// the other side's session as this side last saw it: a guest still on the host's old one sends the old world (its event queue, handles)
@@ -561,6 +631,13 @@ enum {
 	COOP_ACT_TRIANGLE = 16384,
 	COOP_ACT_INWORLD = 32768	// the guest is in the host's world (guest.guestActive): the host's hold releases on it
 };
+// Bye: the player disconnects, quits or loads a game; the other side drops the link at once instead of after COOP_TIMEOUT_MS of silence.
+// The head alone, sent COOP_BYE_SENDS times (unreliable: one lost leaves the timeout). A build without it drops the magic unread
+#define COOP_BYE_MAGIC 0x45594231
+#define COOP_BYE_SENDS 3
+struct ByeHeader {
+	CoopWireHead head;
+};
 // WIRE END
 
 // the guest's landing runs ~3 s after entering (its anim is 2.8 s); the host's story starts only once it is over: the INWORLD bit waits it out
@@ -655,6 +732,7 @@ struct CutHeader { CoopWireHead head; uint16 n, pad; uint32 base; };
 // ---------------------------------------------------------------- garages, cranes, radar blips, clock, time scale
 // The guest runs no script, so none of this exists there: the host lists it and the guest builds and animates a copy.
 // box, pad: the garage's shape as the game packs it (GameGarageWire: III its extents; VC a rotated box, pad its height)
+#define COOP_MISC_GARAGES 11	// garages a part: 440 bytes raw
 struct MiscGarage { uint8 idx, type, state, pad; int32 target; float box[6]; float door; };
 
 struct MiscBlip {
@@ -677,7 +755,10 @@ enum {	// MiscHeader.part
 	MISCPART_PLANES = 7,	// III: the Cesnas
 	MISCPART_BLIPS1 = 8,
 	MISCPART_BLIPS2 = 9,
-	MISCPART_LAST = 9,
+	MISCPART_GAME2 = 10,	// MiscGame's second half (part 5 holds the first): whole it is ~890 bytes raw, a filled one over a 576-byte [net] mtu
+	MISCPART_GARAGES2 = 11,	// the garages past the first COOP_MISC_GARAGES (part 0), and past twice that: all 32 in one part
+	MISCPART_GARAGES3 = 12,	// were 1196 bytes, VC's 21 in use 719 packed, over a 576-byte [net] mtu
+	MISCPART_LAST = 12,
 	MISCPART_HEADER = 255	// the header alone
 };
 // seq: one counter for every misc packet; a part older than the newest of its own part, and a header older than the newest header, is
@@ -850,6 +931,13 @@ enum {
 	HID_SCRIPT = 1,
 	HID_THROW_SHIFT = 1
 };
+// CoopPacket.revive (coop_revive.cpp)
+enum {
+	REV_SETTING = 1,	// host: its REVIVE row is on
+	REV_ACTIVE = 2,	// host: revive applies now (the setting, a mission or side job running)
+	REV_DOWN = 4,	// the sender's player is down
+	REV_CPR = 8	// the sender's player is giving the other one CPR
+};
 // CoopPacket.vehHandbrake
 enum {
 	VHB_ON = 1,	// the handbrake is on
@@ -888,11 +976,13 @@ enum {
 // fields reading 0 from an older sender (CoopBlockCopy); a block is at most COOP_BLOCK_MAX bytes. Tags below COOP_BLOCK_TAG_PLUGIN and
 // feature bits below COOP_FEAT_PLUGIN_SHIFT are the core's, the rest other plugins' (CoopRegisterBlock).
 enum {	// the core's block tags
-	COOP_BLOCK_PLAYER_LINE = 1
+	COOP_BLOCK_PLAYER_LINE = 1,
+	COOP_BLOCK_LINK = 2
 };
 enum {	// the core's feature bits (CoopHandshake.features)
 	COOP_FEAT_PLAYER_LINE = 1,	// the player line block: the other player's avatar says the lines its player says
-	COOP_FEAT_BUG_REPORT = 2	// EV_BUG_REPORT: a bug report asks the other game for its log
+	COOP_FEAT_BUG_REPORT = 2,	// EV_BUG_REPORT: a bug report asks the other game for its log
+	COOP_FEAT_LINK = 4	// the link block: each side numbers its state packets and reports back what it received of the other's
 };
 enum {	// the core's optional event kinds (from COOP_EV_OPTIONAL)
 	EV_BUG_REPORT = COOP_EV_OPTIONAL	// EvBugReport, behind COOP_FEAT_BUG_REPORT
@@ -903,4 +993,14 @@ enum {	// the core's optional event kinds (from COOP_EV_OPTIONAL)
 struct BlockPlayerLine {
 	uint16 line;
 	uint8 seq, pad;
+};
+// COOP_BLOCK_LINK: in every state packet while both have the feature. seq numbers the sender's state packets that carry it; the rest is the
+// sender's count of the other side's packets over its last closed second (window counts those seconds): per mille lost and come out of
+// order, the jitter, and how much later than the quickest of the last 5-10 s they came on average (queueing on the way). The other side's
+// send budget follows that report (PaceScale)
+struct BlockLink {
+	uint16 seq;
+	uint16 lossPm, latePm;
+	uint16 jitterMs, queueMs;
+	uint8 window, pad;
 };

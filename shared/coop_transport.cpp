@@ -89,11 +89,13 @@ WireLimitRead(void)
 	return v;
 }
 
+// read again at each OpenSocket (a host or join): a value changed in the menu's SETTINGS page counts from the next link
+static int wireLimit;
 int
 WireLimit(void)
 {
-	static const int limit = WireLimitRead();
-	return limit;
+	if(!wireLimit) wireLimit = WireLimitRead();
+	return wireLimit;
 }
 
 static void
@@ -351,7 +353,8 @@ Out(const void *raw, int rawLen)
 	if(len > WireLimit()){
 		static uint32 said;
 		if(CoopEveryAt(NowMs(), said, 1000)){
-			printf("[COOP] packet %08x of %d bytes would fragment (over %d)\n", magic, len, WireLimit());
+			printf("[COOP] packet %08x of %d bytes (%d raw, part %d) would fragment (over %d)\n", magic, len, rawLen,
+				rawLen > 20 ? ((const uint8*)raw)[20] : -1, WireLimit());
 		}
 	}
 	CountOut(magic, len, rawLen);
@@ -403,7 +406,7 @@ Out(const void *raw, int rawLen)
 }
 
 void
-NetStats(const char *side, float rttMs, const char *(*typeName)(uint32 magic))
+NetStats(const char *side, float rttMs, const char *(*typeName)(uint32 magic), const char *link)
 {
 	FlushLag();
 	uint32 now = NowMs();
@@ -419,7 +422,7 @@ NetStats(const char *side, float rttMs, const char *(*typeName)(uint32 magic))
 			if(netByType[i].bytes)
 				o += snprintf(line + o, sizeof(line) - o, " %s %u (%d/%d, %d over)", typeName(netByType[i].magic), netByType[i].bytes,
 					netByType[i].maxSent, netByType[i].maxBuilt, netByType[i].over);
-		printf("%s\n", line);
+		printf("%s |%s\n", line, link);
 	}
 	netLast = now;
 	netBytes = netPackets = 0;
@@ -626,6 +629,7 @@ OpenSocket(bool bindPort)
 		getsockopt(sock, SOL_SOCKET, SO_RCVBUF, (char*)&v, &l);
 		printf("[COOP] socket receive buffer %d bytes\n", v);
 	}
+	wireLimit = WireLimitRead();
 	printf("[COOP] wire limit %d bytes a datagram\n", WireLimit());
 	if(!(TestEnv("COOP_NETTHREAD") && atoi(TestEnv("COOP_NETTHREAD")) == 0) && !netThreadOn){
 		rxHead = rxTail = 0;

@@ -74,6 +74,7 @@ enum {	// EvGame.what of the events that are not EV_CONTENT/EV_MODS parts (the l
 	EVG_ADRENALINE = 5,	// III: the guest's adrenaline pill began or ended
 	EVG_MELEEBLOW = 6,	// Vice City: the local player's melee blow (its one-off sound: the other player heard none)
 	EVG_PICKUPSOUND = 7,	// Vice City: a pickup's collect sound (the finder's own game plays it alone)
+	EVG_BIKEKNOCK = 8,	// Vice City, guest: its bike threw its rider; the host, riding pillion as its avatar, falls from its copy too
 	EVG_CHEAT_SWITCHES = 150	// the on/off cheats as they stand
 };
 // host: a ped seated in a vehicle fired (the ped list skips seated peds): its handle, weapon, shots since the last event, what it shoots at
@@ -101,7 +102,7 @@ struct CoopEvent {
 		EvBugReport bug;
 	};
 };
-#define COOP_EVENT_QUEUE 64	// unacknowledged events the sender keeps; past it the oldest goes (always-on log line)
+#define COOP_EVENT_QUEUE 256	// unacknowledged events the sender keeps; past it the oldest goes (always-on log line)
 // ... and how many of them each state packet carries, oldest first (COOP_PACKET_SIZE of it is under COOP_MAX_PACKET, asserted in
 // coop_net.cpp)
 #define COOP_EVENTS_PER_PACKET 10
@@ -271,6 +272,7 @@ enum { CARPROOF_BULLET = 1, CARPROOF_FIRE = 2, CARPROOF_EXPLOSION = 4, CARPROOF_
 // the packet's base tells the receiver when the sender has dropped what it waits for.
 struct EventChannel {
 	CoopEvent queue[COOP_EVENT_QUEUE];
+	uint32 sentAt[COOP_EVENT_QUEUE];	// when each queued one last went out (0: not yet): no resend within a round trip of it
 	int count, cursor;	// queued; the next entry to send
 	uint32 seq;	// my events numbered so far
 	CoopEvent window[COOP_EVENT_QUEUE];	// received ahead of a gap, by seq % COOP_EVENT_QUEUE (seq 0 = empty)
@@ -279,8 +281,10 @@ struct EventChannel {
 	void Reset(bool queueToo);	// a new link or a restarted peer: what was waited for is gone (queueToo: mine for its old world too)
 	uint32 Queue(CoopEvent &e, uint32 now);	// numbers and keeps it; returns the seq of the oldest it dropped to make room, 0 if none
 	// the next ones to send, at most `most` (and COOP_EVENTS_PER_PACKET), round the queue (holdMs: a test's in-flight delay, only older ones
-	// go); a packet that sends fewer than it filled puts cursor back and fills again
-	int Fill(CoopEvent *out, uint32 now, int32 holdMs, int most = COOP_EVENTS_PER_PACKET);
+	// go; gapMs: one sent less than that ago is passed over, its ack may be on the way); a packet that sends fewer than it filled puts cursor
+	// back and fills again
+	int Fill(CoopEvent *out, uint32 now, int32 holdMs, int most = COOP_EVENTS_PER_PACKET, int32 gapMs = 0);
+	void Sent(const CoopEvent *out, int n, uint32 now);	// those Fill gave went out in a packet
 	uint32 Base(void) const { return seq - count; }	// what I no longer hold (dropped or acknowledged)
 	void Acked(uint32 ack);	// the other side has applied up to ack: those go
 	// the other side's packet: its base (it no longer holds below), its events; apply gets each new one once, in order. Returns how

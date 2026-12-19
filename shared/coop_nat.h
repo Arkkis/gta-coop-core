@@ -90,3 +90,28 @@ bool CoopNatSymmetric(uint16_t portA, uint16_t portB);
 // else what STUN saw (address and port); false with neither
 bool CoopInviteAddress(uint32_t upnpIp, bool upnpMapped, uint16_t gamePort, uint32_t stunIp, uint16_t stunPort, uint32_t *ip,
 	uint16_t *port);
+
+// ---- PCP (RFC 6887) and NAT-PMP (RFC 6886): the router (UDP 5351 on the default gateway) asked to map a UDP port, for a router with
+// UPnP off. The external port it gives may differ from the one asked; a lifetime of 0 removes the mapping
+#define COOP_PCP_PORT 5351
+#define COOP_PCP_MAP_LEN 60	// the 24-byte head and the MAP opcode's 36
+#define COOP_PCP_NONCE 12
+#define COOP_PMP_MAP_LEN 12
+#define COOP_PMP_ADDR_LEN 2
+#define COOP_PCP_OLD -1	// a result: the router speaks NAT-PMP only (it answered the PCP request in version 0, or with UNSUPP_VERSION)
+struct CoopPortAnswer {
+	int result;	// 0 success, else the protocol's result code (COOP_PCP_OLD: ask by NAT-PMP)
+	uint32_t lifetime;	// seconds the mapping stands
+	uint32_t ip;	// external address (host order; NAT-PMP's map answer has none: 0)
+	uint16_t port;	// external port
+};
+// clientIp: this machine's address toward the router (host order), which the router checks against the packet's source
+void CoopPcpMapRequest(uint8_t out[COOP_PCP_MAP_LEN], uint32_t clientIp, uint16_t port, uint32_t lifetime,
+	const uint8_t nonce[COOP_PCP_NONCE]);
+// the answer to our MAP of this UDP port with this nonce; false for anything else (another nonce or port, a request, short)
+bool CoopPcpMapParse(const uint8_t *buf, int len, const uint8_t nonce[COOP_PCP_NONCE], uint16_t port, CoopPortAnswer *a);
+void CoopPmpMapRequest(uint8_t out[COOP_PMP_MAP_LEN], uint16_t port, uint32_t lifetime);
+void CoopPmpAddressRequest(uint8_t out[COOP_PMP_ADDR_LEN]);
+// NAT-PMP's answer to the map of this UDP port (a.ip stays 0), or to the address request; false for anything else
+bool CoopPmpMapParse(const uint8_t *buf, int len, uint16_t port, CoopPortAnswer *a);
+bool CoopPmpAddressParse(const uint8_t *buf, int len, CoopPortAnswer *a);

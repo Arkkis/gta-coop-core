@@ -34,7 +34,7 @@ static bool CopCarModel(int model) {
 		|| model == COOP_MODEL_FBICAR || CoopCopCarToo(model);
 }
 
-static_assert(sizeof(NpcHeader) + COOP_OWN_MAX_PEDS*sizeof(NpcPed) + COOP_OWN_MAX_VEHS*sizeof(NpcVeh) <= COOP_MAX_PACKET,
+static_assert(sizeof(NpcHeader) + COOP_OWN_MAX_PEDS*sizeof(NpcPed) + COOP_OWN_MAX_VEHS*sizeof(NpcVehWire) <= COOP_MAX_PACKET,
 	"the guest's owned list must fit one packet (PacketOut drops one that does not)");
 
 static const char *OwnWhy(int code) {
@@ -305,13 +305,14 @@ TaskEnt(uint8 kind, int32 ref)
 }
 
 static int
-ObjectiveTarget(int o)	// 1: SetObjective(o, entity) takes a ped, 2: a car, 0: neither
+ObjectiveTarget(int o)	// 1: SetObjective(o, entity) takes a ped, 2: a car, 0: a point or nothing, -1: not one that travels
 {
 	switch(o){
 		COOP_OBJ_PED_CASES return 1;
 		COOP_OBJ_CAR_CASES return 2;
+		COOP_OBJ_PLAIN_CASES return 0;
 	}
-	return 0;
+	return -1;	// one that does not travel
 }
 
 static int
@@ -342,7 +343,7 @@ FillPedTask(CPed *p, int32 id, PedTask &t)
 	t.left = t.waitLeft = COOP_TASK_NO_LIMIT;
 	t.objective = p->m_objective;
 	int cls = ObjectiveTarget(p->m_objective);
-	if(cls) TaskRef(cls == 1 ? (CEntity*)p->m_pedInObjective : (CEntity*)p->m_carInObjective, t.kind[0], t.ref[0]);
+	if(cls > 0) TaskRef(cls == 1 ? (CEntity*)p->m_pedInObjective : (CEntity*)p->m_carInObjective, t.kind[0], t.ref[0]);
 	else if(p->m_objective != OBJECTIVE_NONE && CoopFinite(&p->m_nextRoutePointPos.x, 3)){
 		PackVec(t.pos, p->m_nextRoutePointPos);
 	}
@@ -383,6 +384,11 @@ ResumePedTask(CPed *ped, const PedTask &t)
 	// an attractor objective is dropped (the ped strolls on): the attractor it was given stays on the other side, and SetObjective would crash
 	// on the nil one
 	if(t.objective == OBJECTIVE_NONE || CoopObjectiveNeedsAttractor(t.objective)) ;
+	// one outside the lists (a car to follow, an object, a route...): its target or route did not come, so it is dropped
+	else if(cls < 0){
+		static bool said;
+		if(!said){ said = true; printf("[COOP] owner: objective %d does not carry over: dropped (said once)\n", t.objective); }
+	}
 	// a target this side does not have: the objective is dropped
 	else if(cls){
 		if(e && e != ped && (cls == 1 ? e->IsPed() : e->IsVehicle())) ped->SetObjective((eObjective)t.objective, (void*)e);
@@ -401,7 +407,8 @@ ResumePedTask(CPed *ped, const PedTask &t)
 			ped->SetFlee(CVector2D(behind.x, behind.y), ms ? ms : 30000);
 		}
 		else if(t.state == COOP_PED_CHAT && e && e->IsPed()) ped->SetChat(e, ms ? ms : 10000);
-		else if(t.state == COOP_PED_INVESTIGATE)
+		// an event type past the engine's (a corrupt or foreign one): the investigation is dropped
+		else if(t.state == COOP_PED_INVESTIGATE && t.event <= COOP_EVENT_LAST)
 			ped->SetInvestigateEvent((eEventType)t.event, CVector2D(t.spos[0], t.spos[1]), t.sdist, Min(ms, 60000), t.sangle);
 		if(t.waitState != WAITSTATE_FALSE && t.waitState <= COOP_WAITSTATE_LAST && ped->IsPedInControl()
 			&& GameWaitStateReady(t.waitState)){
@@ -577,7 +584,7 @@ HandleOwnPacket(const uint8 *buf, int n)
 {
 	NpcHeader h;
 	memcpy(&h, buf, sizeof(h));
-	if(!isHost || n != (int)(sizeof(h) + h.nPeds*sizeof(NpcPed) + h.nVehs*sizeof(NpcVeh))) return;	// the host's: it owns the records
+	if(!isHost || n != (int)(sizeof(h) + h.nPeds*sizeof(NpcPed) + h.nVehs*sizeof(NpcVehWire))) return;	// the host's: it owns the records
 	// older than the last (reordered): its samples would sit out of order in the ring
 	if(host.link.ownSentKnown && (int32)(h.sentMs - host.link.ownSentLast) <= 0) return;
 	host.link.ownSentLast = h.sentMs;
@@ -608,9 +615,9 @@ HandleOwnPacket(const uint8 *buf, int n)
 		o->ring[k].heading = np.heading;
 		o->ringN++;
 	}
-	for(int i = 0; i < h.nVehs; i++, q += sizeof(NpcVeh)){
+	for(int i = 0; i < h.nVehs; i++, q += sizeof(NpcVehWire)){
 		NpcVeh nv;
-		memcpy(&nv, q, sizeof(nv));
+		UnpackNpcVeh(nv, q);	// the list's compact record
 		if(!CoopFinite(nv.mat, 9) || !CoopFinite(&nv.x, 9)) continue;
 		CoopHost::OwnedEnt *o = FindOwnedById(nv.id, true);
 		if(!o || !o->veh) continue;
@@ -723,7 +730,18 @@ ApplyOwnedCar(CoopHost::OwnedEnt &o, const OwnedPose &p)
 	v->m_fSteerAngle = o.nv.steer/100.0f;
 	// doors, lids and horn as the guest's game has them (its dents, tyres, lights and siren: the guest's damage list,
 	// ApplyOwnedLook)
-	ApplyDoors(v, o.nv.door, 15);
+	// but a door this game's engine works (a flag of a ped getting in or out: the host, a cop pulling the guest out): put back to the
+	// guest's reading each frame, a frame or more behind, it banged open and shut under the ped's own animation
+	uint32 doors = 15;
+	for(int i = 0; i < COOP_CAR_DOORS; i++)
+		if((v->m_nGettingInFlags | v->m_nGettingOutFlags) & GetCarDoorFlag(doorMap[i].comp)) doors &= ~(1 << i);
+#ifdef COOP_TESTHOOKS
+	DoorAudit("owned-before");
+#endif
+	ApplyDoors(v, o.nv.door, doors);
+#ifdef COOP_TESTHOOKS
+	DoorAudit("owned");
+#endif
 	ApplyLids(v, o.nv, o.id);
 	if(o.nv.horn > v->m_nCarHornTimer || o.nv.hornHeld || !o.nv.horn) v->m_nCarHornTimer = o.nv.horn;
 	if(v->IsBike()) GameSetBikeLean(v, COOP_BIKE_LEAN(o.nv));
@@ -741,7 +759,7 @@ ApplyOwnedCar(CoopHost::OwnedEnt &o, const OwnedPose &p)
 		}
 	}
 	// its driver's mood is the guest's (a ram there panics it: it keeps fleeing when given back here)
-	v->AutoPilot.m_nDrivingStyle = o.nv.style;
+	v->AutoPilot.m_nDrivingStyle = CoopDrivingStyle(o.nv.style);
 	v->AutoPilot.m_nCruiseSpeed = o.nv.cruise;
 	v->m_fHealth = o.nv.health*4.0f;	// its health and fire are the guest's (OwnsCarFire: it blows up there)
 	// blown up on the guest: the wreck here too, the blast as the guest's (its own blast has no culprit and never comes here)
@@ -965,9 +983,13 @@ RequestOwnVeh(MirrorVeh *m)
 	// the engine's police car logic keys on it (the host's flag does not travel)
 	if(CopCarModel(m->veh->GetModelIndex())) m->veh->bIsLawEnforcer = true;
 	// a cop car's chase goes on here (CAutomobile::ProcessControl steers STATUS_PHYSICS by its mission)
+	// only the missions that need no target or destination of the host's (cruise, ram and block the player: 1-6 in both games); any
+	// other (go to a point, follow a path, wait to be deleted, ...) would run on with the autopilot's stale target here: it cruises
 	if(m->mission != MISSION_NONE){
 		CCarCtrl::JoinCarWithRoadSystem(m->veh);
-		m->veh->AutoPilot.m_nCarMission = m->mission;
+		bool keep = m->mission >= MISSION_CRUISE && m->mission <= MISSION_BLOCKPLAYER_HANDBRAKESTOP;
+		m->veh->AutoPilot.m_nCarMission = keep ? (eCarMission)m->mission : MISSION_CRUISE;
+		if(!keep) printf("[COOP] owner: car %d had mission %d on the host: cruising here\n", m->id, (int)m->mission);
 	}
 	printf("[COOP] owner: I take car %d (%s)\n", m->id, CModelInfo::GetModelInfo(m->veh->GetModelIndex())->GetModelName());	// always on
 	return true;
@@ -1058,13 +1080,20 @@ FillOwnReqs(CoopPacket &p)
 	}
 }
 
+static NpcVehWire ownVehs[COOP_OWN_MAX_VEHS];	// SendOwned: the list's compact record (NpcVeh whole was 136 bytes a car)
+
 void
 SendOwned(void)
 {
 	if(isHost || !guest.guestActive || !HavePeer()) return;
 	SendOwnedDamage();	// their dents, lights and siren, at the damage list's rate
+	// a congested link (PaceScale): every other frame at the least (the host's copies are placed from the newest; it takes one back only after
+	// a second of silence)
+	float &due = coopLink.stats.ownedDue;
+	due = Min(2.0f, due + Max(0.5f, PaceScale()));
+	if(due < 1.0f) return;
+	due -= 1.0f;
 	static NpcPed peds[COOP_OWN_MAX_PEDS];
-	static NpcVeh vehs[COOP_OWN_MAX_VEHS];
 	int np = 0, nv = 0;
 	for(int i = 0; i < COOP_MIRROR_PEDS && np < COOP_OWN_MAX_PEDS; i++){
 		MirrorPed *m = &guest.mirrorPeds[i];
@@ -1082,18 +1111,19 @@ SendOwned(void)
 	for(int i = 0; i < COOP_MIRROR_VEHS && nv < COOP_OWN_MAX_VEHS; i++){
 		MirrorVeh *m = &guest.mirrorVehs[i];
 		if(!m->veh || !m->owned) continue;
-		FillNpcVeh(m->veh, vehs[nv]);
-		vehs[nv].id = m->id;
-		vehs[nv].fade = 0;
+		NpcVeh e;
+		FillNpcVeh(m->veh, e);
+		e.id = m->id;
+		e.fade = 0;
 		// its crew by the host's handles (a mirror cop the guest owns with the car)
 		for(int k = 0; k < COOP_ENTRY_SEATS; k++){
 			CPed *o = k == 0 ? m->veh->pDriver : m->veh->pPassengers[k - 1];
 			MirrorPed *om = o ? FindMirrorPed(o) : nil;
-			vehs[nv].occ[k] = om ? o->GetModelIndex() : -1;
-			vehs[nv].occId[k] = om ? om->id : -1;
-			vehs[nv].occState[k] = o ? o->m_nPedState : 0;
+			e.occ[k] = om ? o->GetModelIndex() : -1;
+			e.occId[k] = om ? om->id : -1;
+			e.occState[k] = o ? o->m_nPedState : 0;
 		}
-		nv++;
+		PackNpcVeh(ownVehs[nv++], e);
 	}
 	if(!np && !nv) return;
 	// in parts of one datagram of the wire limit, peds first: each entry stands alone, and the host takes a packet only when it was sent after
@@ -1112,15 +1142,15 @@ SendOwned(void)
 			h.nPeds = Max(1, WireFitCount(out, sizeof(h), sizeof(NpcPed), np - pi));
 			len = sizeof(h) + h.nPeds*sizeof(NpcPed);
 		}else{
-			memcpy(out + sizeof(h), vehs + vi, (nv - vi)*sizeof(NpcVeh));
-			h.nVehs = Max(1, WireFitCount(out, sizeof(h), sizeof(NpcVeh), nv - vi));
-			len = sizeof(h) + h.nVehs*sizeof(NpcVeh);
+			memcpy(out + sizeof(h), ownVehs + vi, (nv - vi)*sizeof(NpcVehWire));
+			h.nVehs = Max(1, WireFitCount(out, sizeof(h), sizeof(NpcVehWire), nv - vi));
+			len = sizeof(h) + h.nVehs*sizeof(NpcVehWire);
 		}
 		// the cars that still fit beside the peds of the last ped part
 		if(h.nPeds && pi + h.nPeds == np && nv - vi > 0){
-			memcpy(out + len, vehs + vi, (nv - vi)*sizeof(NpcVeh));
-			h.nVehs = WireFitCount(out, len, sizeof(NpcVeh), nv - vi);
-			len += h.nVehs*sizeof(NpcVeh);
+			memcpy(out + len, ownVehs + vi, (nv - vi)*sizeof(NpcVehWire));
+			h.nVehs = WireFitCount(out, len, sizeof(NpcVehWire), nv - vi);
+			len += h.nVehs*sizeof(NpcVehWire);
 		}
 		memcpy(out, &h, sizeof(h));
 		Out(out, len);
@@ -1417,6 +1447,9 @@ CCoop::SkipPedHit(CVehicle *v, CPed *p)
 		}
 		return false;
 	}
+	// a copy standing (under 1 m/s) runs nobody over: its contact stays, so peds walk round it and a cop arrests its riders at the door as
+	// the exe does (skipped, a cop walked through the car to the driver)
+	if(v->m_vecMoveSpeed.MagnitudeSqr() < 0.02f*0.02f) return false;
 	return true;
 }
 

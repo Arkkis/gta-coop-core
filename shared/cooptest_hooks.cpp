@@ -106,6 +106,7 @@ static const StepRow stepTable[] = {
 	{ "wanted", Step_wanted, "wanted:n (host)" },
 	{ "guestwanted", Step_guestwanted, "guestwanted (host)" },
 	{ "listobj", Step_listobj, "listobj" },
+	{ "carsin", Step_carsin, "carsin:x1,y1,z1,x2,y2,z2" },
 	{ "logglobal", Step_logglobal, "logglobal:n[,n..] (host)" },
 	{ "setglobal", Step_setglobal, "setglobal:n:v (host)" },
 	{ "toobj", Step_toobj, "toobj[:m=model id] (either side)" },
@@ -160,6 +161,7 @@ static const TestHook testHooks[] = {
 	{ "COOP_AVATARLEANLOG", M_FRAME, Hook_COOP_AVATARLEANLOG },
 	{ "COOP_PEDCARLOG", M_FRAME, Hook_COOP_PEDCARLOG },
 	{ "COOP_VEHSTATE", M_FRAME, Hook_COOP_VEHSTATE },
+	{ "COOP_DOORLOG", M_FRAME, Hook_COOP_DOORLOG },
 	{ "COOP_HOSTPOP", M_FRAME, Hook_COOP_HOSTPOP },
 	{ "COOP_MIRRORLOG", M_FRAME, Hook_COOP_MIRRORLOG },
 	{ "COOP_CLOCK", M_FRAME, Hook_COOP_CLOCK },
@@ -194,6 +196,7 @@ static const TestHook testHooks[] = {
 	{ nil, M_FRAME, Hook_COOP_HORN },
 	COOP_GAME_FRAME_HOOKS
 	{ "COOP_REPORTBUG", M_FRAME, Hook_COOP_REPORTBUG },
+	{ "COOP_REPORTBUGWIN", M_FRAME, Hook_COOP_REPORTBUGWIN },
 	{ "COOP_RADIOKEY", M_FRAME, Hook_COOP_RADIOKEY },
 	{ nil, M_FRAME, Hook_COOP_MISSIONKEY },
 	{ "COOP_DRIVEBY", M_FRAME, Hook_COOP_DRIVEBY },

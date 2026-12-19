@@ -59,6 +59,36 @@ The bug report id (`EV_BUG_REPORT`, the first optional core kind, `COOP_EV_OPTIO
 the game where REPORT BUG was pressed tells the other the id its report went under, and the other sends its own log under it. The
 log packet type of SEND LOGS is gone (VC protocol 80, III 70, each its own minimum).
 
+## The link block
+Block 2 (`COOP_BLOCK_LINK`, `BlockLink`, 12 bytes) behind feature bit 4 (`COOP_FEAT_LINK`) rides every state packet: `seq` numbers
+the sender's state packets (one count per packet the blocks went in), and the rest is the sender's report of the other side's packets
+over its last closed second (`window` counts them): lost and out of order per mille, jitter (RFC 3550) and the mean queueing over the
+quickest of the last 5-10 s, in ms. Each side's send budget (`PaceFrame`/`PaceScale`) judges the report of its own packets. A build
+without the feature links and is judged on the round trip instead.
+
+## The NPC list in two parts (VC protocol 88, III 76)
+Each NPC list entry goes in two parts. The dynamic part (`NpcPedDyn` 44 bytes, `NpcVehDyn` 56) goes every list: position, heading or
+axes, speed, gait and anims, doors, steer, horn, owner. The static part (`NpcPedStat` 12, `NpcVehStat` 48: model, fade, weapon, anim
+group, health, target car; a car's occupants, colours, extras, radio, lock, mission flag, health, fire, style, cruise) goes only when it
+changed, in the lists of the 300 ms after (`NPC_STAT_HEAL_MS`, a lost packet) and 500 ms after it last went (`NPC_STAT_FLOOR_MS`, a late
+joiner). Measured over `ride_guest_drives_traffic` (28507 ped and 12476 car entries): no static field changed in more than 0.4% of the
+lists; position, heading, speed and the car's axes in 20-94%.
+A packet is the head, the peds' then the cars' dynamic parts, the static parts of the entries whose `stat` has `NPC_STAT_FOLLOWS` (peds'
+first, in order), then the crews. `stat`'s low 7 bits number the static part's changes. The guest keeps the last static part per pool
+slot (`guest.link.pedStat`, `vehStat`); an entry whose slot holds none, or another entity's, waits (no mirror made or moved) until its
+static part comes. An entry whose number is newer than the kept part's is placed with the old one until the resend comes. The host's
+pacing (`PacedSelect`) counts an entry's static part when it is likely due.
+The guest's owned-entity packet (`own`) carries its cars as the list's compact record (`NpcVehWire`, 100 bytes; `NpcVeh` was 136).
+The event channel's queue and window are 256 (`COOP_EVENT_QUEUE`, was 64).
+An event goes again only a round trip (`rttMs`) after it last went (`EventChannel::Sent`): a resend before its ack could be back only cost
+bytes.
+
+## Bye
+`bye` (`COOP_BYE_MAGIC`, `ByeHeader`: the head alone) goes 3 times, unreliable, when the player disconnects, loads or starts a game,
+or quits (`SendBye`, an `atexit` for the quit). The other side drops the link that frame as on a timeout (rejoin or rehost as then)
+instead of after `COOP_TIMEOUT_MS` (5 s) of silence; with all three lost, the timeout still ends it. It is a typed packet, read like
+the lists only from a linked peer of the same protocol; an older build counts its magic as unknown.
+
 ## Wire limit
 Every datagram is kept within `WireLimit()`: 1200 bytes by default (`COOP_WIRE_LIMIT`), the plugin ini's `[net] mtu=` sets it, never below
 576 (`COOP_WIRE_LIMIT_MIN`); the start logs it. `COOP_MAX_PACKET` (1472) stays the buffers' size. Senders cut by the packed size (`PackedLength`,

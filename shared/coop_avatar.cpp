@@ -559,6 +559,35 @@ ApplyRemoteDrag(void)
 	}
 }
 
+// Host: the guest carjacks a car a host ped drives: the car stops while the guest works its door, as for a jack in this game (it drove on
+// here with the guest's jacker hanging on its door there, and the door swung shut on the moving car); the driver's speed comes back if the
+// guest lets go before the drag
+static void
+HoldJackedCar(void)
+{
+	int32 &held = coopLink.jackHeldVeh;
+	CVehicle *v = remote.pedState == COOP_PED_CARJACK && remote.doorVeh >= 0 ? SafeVehAt(remote.doorVeh) : nil;
+	CPed *d = v ? v->pDriver : nil;
+	bool hold = d && !d->IsPlayer() && !CCoop::IsProxy(d) && !FindOwnedVeh(v);
+	int32 h = hold ? HandleOfVehicle(v) : -1;
+	if(held >= 0 && held != h){
+		CVehicle *was = SafeVehAt(held);
+		CPed *wd = was ? was->pDriver : nil;
+		if(wd && !wd->IsPlayer() && !CCoop::IsProxy(wd) && wd->m_nPedState == COOP_PED_DRIVING){
+			was->AutoPilot.m_nCruiseSpeed = coopLink.jackHeldCruise;
+			printf("[COOP] jack: car %d drives on (the guest let go of its door)\n", held);
+		}
+		held = -1;
+	}
+	if(!hold) return;
+	if(held != h){
+		held = h;
+		coopLink.jackHeldCruise = v->AutoPilot.m_nCruiseSpeed;
+		printf("[COOP] jack: car %d stops while the guest works its door (cruise %d)\n", h, v->AutoPilot.m_nCruiseSpeed);
+	}
+	v->AutoPilot.m_nCruiseSpeed = 0;
+}
+
 // Host, avatar present: the guest's avatar was killed here outright (an exploding car kills its occupants without a hit): the guest dies too.
 static void
 WatchAvatarDeath(void)
@@ -752,7 +781,13 @@ UpdateProxy(void)
 		proxy = nil;
 		avatarUndressed = false;
 	}
+#ifdef COOP_TESTHOOKS
+	DoorAudit("avatar-frame");
+#endif
 	ApplyRemoteDoor();	// the door the other player works, on this game's copy of the car
+#ifdef COOP_TESTHOOKS
+	DoorAudit("remotedoor");
+#endif
 	{
 		// the other player's own ped state, on change (its avatar no longer runs states of its own)
 		int &lastRemoteState = coopLink.remoteStateSeen;
@@ -761,7 +796,11 @@ UpdateProxy(void)
 			lastRemoteState = remote.pedState;
 		}
 		ApplyRemoteDrag();
+		if(isHost) HoldJackedCar();
 	}
+#ifdef COOP_TESTHOOKS
+	DoorAudit("drag");
+#endif
 	if(isHost && proxy) WatchAvatarDeath();
 	// the other player is alive again (respawned): its avatar too
 	if(proxy && (proxy->m_fHealth < 1.0f || proxy->DyingOrDead()) && !(isHost && remote.guestDead) && remote.pedState != COOP_PED_DIE
@@ -1019,6 +1058,38 @@ SeatGuestAvatar(CVehicle *v, int want, int seat)
 	printf("[COOP] guest took seat %d of vehicle %d (seats %s) at wall %u\n", seat, want, st, NowMs());
 }
 
+// Host, the guest seated nowhere: an avatar still in a vehicle (an engine drag out whose end never came: the host's steal took the seat, the
+// avatar kept bInVehicle and its car, and stayed drawn there through the guest's death and respawn) is put on foot after a moment, so it
+// follows the guest again
+static void
+HealStaleSeat(int want)
+{
+	uint32 &since = host.link.staleSeatSince;
+	if(host.guestCurVeh >= 0 || want >= 0 || !proxy || !proxy->bInVehicle || !proxy->m_pMyVehicle || proxy->m_pMyVehicle->IsTrain()
+		|| proxy->DyingOrDead()){
+		since = 0;
+		return;
+	}
+	CVehicle *v = proxy->m_pMyVehicle;
+	bool inList = v->pDriver == proxy || PassengerSlotOf(v, proxy, (int)ARRAY_SIZE(v->pPassengers)) >= 0;
+	// the engine's own drag out or exit lets go of it (in its seat: up to 3 s)
+	bool leaving = proxy->m_nPedState == COOP_PED_DRAG_FROM_CAR || proxy->m_nPedState == COOP_PED_EXIT_CAR;
+	uint32 now = NowMs();
+	if(!since) since = now;
+	if((int32)(now - since) < (leaving && inList ? 3000 : 500)) return;
+	since = 0;
+	// always on
+	printf("[COOP] avatar still in vehicle %d with the guest on foot (state %d, in seat list %d): put on foot at wall %u\n",
+		HandleOfVehicle(v), proxy->m_nPedState, (int)inList, now);
+	proxy->m_pVehicleAnim = nil;
+	if(inList) SeatRemove(v, proxy);
+	proxy->bInVehicle = false;
+	proxy->m_pMyVehicle = nil;
+	ClearPuppetAnims(proxy);
+	proxy->SetPedState(COOP_PED_NONE);
+	proxy->bUsesCollision = false;
+}
+
 // ---------------------------------------------------------------- guest sitting in a host-world vehicle
 void
 HostGuestVehicle(void)
@@ -1062,6 +1133,7 @@ HostGuestVehicle(void)
 		// got out (or changed seat/car: re-seated next frame)
 		GuestLeftVehicle(cur, want, seat);
 	}
+	HealStaleSeat(want);
 	if(want < 0) host.link.jackWaitSince = 0;
 	if(host.guestCurVeh >= 0 || want < 0 || !proxy || want == host.blockedVeh) return;
 	CVehicle *v = SafeVehAt(want);

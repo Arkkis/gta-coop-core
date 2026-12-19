@@ -39,6 +39,17 @@ mkdir -p "$stage/scripts" dist
 cp "$asi" "$stage/scripts/$name.asi"
 
 gname=$GNAME
+# Vice City only: mouse smoothing and the in-game SETTINGS page (vc/mouse.cpp, vc/ui.cpp)
+vcmouse=""
+if [ "$name" = coopvc ]; then
+	vcmouse='[mouse]
+; milliseconds over which mouse movement is averaged, so a mouse that reports unevenly against the frames does not move the
+; camera in uneven steps; the camera follows half of it late. 16 is about a frame at 60 fps; 0 turns smoothing off
+;smoothing=16
+
+; these settings and the [keys] ones are also in the game: pause menu > CO-OP > SETTINGS. A line you set there is written here.
+'
+fi
 cat > "$stage/scripts/$name.ini.example" <<INI
 ; $name.ini: copy this file to $name.ini (same folder as $name.asi) to change the keys.
 ; A key is F1-F12, a letter or a digit. Trainers and mod menus take F keys: move these if one clashes.
@@ -57,6 +68,7 @@ paste=V
 ; the largest packet co-op sends, in bytes (576-1472); lower it if a VPN or tunnel between the players drops the link
 ;mtu=1200
 
+$vcmouse
 [update]
 ; at start the game asks whether to install a newer release of co-op from GitHub; off: never asks
 check=ask

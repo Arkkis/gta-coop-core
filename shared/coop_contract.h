@@ -42,6 +42,7 @@
 	K(COOP_AVATAR_ID) \
 	K(COOP_CLOCK_OFF) K(COOP_CLOCK_TEXT) \
 	K(COOP_DAT_FILE) \
+	K(COOP_EVENT_LAST) \
 	K(COOP_EXIT_BUDGET) \
 	K(COOP_EXPLOSION_CAR) K(COOP_EXPLOSION_GRENADE) K(COOP_EXPLOSION_HELI_BOMB) K(COOP_EXPLOSION_MOLOTOV) K(COOP_EXPLOSION_ROCKET) \
 	K(COOP_FRAME_LIMITER) \
@@ -62,7 +63,7 @@
 	K(COOP_MODEL_PLAYER) K(COOP_MODEL_POLICE) K(COOP_MODEL_RHINO) K(COOP_MODEL_SPECIAL01) K(COOP_MODEL_STALLION) K(COOP_MODEL_SWAT) \
 	K(COOP_MOUSECAM_ALPHA_UP) \
 	K(COOP_MOVE_NONE) K(COOP_MOVE_RUN) K(COOP_MOVE_SPRINT) K(COOP_MOVE_STILL) K(COOP_MOVE_WALK) \
-	K(COOP_OBJ_CAR_CASES) K(COOP_OBJ_PED_CASES) \
+	K(COOP_OBJ_CAR_CASES) K(COOP_OBJ_PED_CASES) K(COOP_OBJ_PLAIN_CASES) \
 	K(COOP_ONSCN_CLOCK) K(COOP_ONSCN_COUNTER) K(COOP_ONSCN_MORE) \
 	K(COOP_PANEL_LIFT) \
 	K(COOP_PED_ARRESTED) K(COOP_PED_ARREST_PLAYER) K(COOP_PED_CARJACK) K(COOP_PED_CHAT) K(COOP_PED_DEAD) K(COOP_PED_DIE) \
@@ -216,7 +217,7 @@ void GameDriverTaken(CVehicle *v);
 // a jack by the guest's avatar: the game's own passengers-leave rule (VC's MakeNonDraggedPedsLeaveVehicle)
 void GameJackPassengers(CVehicle *v, CPed *dragged);
 bool GameRideAnimOn(CPed *ped);	// a sit anim of this game's own vehicles is on (VC: a bike's)
-bool GameSeatAims(CPed *p);	// the local player aims from its seat (VC: riding pillion): sent as COOP_ACT_AIM like aiming on foot
+bool GameSeatAims(CPed *p);	// the local player aims from its seat (VC: riding pillion or in a car's passenger seat): sent as COOP_ACT_AIM like aiming on foot
 // AvatarDriveBy: the avatar drives something that is no car or boat and its player shoots from it now (VC: a bike)
 bool GameAvatarRiderDriveBy(void);
 // a passenger in a right seat whose drive-by lean (DRIVEBY_R) just started: this game's own pose for it (III: the left lean mirrored)
@@ -224,6 +225,7 @@ void GameSeatDriveByPose(CPed *p);
 CAnimBlendHierarchy *GameAnimSource(CAnimBlendHierarchy *h);	// the group's hierarchy for a stand-in (the mirrored lean)
 bool GameAvatarSeatAim(void);	// AvatarDriveBy: the avatar aims from a seat only this game has (VC: pillion); true: handled
 bool GamePillionCam(void);	// GunnerCam: the local player rides pillion (VC): the mouse turns the camera, the gun follows it
+bool GameStoryMission(int index);	// mission script `index` of main.scm is a story mission (both players start it together)
 void GameSetBikeLean(CVehicle *v, float angle);	// a bike's m_fLeanLRAngle from the wire
 CVehicle *GameNewVehicle(int model);	// a mirror vehicle of a kind only this game has (VC: a bike), nil: not one
 bool GameSkipContact(CEntity *a, CEntity *b);	// CCoop::SkipContact: a pair this game never lets collide (VC: the two RC toys)
@@ -244,7 +246,13 @@ bool CoopHttpRequest(const char *method, const char *url, const char *body, int 
 // one written back; false while a report is still being sent
 bool CoopBugReportStart(char *id, size_t idSize, const char *side, const char *note);
 bool CoopBugReportAsks(void);	// [crash] report=ask: the other game's report waits for this player's own REPORT BUG
-int CoopBugReportResult(char *said, size_t size);	// 1 sent, -1 not sent (said: why), 0 nothing new
+// REPORT BUG's window (the crash handler's, a process of its own: the report word for word, the player's note, Send or not) while the
+// game runs on: 1 opened, 0 a report is still under way, -1 the window did not start; an empty id gets a new one written back
+int CoopBugReportOpen(char *id, size_t idSize, const char *side, bool joins);
+int CoopBugReportResult(char *said, size_t size);	// 1 sent, 2 the window closed unsent, -1 not sent (said: why), 0 nothing new
+#ifdef COOP_TESTHOOKS
+bool CoopBugReportTestPress(bool send, const char *note);	// test only: the open report window's note typed and Send (or Don't send) pressed; false: no window yet
+#endif
 // game contract: the mods this game runs (source builds: none; the plugins: the other modules and mod settings in the game folder)
 int GameMods(CoopMod *out, int max);
 void WarpPlayerOutOfCar(CPlayerPed *ped);	// the plugin's script code: takes a player out of its car at once

@@ -358,6 +358,43 @@ CrashFirstChance(EXCEPTION_POINTERS *e)
 	return CrashLog(e);
 }
 
+// The exe's menu puts the desktop cursor in the middle of its window (SetCursorPos, also from the menu's frame) whenever it believes it has
+// the focus, and FocusKeep keeps that flag up while a session runs in the background: the cursor of the program the player switched to
+// was pulled into the game's window. The exe's import of SetCursorPos is pointed here, which does nothing while in the background.
+typedef BOOL (WINAPI *SetCursorPosFn)(int, int);
+static SetCursorPosFn setCursorPosOrig;
+static BOOL WINAPI
+CursorPosKeep(int x, int y)
+{
+	if(CoreInBackground()) return TRUE;
+	return setCursorPosOrig(x, y);
+}
+static void
+CursorPosImport(void)
+{
+	uint8_t *base = (uint8_t *)GetModuleHandleA(nullptr);
+	IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+	IMAGE_DATA_DIRECTORY &dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+	if(!dir.VirtualAddress) return;
+	for(IMAGE_IMPORT_DESCRIPTOR *imp = (IMAGE_IMPORT_DESCRIPTOR *)(base + dir.VirtualAddress); imp->Name; imp++){
+		if(_stricmp((const char *)(base + imp->Name), "user32.dll")) continue;
+		IMAGE_THUNK_DATA *names = (IMAGE_THUNK_DATA *)(base + (imp->OriginalFirstThunk ? imp->OriginalFirstThunk : imp->FirstThunk));
+		IMAGE_THUNK_DATA *iat = (IMAGE_THUNK_DATA *)(base + imp->FirstThunk);
+		for(; names->u1.AddressOfData; names++, iat++){
+			if(names->u1.Ordinal & IMAGE_ORDINAL_FLAG) continue;
+			IMAGE_IMPORT_BY_NAME *n = (IMAGE_IMPORT_BY_NAME *)(base + names->u1.AddressOfData);
+			if(strcmp((const char *)n->Name, "SetCursorPos")) continue;
+			DWORD was;
+			if(!VirtualProtect(&iat->u1.Function, sizeof(iat->u1.Function), PAGE_READWRITE, &was)) return;
+			setCursorPosOrig = (SetCursorPosFn)iat->u1.Function;
+			iat->u1.Function = (DWORD)(uintptr_t)CursorPosKeep;
+			VirtualProtect(&iat->u1.Function, sizeof(iat->u1.Function), was, &was);
+			Log("[COOP] the exe's SetCursorPos waits while co-op runs in the background");
+			return;
+		}
+	}
+}
+
 void
 CoreTestStart(void)
 {
@@ -369,6 +406,7 @@ CoreTestStart(void)
 	Log("[COOP] crash watch on: exception handler, hang watch %s", hw ? "on" : "OFF");
 	if(hw) CloseHandle(hw);
 	if(TestEnv("COOP_BACKGROUND")) CreateThread(nullptr, 0, TestWatch, nullptr, 0, nullptr);
+	CursorPosImport();
 	HANDLE fk = CreateThread(nullptr, 0, FocusKeep, nullptr, 0, nullptr);
 	if(fk) CloseHandle(fk);
 	else Log("[COOP] no focus keeper: co-op stops while the game window is in the background");

@@ -1,5 +1,6 @@
 // tools/nettest: the link's clock and silence check (shared/coop_transport.cpp) and the UPnP mapping (shared/coopupnp.cpp) against
-// tools/fake-igd.py on 127.0.0.1 (the scenario host_online's checks: mapped, the external address, the mapping removed).
+// tools/fake-igd.py on 127.0.0.1 (the scenario host_online's checks: mapped, the external address, the mapping removed), and PCP and
+// NAT-PMP against a fake gateway in this file.
 #include "nettest.h"
 #include "../../shared/coop_transport.h"
 #include "../../shared/coopupnp.h"
@@ -10,6 +11,11 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/wait.h>
+#include <pthread.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 
 static long long
 Mono(void)
@@ -114,9 +120,125 @@ TestUpnp(void)
 	return true;
 }
 
+// a gateway on 127.0.0.1 that speaks NAT-PMP only (pcp false) or PCP: what it was asked, as lines
+struct FakeGw {
+	int fd;
+	bool pcp, quit;
+	std::string said;
+};
+static void *
+FakeGwRun(void *arg)
+{
+	FakeGw *g = (FakeGw*)arg;
+	while(!g->quit){
+		pollfd pf = { g->fd, POLLIN, 0 };
+		if(poll(&pf, 1, 50) != 1) continue;
+		uint8_t b[1100], r[64];
+		sockaddr_in from;
+		socklen_t fl = sizeof(from);
+		int n = recvfrom(g->fd, b, sizeof(b), 0, (sockaddr*)&from, &fl);
+		if(n < 2) continue;
+		char line[96];
+		int rl = 0;
+		memset(r, 0, sizeof(r));
+		if(b[0] == 2 && n >= 60){
+			unsigned life = (unsigned)b[4] << 24 | b[5] << 16 | b[6] << 8 | b[7], port = b[40] << 8 | b[41];
+			snprintf(line, sizeof(line), "pcp map %u life %u\n", port, life);
+			if(!g->pcp){	// NAT-PMP's "unsupported version"
+				r[1] = 0x81;
+				r[3] = 1;
+				rl = 8;
+			}else{
+				memcpy(r, b, 60);
+				r[1] = 0x81;
+				r[3] = 0;
+				static const uint8_t outside[] = { 40123 >> 8, 40123 & 255 }, ip[] = { 203, 0, 113, 7 };
+				memcpy(r + 42, outside, 2);
+				memcpy(r + 56, ip, 4);
+				rl = 60;
+			}
+		}else if(b[0] == 0 && b[1] == 1 && n >= 12){
+			unsigned port = b[4] << 8 | b[5], life = (unsigned)b[8] << 24 | b[9] << 16 | b[10] << 8 | b[11];
+			snprintf(line, sizeof(line), "pmp map %u life %u\n", port, life);
+			r[1] = 129;
+			static const uint8_t outside[] = { 40124 >> 8, 40124 & 255 };
+			memcpy(r + 8, b + 4, 2);
+			if(life) memcpy(r + 10, outside, 2);
+			memcpy(r + 12, b + 8, 4);
+			rl = 16;
+		}else if(b[0] == 0 && b[1] == 0){
+			snprintf(line, sizeof(line), "pmp address\n");
+			r[1] = 128;
+			static const uint8_t ip[] = { 198, 51, 100, 9 };
+			memcpy(r + 8, ip, 4);
+			rl = 12;
+		}else continue;
+		g->said += line;
+		sendto(g->fd, r, rl, 0, (sockaddr*)&from, fl);
+	}
+	return NULL;
+}
+
+// no UPnP router answers: the port is mapped by PCP, or by NAT-PMP after a PCP request a NAT-PMP-only router turned down, then removed
+static bool
+PortMapAgainst(bool pcp, const char *want, const char *asked)
+{
+	FakeGw g = { (int)socket(AF_INET, SOCK_DGRAM, 0), pcp, false, "" };
+	sockaddr_in a;
+	memset(&a, 0, sizeof(a));
+	a.sin_family = AF_INET;
+	a.sin_addr.s_addr = htonl(0x7F000001u);
+	socklen_t al = sizeof(a);
+	CHECK(g.fd >= 0 && bind(g.fd, (sockaddr*)&a, sizeof(a)) == 0 && getsockname(g.fd, (sockaddr*)&a, &al) == 0, "no fake gateway");
+	pthread_t th;
+	pthread_create(&th, NULL, FakeGwRun, &g);
+	char gwAt[32], ssdpAt[32];
+	snprintf(gwAt, sizeof(gwAt), "127.0.0.1:%d", ntohs(a.sin_port));
+	snprintf(ssdpAt, sizeof(ssdpAt), "127.0.0.1:%d", ntohs(a.sin_port) ^ 1);	// nobody there: no UPnP router
+	setenv("COOP_SSDP", ssdpAt, 1);
+	setenv("COOP_PCPGW", gwAt, 1);
+	CoopUpnpStart(27999);
+	std::string st;
+	for(int i = 0; i < 150; i++){
+		st = CoopUpnpStatus();
+		if(st.find("ONLINE") != std::string::npos || st.find("FORWARD") != std::string::npos || st.find("PORT OPEN") != std::string::npos)
+			break;
+		Sleep(100);
+	}
+	uint32_t ip = 0;
+	uint16_t port = 0;
+	bool ext = CoopUpnpExternal(&ip, &port);
+	CoopUpnpStopSync();
+	g.quit = true;
+	pthread_join(th, NULL);
+	close(g.fd);
+	unsetenv("COOP_SSDP");
+	unsetenv("COOP_PCPGW");
+	CHECK(st == want, "the status is [%s], not [%s] (gateway was asked: %s)", st.c_str(), want, g.said.c_str());
+	CHECK(ext && (ip == 0xCB007107u || ip == 0xC6336409u) && (port == 40123 || port == 40124), "external %08x:%u", ip, port);
+	CHECK(g.said == asked, "the gateway was asked:\n%s", g.said.c_str());
+	CHECK(CoopUpnpStatus()[0] == 0, "the status after the stop: [%s]", CoopUpnpStatus());
+	return true;
+}
+
+static bool
+TestPortMapPcp(void)
+{
+	return PortMapAgainst(true, "ONLINE (PCP): FRIEND JOINS 203.0.113.7 PORT 40123", "pcp map 27999 life 7200\npcp map 27999 life 0\n");
+}
+
+static bool
+TestPortMapPmp(void)
+{
+	return PortMapAgainst(false, "ONLINE (NAT-PMP): FRIEND JOINS 198.51.100.9 PORT 40124",
+		"pcp map 27999 life 7200\npmp map 27999 life 7200\npmp address\npmp map 27999 life 0\n");
+}
+
 const NetTest linkTests[] = {
 	{ "NowMs: never 0, (int32)(a - b) right across the 32-bit wrap (COOP_NOWOFFSET)", TestNowWrap },
 	{ "PeerSilent: the 5 s timeout, a 0 \"never\", across the wrap", TestPeerSilent },
 	{ "host_online: UPnP map, external address, remove against tools/fake-igd.py", TestUpnp },
+	{ "no UPnP router: the port mapped by PCP and removed (a fake gateway)", TestPortMapPcp },
+	{ "no UPnP router, PCP turned down: NAT-PMP maps, the address asked, removed (a fake gateway)", TestPortMapPmp },
 };
 const int linkTestCount = sizeof(linkTests) / sizeof(linkTests[0]);

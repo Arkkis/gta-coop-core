@@ -85,6 +85,7 @@
 	// never a second mission over a running one (Script6.cpp); logs the fade status
 	case OP_LOAD_AND_LAUNCH_MISSION_INTERNAL:
 		if(!CCoop::MissionLaunchAllowed(s)) skip = true;
+		else CCoop::missionLaunches++;
 		break;
 	case OP_ACTIVATE_SAVE_MENU:
 		// per script: the global is any later locate's (the import garage's overwrote it)

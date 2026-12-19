@@ -85,6 +85,7 @@ bool CCoop::off;
 static uint32 hudReadyAt, hudOffAt;	// the co-op panel: READY's first drawn frame (shown 15 s; 0 before it), OFF's (said for 5 s; 1 before it, 0 for none)
 static uint32 hudJoiningAt, hudLinkedAt;	// and when JOINING began (its seconds counted), when LINKED began (said for 5 s)
 int8 CCoop::fpsSetting;	// 30 fps unless the .ini's [coop] fps says 60
+int8 CCoop::reviveSetting;	// off unless the .ini's [coop] revive says on
 int CCoop::frameCap;
 bool holdReleased, menuTried;
 CRunningScript *heldScript;
@@ -97,6 +98,7 @@ void *CCoop::guestLocateScript;
 bool CCoop::missionByGuest;
 void *CCoop::runningScript;
 int CCoop::scriptCmd, CCoop::lastLaunch;
+unsigned CCoop::missionLaunches;	// every mission launch, counted (a fail held for one run is not the next run's)
 unsigned CCoop::scriptCmdIp;
 bool CCoop::exitKeyHeldAtWarp;
 bool CCoop::guestOnlyHold;
@@ -124,6 +126,7 @@ ResetLink(void)
 	memset(&coopLink, 0, sizeof(coopLink));
 	coopLink.linkedAt = NowMs();
 	coopLink.avatarLine = -1;
+	coopLink.jackHeldVeh = -1;
 	coopLink.claimSent = SeatClaimSeen();
 	memset(&host.link, 0, sizeof(host.link));
 	host.link.guestClaimSeen = SeatClaimSeen();
@@ -742,23 +745,7 @@ ShownInvite(char *out, size_t n)
 	return out;
 }
 
-#define COOP_HUD_LINE 320	// the bottom left line: the bug report's note (200 characters) and its keys fit
-
-// the bottom left line of the link's setup or of the bug report's note
-static void
-DrawBottomLine(const char *text)
-{
-	static wchar buf[COOP_HUD_LINE];	// style-ok: function-static, the font keeps the pointer until the frame is drawn
-	AsciiToUnicode(text, buf);
-	HudFontPlain();
-	CFont::SetScale(SCREEN_SCALE_X(0.5f), SCREEN_SCALE_Y(0.9f));
-	CFont::SetCentreOff();
-	CFont::SetFontStyle(COOP_HUD_FONT);
-	CFont::SetColor(CRGBA(0, 0, 0, 200));
-	CFont::PrintString(SCREEN_SCALE_X(15.0f) + 1.5f, SCREEN_HEIGHT - SCREEN_SCALE_Y(30.0f) + 1.5f, buf);
-	CFont::SetColor(CRGBA(255, 255, 255, 235));
-	CFont::PrintString(SCREEN_SCALE_X(15.0f), SCREEN_HEIGHT - SCREEN_SCALE_Y(30.0f), buf);
-}
+#define COOP_HUD_LINE 320	// one HUD line's text
 
 // a line as the co-op screens draw it: a starred character (a hidden address or code) as COOP_HUD_MASK, the HUD fonts have no '*'
 static void
@@ -853,7 +840,7 @@ HudClearView(void)
 	return true;
 }
 
-// the co-op panel while setting up the link, or the bug report's note box
+// the co-op panel while setting up the link
 void
 CCoop::DrawHud(void)
 {
@@ -928,10 +915,6 @@ CCoop::DrawHud(void)
 		return;
 	}
 	char text[COOP_HUD_LINE], ma[COOP_HOST_NAME], mu[160];
-	if(BugReportLine(text, sizeof(text))){
-		DrawBottomLine(text);
-		return;
-	}
 	uint32 now = NowMs();
 	if(CCoop::off){
 		if(hudOffAt == 1){
@@ -1490,6 +1473,7 @@ FramePrelude(void)
 	}
 	if(isHost) SwapLeakCheck();
 	MissionStartFrame();
+	MissionApartFrame();
 	// this process's last frame (the frame-gap line spans links and games
 	static uint32 lastCall;
 	{
@@ -1499,7 +1483,11 @@ FramePrelude(void)
 	}
 	++frames;
 	CoopTest::RecordFrame();
-	NetStats(MyName(), rttMs, NetTypeName);
+	{
+		char link[256];
+		LinkSummary(link, sizeof(link));
+		NetStats(MyName(), rttMs, NetTypeName, link);
+	}
 	// a scripted scene (the script's camera, which the guest copies) counts too: Four Iron's golfers 330 m off were never sent
 	cutCenterOn = isHost && (CCutsceneMgr::IsRunning() || !TheCamera.m_bLookingAtPlayer);
 	if(cutCenterOn) cutCenter = TheCamera.GetPosition();
@@ -1893,9 +1881,11 @@ InviteFrame(uint32 now)
 static bool
 LinkLostFrame(uint32 now)
 {
-	if(coopState == COOP_LINKED && (PeerSilent(now) || userLeft)){
+	if(coopState == COOP_LINKED && (PeerSilent(now) || userLeft || peerBye)){
 		bool left = userLeft;
 		userLeft = false;
+		peerBye = false;
+		if(left) SendBye();
 		bool wasGuest = !isHost && guest.guestActive;
 		if(wasGuest) SaveGuestProfileNow(true);	// the link dropped: weapons and ammo as they are now
 		if(wasGuest) guestWorldIsHosts = true;
@@ -1919,7 +1909,9 @@ LinkLostFrame(uint32 now)
 		// a host lock (and the guest's own door fade or garage cycle) never outlives the link
 		CPad::GetPad(0)->SetEnablePlayerControls(COOP_PLAYERCONTROL_SAFE);
 		CPad::GetPad(0)->SetEnablePlayerControls(COOP_PLAYERCONTROL_SCRIPT);
-		CPad::GetPad(0)->SetEnablePlayerControls(PLAYERCONTROL_GARAGE);
+		// the guest's garage lock came from the host's mask; the host's own is its own garage's (a host in its own Pay 'n' Spray when the
+		// guest dropped got its controls back mid-respray and could drive out half done)
+		if(!isHost) CPad::GetPad(0)->SetEnablePlayerControls(PLAYERCONTROL_GARAGE);
 		host.guestPadMask = 0;
 		memset(host.garageCustomer, 0, sizeof(host.garageCustomer));
 		if(isHost) StandinLinkLost();
@@ -2022,10 +2014,13 @@ CCoop::Process(void)
 		off = !strcmp(v, "off") || !strcmp(v, "OFF") || !strcmp(v, "0");
 		CoopIniString("coop", "fps", "30", v, sizeof(v));
 		fpsSetting = !strcmp(v, "60");
+		CoopIniString("coop", "revive", "off", v, sizeof(v));
+		reviveSetting = !strcmp(v, "on") || !strcmp(v, "ON") || !strcmp(v, "1");
 		printf("[COOP] process running, state %d%s\n", coopState, off ? ", co-op switched off ([ui] coop=off)" : "");
 	}
 	WearSkin();	// solo too (before the first mission's unlock, and while the menu's waits return early)
 	if(LockedFrame()) return;
+	CCoop::ReviveFrame();	// before the early returns below: a link lost while down ends in death
 	CPad *pad = CPad::GetPad(0);
 	uint32 now = NowMs();
 	if(WaitingKeys(pad)) return;
@@ -2107,6 +2102,7 @@ CCoop::PostWorld(void)
 	CoopTest::PostWorld();
 	CoopPluginsFrame(COOP_POINT_BEFORE_SEND);
 	uint32 now = NowMs();
+	if(coopState == COOP_LINKED) PaceFrame(now);
 	SendDue(now);
 	OwnFrame();
 	SendOwned();

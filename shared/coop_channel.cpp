@@ -15,17 +15,19 @@ EventChannel::Queue(CoopEvent &e, uint32 now)
 	if(count == COOP_EVENT_QUEUE){	// the other side has not acknowledged anything for a while (a long stall): the oldest goes
 		dropped = queue[0].seq;
 		memmove(queue, queue + 1, (COOP_EVENT_QUEUE - 1)*sizeof(CoopEvent));
+		memmove(sentAt, sentAt + 1, (COOP_EVENT_QUEUE - 1)*sizeof(uint32));
 		count--;
 		if(cursor) cursor--;
 	}
 	e.seq = ++seq;
 	e.atMs = now;
+	sentAt[count] = 0;
 	queue[count++] = e;
 	return dropped;
 }
 
 int
-EventChannel::Fill(CoopEvent *out, uint32 now, int32 holdMs, int most)
+EventChannel::Fill(CoopEvent *out, uint32 now, int32 holdMs, int most, int32 gapMs)
 {
 	int ready = count;
 	while(holdMs && ready > 0 && (int32)(now - queue[ready - 1].atMs) < holdMs) ready--;	// the queue is oldest first
@@ -33,11 +35,24 @@ EventChannel::Fill(CoopEvent *out, uint32 now, int32 holdMs, int most)
 	int n = ready < most ? ready : most;
 	if(n < 0) n = 0;
 	if(cursor >= ready) cursor = 0;
-	for(int i = 0; i < n; i++){
-		out[i] = queue[cursor];
+	// round the ready ones once at most: one sent within gapMs is skipped (a resend before its ack could come back only costs bytes)
+	int got = 0;
+	for(int looked = 0; looked < ready && got < n; looked++){
+		int i = cursor;
 		if(++cursor >= ready) cursor = 0;
+		if(gapMs > 0 && sentAt[i] && (int32)(now - sentAt[i]) < gapMs) continue;
+		out[got++] = queue[i];
 	}
-	return n;
+	return got;
+}
+
+void
+EventChannel::Sent(const CoopEvent *out, int n, uint32 now)
+{
+	for(int k = 0; k < n && count; k++){	// the queue holds consecutive seqs from queue[0]
+		int32 i = (int32)(out[k].seq - queue[0].seq);
+		if(i >= 0 && i < count) sentAt[i] = now ? now : 1;
+	}
 }
 
 void
@@ -45,6 +60,7 @@ EventChannel::Acked(uint32 ack)
 {
 	while(count && (int32)(queue[0].seq - ack) <= 0){
 		memmove(queue, queue + 1, (count - 1)*sizeof(CoopEvent));
+		memmove(sentAt, sentAt + 1, (count - 1)*sizeof(uint32));
 		count--;
 		if(cursor) cursor--;
 	}

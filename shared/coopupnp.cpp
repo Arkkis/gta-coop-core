@@ -9,6 +9,7 @@
 #include "coop_transport.h"	// TestEnv
 
 #include "coopupnp.h"
+#include "coop_nat.h"
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static std::string status;
@@ -16,6 +17,16 @@ static bool running, mapped;
 static int mappedPort;
 static unsigned mapGen;	// under lock: counts the mappings made (Done), so a renewal stops once its own is gone (RenewLease)
 static uint32_t externalIp;	// host order, 0 unknown; under lock
+static uint16_t externalPort;	// the port outside (PCP and NAT-PMP may give another than the game's); under lock
+// how the port was mapped: UPnP's SOAP, else PCP or NAT-PMP to the gateway (a router with UPnP off); pc is the latter's mapping
+enum PortVia { VIA_UPNP, VIA_PCP, VIA_PMP };
+struct PortCtl {
+	int via;
+	sockaddr_in gw;
+	uint32_t me;	// this machine's address toward the gateway (host order), PCP's client address
+	uint8_t nonce[COOP_PCP_NONCE];	// PCP's: the renewal and the removal name the mapping by it
+};
+static PortCtl pc;	// written by the worker before Done(), read under the lock after (like ep)
 struct Endpoint { std::string host, path, svc; int port; };	// the router's control URL and service (Soap)
 static Endpoint ep;	// written by the worker before Done(), read under the lock after
 static pthread_t thread;
@@ -42,10 +53,11 @@ Done(bool isMapped, int port)
 }
 
 bool
-CoopUpnpExternal(uint32_t *ip)
+CoopUpnpExternal(uint32_t *ip, uint16_t *port)
 {
 	pthread_mutex_lock(&lock);
 	*ip = mapped ? externalIp : 0;
+	if(port) *port = mapped ? externalPort : 0;
 	pthread_mutex_unlock(&lock);
 	return *ip != 0;
 }
@@ -311,7 +323,8 @@ PrivateAddress(const std::string &ip)
 	return a == 10 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31) || (a == 100 && b >= 64 && b <= 127) || a == 127;
 }
 
-// worker: the router found by SSDP and its port-mapping service's control URL put in ep. False when not (the status says why, Done told)
+// worker: the router found by SSDP and its port-mapping service's control URL put in ep. False when not (the status says why; Run asks
+// PCP and NAT-PMP next)
 static bool
 FindRouter(int port)
 {
@@ -323,13 +336,11 @@ FindRouter(int port)
 	if(loc.empty() || !ParseUrl(loc, host, hport, path)){
 		snprintf(tmp, sizeof(tmp), "NO UPNP ROUTER FOUND. FORWARD UDP %d BY HAND.", port);
 		SetStatus(tmp);
-		Done(false, 0);
 		return false;
 	}
 	std::string resp;
 	if(!Http(host, hport, "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n", resp)){
 		SetStatus("ROUTER DID NOT ANSWER.");
-		Done(false, 0);
 		return false;
 	}
 	std::string desc = HttpBody(resp);
@@ -343,7 +354,6 @@ FindRouter(int port)
 	std::string ctl = at == std::string::npos ? "" : Between(desc, "<controlURL>", "</controlURL>", at);
 	if(ctl.empty()){
 		SetStatus("ROUTER HAS NO PORT MAPPING SERVICE.");
-		Done(false, 0);
 		return false;
 	}
 	std::string base = Between(desc, "<URLBase>", "</URLBase>");
@@ -365,7 +375,7 @@ FindRouter(int port)
 }
 
 // worker: the port mapped (a router that takes only permanent leases gets one); mine is set to the endpoint that did it. False when the
-// router refused (the status says so, Done told)
+// router refused (the status says so; Run asks PCP and NAT-PMP next)
 static bool
 MapPort(int port, Endpoint &mine, int &lease)
 {
@@ -381,6 +391,10 @@ MapPort(int port, Endpoint &mine, int &lease)
 		// ep is the next start's once Done says so: a link drop and a new F11 rewrote it while this read it
 		if(SoapOk(r)){
 			mine = ep;
+			pthread_mutex_lock(&lock);
+			pc.via = VIA_UPNP;
+			externalPort = (uint16_t)port;
+			pthread_mutex_unlock(&lock);
 			Done(true, port);
 			return true;
 		}
@@ -391,7 +405,6 @@ MapPort(int port, Endpoint &mine, int &lease)
 		}
 		snprintf(tmp, sizeof(tmp), "ROUTER REFUSED THE PORT (UPNP OFF?). FORWARD UDP %d BY HAND.", port);
 		SetStatus(tmp);
-		Done(false, 0);
 		return false;
 	}
 	return true;
@@ -448,6 +461,183 @@ RenewLease(int port, const Endpoint &mine, int lease)
 		asked = time(NULL);
 		bool ok = SoapOk(Soap(mine, "AddPortMapping", args));
 		printf("[COOP] upnp: lease of UDP %d %s\n", port, ok ? "renewed" : "not renewed: the router refused (the port closes when it ends)");
+		// the hosting stopped while the renewal was on its way: the stop's removal may have gone first, and this put the port back open
+		// for a whole lease. Taken out again here
+		pthread_mutex_lock(&lock);
+		bool gone = !mapped || mappedPort != port;	// (a newer mapping of the same port is left alone: it is the new hosting's)
+		pthread_mutex_unlock(&lock);
+		if(ok && gone){
+			char del[200];
+			snprintf(del, sizeof(del), "<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>UDP</NewProtocol>", port);
+			Soap(mine, "DeletePortMapping", del);
+			printf("[COOP] upnp: hosting stopped during the renewal: mapping for UDP %d removed again\n", port);
+			return;
+		}
+	}
+}
+
+// ---- PCP and NAT-PMP (coop_nat.cpp writes and reads the packets): a router with UPnP off may still map the port by these
+
+// worker: one request to the gateway and its first answer, the request sent again after 250, 500 and 1000 ms without one (RFC 6886's
+// schedule, cut to 1.75 s). The answer's length; 0: none, or the gateway refused the port (no PCP or NAT-PMP there at all)
+static int
+PortAsk(const sockaddr_in &gw, const uint8_t *req, int len, uint8_t *ans, int size)
+{
+	CoopNetInit();
+	int fd = (int)socket(AF_INET, SOCK_DGRAM, 0);
+	if(fd < 0) return 0;
+	int got = 0;
+	// connected: only the gateway's answers come in, and an ICMP "port unreachable" ends it at once
+	if(connect(fd, (const sockaddr*)&gw, sizeof(gw)) == 0)
+		for(int wait = 250; wait <= 1000 && !got; wait *= 2){
+			if(send(fd, (const char*)req, len, 0) != len) break;
+			pollfd pf = { fd, POLLIN, 0 };
+			if(poll(&pf, 1, wait) != 1) continue;
+			int n = recv(fd, (char*)ans, size, 0);
+			if(n <= 0) break;
+			got = n;
+		}
+	CoopCloseSock(fd);
+	return got;
+}
+
+// worker: the gateway PCP and NAT-PMP are asked at (COOP_PCPGW a.b.c.d:port: a test's stand-in); false with none
+static bool
+PortGateway(sockaddr_in &gw)
+{
+	memset(&gw, 0, sizeof(gw));
+	gw.sin_family = AF_INET;
+	gw.sin_port = htons(COOP_PCP_PORT);
+	if(const char *t = TestEnv("COOP_PCPGW")){
+		std::string a = t;
+		size_t c = a.find(':');
+		if(c != std::string::npos) gw.sin_port = htons((uint16_t)atoi(a.c_str() + c + 1));
+		return inet_pton(AF_INET, a.substr(0, c).c_str(), &gw.sin_addr) == 1;
+	}
+	std::vector<std::string> gws;
+	Gateways(gws);
+	return !gws.empty() && inet_pton(AF_INET, gws[0].c_str(), &gw.sin_addr) == 1;
+}
+
+// worker: one PCP MAP (lifetime 0 removes) and its answer; false with none
+static bool
+PcpMap(const PortCtl &c, int port, uint32_t lifetime, CoopPortAnswer &a)
+{
+	uint8_t req[COOP_PCP_MAP_LEN], ans[1100];
+	CoopPcpMapRequest(req, c.me, (uint16_t)port, lifetime, c.nonce);
+	int n = PortAsk(c.gw, req, sizeof(req), ans, sizeof(ans));
+	return n > 0 && CoopPcpMapParse(ans, n, c.nonce, (uint16_t)port, &a);
+}
+
+// worker: one NAT-PMP map of the UDP port (lifetime 0 removes) and its answer; false with none
+static bool
+PmpMap(const PortCtl &c, int port, uint32_t lifetime, CoopPortAnswer &a)
+{
+	uint8_t req[COOP_PMP_MAP_LEN], ans[64];
+	CoopPmpMapRequest(req, (uint16_t)port, lifetime);
+	int n = PortAsk(c.gw, req, sizeof(req), ans, sizeof(ans));
+	return n > 0 && CoopPmpMapParse(ans, n, (uint16_t)port, &a);
+}
+
+// worker, after UPnP found no router or was refused: the port mapped by PCP, else NAT-PMP; c and the answer are the mapping (a.ip the
+// router's outside address, 0 when it named none). Each step logged once
+static bool
+PortMap(int port, PortCtl &c, CoopPortAnswer &a)
+{
+	char gwText[32];
+	if(!PortGateway(c.gw)){
+		printf("[COOP] pcp: no default gateway to ask\n");
+		return false;
+	}
+	inet_ntop(AF_INET, &c.gw.sin_addr, gwText, sizeof(gwText));
+	in_addr me;
+	std::string meText = LocalAddressToward(gwText);
+	c.me = inet_pton(AF_INET, meText.c_str(), &me) == 1 ? ntohl(me.s_addr) : 0;
+	if(!CoopRandom(c.nonce, sizeof(c.nonce)))
+		for(int i = 0; i < COOP_PCP_NONCE; i++) c.nonce[i] = (uint8_t)(rand() ^ (time(NULL) >> (i % 4 * 8)));
+	c.via = VIA_PCP;
+	bool answered = PcpMap(c, port, 7200, a);
+	if(answered && a.result == 0){
+		printf("[COOP] pcp: %s mapped UDP %d to outside port %u for %u s\n", gwText, port, a.port, a.lifetime);
+		return true;
+	}
+	if(answered && a.result != COOP_PCP_OLD){
+		printf("[COOP] pcp: %s refused UDP %d (result %d)\n", gwText, port, a.result);
+		return false;
+	}
+	printf("[COOP] pcp: %s %s: asking by NAT-PMP\n", gwText, answered ? "speaks NAT-PMP only" : "did not answer");
+	c.via = VIA_PMP;
+	if(!PmpMap(c, port, 7200, a)){
+		printf("[COOP] nat-pmp: %s did not answer\n", gwText);
+		return false;
+	}
+	if(a.result != 0){
+		printf("[COOP] nat-pmp: %s refused UDP %d (result %d)\n", gwText, port, a.result);
+		return false;
+	}
+	uint8_t req[COOP_PMP_ADDR_LEN], ans[64];
+	CoopPmpAddressRequest(req);
+	int n = PortAsk(c.gw, req, sizeof(req), ans, sizeof(ans));
+	CoopPortAnswer addr;
+	if(n > 0 && CoopPmpAddressParse(ans, n, &addr) && addr.result == 0) a.ip = addr.ip;
+	printf("[COOP] nat-pmp: %s mapped UDP %d to outside port %u for %u s\n", gwText, port, a.port, a.lifetime);
+	return true;
+}
+
+// worker: a PCP or NAT-PMP mapping told and said on the status line, as SayExternalAddress does UPnP's
+static void
+SayPortMapped(int port, const PortCtl &c, const CoopPortAnswer &a)
+{
+	char tmp[200], ip[32];
+	in_addr x;
+	x.s_addr = htonl(a.ip);
+	inet_ntop(AF_INET, &x, ip, sizeof(ip));
+	const char *by = c.via == VIA_PCP ? "PCP" : "NAT-PMP";
+	pthread_mutex_lock(&lock);
+	pc = c;
+	externalIp = a.ip;
+	externalPort = a.port;
+	pthread_mutex_unlock(&lock);
+	Done(true, port);
+	if(!a.ip) snprintf(tmp, sizeof(tmp), "PORT OPEN (%s), BUT THE ROUTER WOULD NOT SAY ITS ADDRESS.", by);
+	else if(PrivateAddress(ip)) snprintf(tmp, sizeof(tmp), "ROUTER (%s) IS BEHIND ANOTHER NAT: FORWARD THERE TOO.", ip);
+	else snprintf(tmp, sizeof(tmp), "ONLINE (%s): FRIEND JOINS %s PORT %u", by, ip, a.port);
+	SetStatus(tmp);
+	printf("[COOP] %s: %s\n", c.via == VIA_PCP ? "pcp" : "nat-pmp", tmp);
+}
+
+// worker: a PCP or NAT-PMP mapping asked again at half its lifetime while it stands, as RenewLease does UPnP's
+static void
+RenewPort(int port, const PortCtl &c, uint32_t lifetime)
+{
+	pthread_mutex_lock(&lock);
+	unsigned gen = mapGen;
+	pthread_mutex_unlock(&lock);
+	const char *by = c.via == VIA_PCP ? "pcp" : "nat-pmp";
+	for(time_t asked = time(NULL);;){
+		timespec until;
+		clock_gettime(CLOCK_REALTIME, &until);
+		until.tv_sec += 30;
+		pthread_mutex_lock(&lock);
+		pthread_cond_timedwait(&renewCond, &lock, &until);
+		bool still = mapped && mapGen == gen;
+		pthread_mutex_unlock(&lock);
+		if(!still) return;
+		if(time(NULL) - asked < (time_t)lifetime / 2) continue;
+		asked = time(NULL);
+		CoopPortAnswer a;
+		bool ok = (c.via == VIA_PCP ? PcpMap(c, port, 7200, a) : PmpMap(c, port, 7200, a)) && a.result == 0;
+		if(ok && a.lifetime) lifetime = a.lifetime;
+		printf("[COOP] %s: lease of UDP %d %s\n", by, port, ok ? "renewed" : "not renewed: the router refused or did not answer");
+		pthread_mutex_lock(&lock);
+		bool gone = !mapped || mappedPort != port;
+		pthread_mutex_unlock(&lock);
+		if(ok && gone){	// the hosting stopped while the renewal was on its way (RenewLease)
+			if(c.via == VIA_PCP) PcpMap(c, port, 0, a);
+			else PmpMap(c, port, 0, a);
+			printf("[COOP] %s: hosting stopped during the renewal: mapping for UDP %d removed again\n", by, port);
+			return;
+		}
 	}
 }
 
@@ -455,12 +645,26 @@ static void*
 Run(void *arg)
 {
 	int port = (int)(intptr_t)arg;
-	if(!FindRouter(port)) return NULL;
 	Endpoint mine;
 	int lease;
-	if(!MapPort(port, mine, lease)) return NULL;
-	SayExternalAddress(port, mine);
-	if(lease) RenewLease(port, mine, lease);
+	if(FindRouter(port) && MapPort(port, mine, lease)){
+		SayExternalAddress(port, mine);
+		if(lease) RenewLease(port, mine, lease);
+		return NULL;
+	}
+	// UPnP found no router or was refused: its status stands again if these fail too (shown meanwhile, the HUD told the player to forward
+	// the port by hand while PCP was still asked)
+	std::string upnpSaid = CoopUpnpStatus();
+	SetStatus("NO UPNP: ASKING THE ROUTER BY PCP...");
+	PortCtl c;
+	CoopPortAnswer a;
+	if(!PortMap(port, c, a)){
+		SetStatus(upnpSaid);
+		Done(false, 0);
+		return NULL;
+	}
+	SayPortMapped(port, c, a);
+	if(a.lifetime) RenewPort(port, c, a.lifetime);
 	return NULL;
 }
 
@@ -483,17 +687,30 @@ CoopUpnpStart(int port)
 }
 
 // what the stop needs, copied under the lock: a new Run may write ep while a stop thread still talks to the router
-struct StopJob { Endpoint ep; int port; };
+struct StopJob {
+	Endpoint ep;
+	PortCtl pc;
+	int port;
+};
 
 static void *
 StopRun(void *arg)
 {
 	StopJob *j = (StopJob*)arg;
-	char args[200];
-	snprintf(args, sizeof(args), "<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>UDP</NewProtocol>",
-		j->port);
-	Soap(j->ep, "DeletePortMapping", args);
-	printf("[COOP] upnp: mapping for UDP %d removed\n", j->port);
+	CoopPortAnswer a;
+	if(j->pc.via == VIA_PCP){
+		bool ok = PcpMap(j->pc, j->port, 0, a) && a.result == 0;
+		printf("[COOP] pcp: mapping for UDP %d %s\n", j->port, ok ? "removed" : "not removed: no answer (its lease ends it)");
+	}else if(j->pc.via == VIA_PMP){
+		bool ok = PmpMap(j->pc, j->port, 0, a) && a.result == 0;
+		printf("[COOP] nat-pmp: mapping for UDP %d %s\n", j->port, ok ? "removed" : "not removed: no answer (its lease ends it)");
+	}else{
+		char args[200];
+		snprintf(args, sizeof(args), "<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>UDP</NewProtocol>",
+			j->port);
+		Soap(j->ep, "DeletePortMapping", args);
+		printf("[COOP] upnp: mapping for UDP %d removed\n", j->port);
+	}
 	delete j;
 	return NULL;
 }
@@ -502,9 +719,10 @@ static StopJob *
 TakeMapping(void)	// nil: nothing mapped
 {
 	pthread_mutex_lock(&lock);
-	StopJob *j = mapped ? new StopJob{ ep, mappedPort } : NULL;
+	StopJob *j = mapped ? new StopJob{ ep, pc, mappedPort } : NULL;
 	mapped = false;
 	externalIp = 0;
+	externalPort = 0;
 	pthread_mutex_unlock(&lock);
 	if(j) SetStatus("");
 	return j;

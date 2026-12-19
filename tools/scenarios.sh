@@ -768,7 +768,7 @@ scn_mirror_ped_boards_my_car(){	# a host ped the script sends into the car the g
 	REJECT guest "my car seat 1: mirror ped [0-9]+ sits [0-9.]+ right -?[0-9.]+ forward -[1-9]"	# never a metre under
 	EXPECT guest "mirror ped [0-9]+ walks to car [0-9]+ \\(passenger seat"
 	EXPECT guest "mirror ped [0-9]+ model [0-9]+ seated in car [0-9]+ seat [1-3] after its get-in anim"	# a puppet of the host's ped: its walk, door and get-in anims from the list, seated when the get-in anim ends here
-	REJECT guest "warped in: no entry seen|re-seated mirror ped|: unseated"
+	REJECT guest "warped in: no entry seen \\(host state [0-9]+\\), my car|re-seated mirror ped|: unseated"	# (a traffic driver first seen already in its car is seated so, rightly)
 }
 scn_cops_exit_near_guest(){	# the host at two stars, a police car pulls up beside both players and its cops get out: on the guest the copies play the exit (a cop's copy waited for its car's copy to stand still and was unseated once the host's cop stood outside)
 	RUN -t 70 -d "guest:mirror ped [0-9]+ gets out of car [0-9]+ \\(host state 54\\)#2;guest:AUDIT exit of mirror ped [0-9]+, [0-9]+ ms: .*state 1 inVeh 0" -h "COOP_DROPMISSION=eight COOP_SETWANTED=2 COOP_SETWANTED_AT=+1000 COOP_KEEPWANTED=1 COOP_SPAWNCOPCAR=+3000 COOP_SPAWNCOPCARAT=1302,-861,15.5,180 COOP_COPLOG=1" -g "COOP_PEDCARLOG=1 COOP_AUDIT=1"	# the test world's intro script clears the wanted level and sets police-ignore otherwise; the car beside the players (the yard is off the road network: spawned 25 m off it never drove up)
@@ -1406,6 +1406,9 @@ scn_disconnect(){	# the guest picks CO-OP > DISCONNECT in its pause menu: the li
 	EXPECT guest "test: disconnect picked"
 	EXPECT guest "disconnected by this player: no rejoin"
 	EXPECT host "guest gone: hosting again by itself"
+	EXPECT guest "bye sent"
+	EXPECT host "the other side said bye"	# at once, not after the 5 s timeout
+	REJECT host "timeout, silent for"
 	REJECT guest "joining again by itself"
 }
 

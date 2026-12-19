@@ -130,9 +130,13 @@ struct PickGone {
 
 struct BrkApplied { int32 ref; int16 model; CVector key; uint32 seen; };	// guest: map objects it shows in the host's state
 
-// how old a packet's positions are: half the round trip plus this packet's delay over the quickest one of the last 10 s (the sender's
-// clock offset cancels), at most 500 ms. One per packet stream; reset with the link, or a new peer's clock read as 500 ms late for 10 s
-struct PacketAge { int32 minD; uint32 minAt; };
+// how old a packet's positions are: half the round trip plus this packet's delay over the quickest one of the last 5-10 s (the sender's
+// clock offset cancels), at most 500 ms. The quickest is the lower of two 5 s buckets, this one's and the last one's (a reset every 10 s
+// read the age of the packets just after it from a single packet). One per packet stream; reset with the link (zeroed: empty)
+struct PacketAge {
+	int32 minD, prevD;	// the lowest delay of this bucket and of the last
+	uint32 minAt;	// when this bucket began (0: empty)
+};
 
 // a player's seat claim as last logged (the state packet's guestVeh, guestSeat, exiting, claimVeh, claimDriver; -2: none logged yet)
 struct SeatClaimSeen {
@@ -150,6 +154,24 @@ struct SeatClaimSeen {
 		return true;
 	}
 };
+
+// the NPC list's static parts (NpcPedStat, NpcVehStat) per entity: the host's as last sent, the guest's as last received
+struct NpcStatSent
+{
+	int32 id;	// the entity it is of
+	uint32 changedAt, sentAt;
+	bool have;	// sent (id names it)
+	uint8 seq;	// bumped at each change (NPC_STAT_SEQ_MASK)
+	uint8 bytes[sizeof(NpcVehStat)];	// the part as last sent
+};
+struct NpcStatGot
+{
+	int32 id;	// the entity it is of
+	bool have;	// received (id names it)
+	uint8 seq;
+	uint8 bytes[sizeof(NpcVehStat)];
+};
+static_assert(sizeof(NpcPedStat) <= sizeof(NpcVehStat), "NpcStatSent holds either part");
 
 // Who owns what. The host runs the world and the guest's stand-ins, the guest keeps the mirrors. New state goes to the side that writes it, or stays a plain
 // static when both sides do.
@@ -294,6 +316,7 @@ struct CoopHost {
 		// exit
 		int32 exitCarRef;
 		uint32 seatDropSince;	// HostGuestVehicle: one packet without the guest's seat (a blip, not an exit)
+		uint32 staleSeatSince;	// HealStaleSeat: the guest on foot, its avatar still in a vehicle since
 		// HostGuestVehicle: the guest sat where the host's own ped is still being pulled out (its drag waits, 2 s at most)
 		uint32 jackWaitSince;
 		int guestHornLast, guestRadioLast;	// audit: the guest car's horn timer and radio, on change
@@ -347,6 +370,8 @@ struct CoopHost {
 		uint32 worldKeyFires, worldFiresAt;
 		bool worldFiresKnown;
 		uint32 pedSig[COOP_POOL_SLOTS];	// SendNpcs: each ped (by pool slot) as last sent (anims, state, gait): a change goes out at once
+		// SendNpcs: each ped's and car's static part (by pool slot) as last sent, its seq and when it changed and last went (NpcPedStat)
+		NpcStatSent pedStat[COOP_POOL_SLOTS], vehStat[COOP_POOL_SLOTS];
 		SeatShotHeld seatShots[8];	// SeatShot: seated peds' shots held back (150 ms a ped), a ring
 		int seatShotNext;	// the ring's next entry
 		// PlaceGuestCar: where it last put the copy of the guest's car and when (a move by something else since is a host warp)
@@ -404,6 +429,9 @@ struct CoopGuest {
 		// the newest NPC list's send time: an older one arriving later (reordered) is dropped (a dead ped twitched up, a shot or a line
 		// came twice)
 		uint32 npcSentLast; bool npcSentKnown;
+		// HandleNpcPacket: each host ped's and car's static part (by pool slot) as last received (NpcPedStat): a dynamic part without
+		// one is not applied
+		NpcStatGot pedStat[COOP_POOL_SLOTS], vehStat[COOP_POOL_SLOTS];
 		// GuestDeathAndArrest: a new host's count above the old one was a death or arrest
 		uint32 seenKill, seenBust; bool killInit, bustInit;
 		// GuestFollowHost: a new host far from the old one was a warp (jumpNear: follow from 5 m, not 40: VC's GuestAreaFrame after a host
@@ -456,11 +484,47 @@ struct CoopGuest {
 		float worldClockOff; bool worldClockKnown;
 		// HandleMiscPacket/HandleWorldPacket: the newest seq of each misc part  and of the world lists; clockAt: the last clock-offset
 		// step; ownFadeUntil: the guest's own fade (VC: its walk through an interior door) runs till then, the host's fade waits
-		uint32 miscSeq[10], miscHdrSeq, worldSeq, clockAt;
+		uint32 miscSeq[MISCPART_LAST + 1], miscHdrSeq, worldSeq, clockAt;
 		int fadeDirSeen;
 		uint32 fadeStartAt, ownFadeUntil;
-		bool miscSeqKnown[10], miscHdrKnown, worldSeqKnown;
+		bool miscSeqKnown[MISCPART_LAST + 1], miscHdrKnown, worldSeqKnown;
 	} link;
+};
+
+// the link's quality (the link block, COOP_FEAT_LINK): the other side's state packets as this side receives them, its report of this side's,
+// and the send budget that follows (PaceFrame)
+struct LinkStats {
+	uint16 seqOut;	// the next state packet's number
+	// received: the highest number so far, and per window (1 s) and per 30 s line how many were due, came and came out of order
+	bool haveSeq;
+	uint16 topSeq;
+	int due, got, late, due30, got30, late30;
+	// RFC 3550's jitter: the change in delay from one packet to the next, smoothed
+	float jitter;
+	bool haveTransit;
+	int32 transit;
+	// how much later than the quickest recent one each came, summed this window
+	PacketAge delay;
+	int32 queueSum;
+	int queueN;
+	uint32 windowAt;
+	uint8 window;
+	BlockLink mine;	// the last closed window as this side reports it
+	// the other side's packets are being lost (a window at LINK_LOSSY_PM or more; clean again after LINK_CLEAN_WINDOWS under LINK_CLEAN_PM):
+	// the avatar is drawn a packet interval further back (AvatarDelay)
+	bool lossy;
+	int cleanWindows;
+	BlockLink peer;	// the other side's report of this side's packets
+	bool peerHave;
+	uint8 peerWindowSeen;
+	int peerLossSum, peerReports;	// its loss figures since the 30 s line
+	// the controller: the budget's share of the full rate (1: no budget), when it was last judged, cut and logged
+	float scale;
+	uint32 judgedAt, cutAt, saidAt;
+	bool cut, cutSaid;
+	int cuts;
+	PacketAge rttMin;
+	float ownedDue;	// guest: SendOwned's share of the frames, summed (one goes at each whole one)
 };
 
 struct CoopLink {	// both sides, reset at every link start (ResetLink)
@@ -481,6 +545,9 @@ struct CoopLink {	// both sides, reset at every link start (ResetLink)
 	uint32 aimSaidAt; uint8 aimActSeen;	// audit: the avatar's aim/look line
 	// UpdateSteal audit: the steal under way should end with this player at the wheel of that car (handle; stoleAt 0 = none)
 	int32 stoleVeh; uint32 stoleAt;
+	// HoldJackedCar: the host car the guest carjacks, held still (handle, -1 none) and its driver's cruise speed before
+	int32 jackHeldVeh = -1;
+	uint8 jackHeldCruise;
 	bool driveByHeld;	// DriveByShooter: the driver holds fire while the other player rides along, on change
 	// SeatedCopTrace: a cop sitting in a stopped car near a wanted player (ped handle, since)
 	struct { int32 ped; uint32 since, saidAt; } stuckCop[8];
@@ -506,6 +573,7 @@ struct CoopLink {	// both sides, reset at every link start (ResetLink)
 	uint32 leaveSince;	// FillSeatClaim: when my wish to leave the car (LEAVE_CAR, the car still) began, 0 none
 	uint32 avatarStraySince;	// HealStrayAvatar: the avatar on foot away from its player since
 	uint32 avatarAdriftSince;	// HealAdriftAvatar: the seated avatar out of its seat since
+	LinkStats stats;	// the link block's counts and the send budget (scale 0 until the first PaceFrame: read as 1)
 };
 extern CoopLink coopLink;
 extern CoopHost host;

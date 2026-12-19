@@ -1916,13 +1916,38 @@ AllZero(const uint8 *p, int n)
 }
 
 void
-ApplyDamageRecord(CAutomobile *a, uint8 engine, const uint8 *wheels, const uint8 *doors, uint32 lights, uint32 panels)
+ApplyDamageRecord(CAutomobile *a, uint8 engine, const uint8 *wheelsIn, const uint8 *doorsIn, uint32 lights, uint32 panelsIn)
 {
 	CDamageManager &dm = a->Damage;
+	// the other side's statuses, kept inside the engine's enums (tyre 0-2, door 0-3, panel 0-3): past them they reach the door and
+	// panel damage switches. A light is 2 bits, always in range
+	uint8 wheels[4], doors[6];
+	uint32 panels = 0;
+	bool clamped = false;
+	for(int i = 0; i < 4; i++){ wheels[i] = wheelsIn[i] > 2 ? 2 : wheelsIn[i]; clamped |= wheels[i] != wheelsIn[i]; }
+	for(int i = 0; i < 6; i++){ doors[i] = doorsIn[i] > 3 ? 3 : doorsIn[i]; clamped |= doors[i] != doorsIn[i]; }
+	for(int i = 0; i < 7; i++){
+		uint32 p = (panelsIn >> (i*4)) & 0xF;
+		if(p > 3){ p = 3; clamped = true; }
+		panels |= p << (i*4);
+	}
+	static bool saidClamp;
+	if(clamped && !saidClamp){
+		saidClamp = true;
+		printf("[COOP] damage record out of range (tyres %02x%02x%02x%02x, panels %08x): clamped (said once)\n",
+			wheelsIn[0], wheelsIn[1], wheelsIn[2], wheelsIn[3], panelsIn);
+	}
 	bool wantClean = !engine && !lights && !panels && AllZero(doors, 6) && AllZero(wheels, 4);
 	bool wasDirty = dm.m_engineStatus || dm.m_lightStatus || dm.m_panelStatus || !AllZero(dm.m_doorStatus, 6) || !AllZero(dm.m_wheelStatus, 4);
 	if(wantClean && wasDirty){
+		// Fix puts every part's frame back square, an open door drawn shut while its angle stays open (a door a ped jacks through is
+		// left swinging by this game's engine, the host's copy is not: the guest's door snapped shut as it pulled the driver out).
+		// Each door is turned back to the angle it keeps
+		float open[6];
+		for(int i = 0; i < 6; i++) open[i] = a->m_aCarNodes[doorComp[i].comp] ? DoorRatio(a, doorComp[i].door) : 0.0f;
 		a->Fix();
+		for(int i = 0; i < 6; i++)
+			if(open[i] > 0.0f) a->OpenDoor(doorComp[i].comp, (eDoors)doorComp[i].door, open[i]);
 		return;
 	}
 	dm.m_engineStatus = engine;
@@ -2083,7 +2108,9 @@ CCoop::OnExplosion(int type, const CVector &pos, CEntity *culprit)
 			!culprit ? "none (the host's event)" : culprit == FindPlayerPed() ? "my player" : culprit == proxy ? "the avatar" : "another");
 	if(!isHost){	// the guest's grenade: the host shows it too (the damage to host-world things goes as hit events already)
 		if(!guest.guestActive || !culprit || culprit != FindPlayerPed()) return;
-		if(hostBlastWhen && (int32)(NowMs() - hostBlastWhen) < 1500 && (pos - hostBlastAt).Magnitude() < 10.0f){
+		// (the guest's own weapon blasts always go: a grenade, molotov or rocket of its own that lands there in that time is no copy)
+		bool weapon = type == COOP_EXPLOSION_GRENADE || type == COOP_EXPLOSION_MOLOTOV || type == COOP_EXPLOSION_ROCKET;
+		if(!weapon && hostBlastWhen && (int32)(NowMs() - hostBlastWhen) < 1500 && (pos - hostBlastAt).Magnitude() < 10.0f){
 			printf("[COOP] explosion type %d at %.0f %.0f %.0f: set off by the host's blast, not sent\n", type, pos.x, pos.y, pos.z);
 			return;
 		}

@@ -10,6 +10,7 @@
 #include "WaterCannon.h"
 #include "References.h"
 #include "PlayerInfo.h"
+#include <algorithm>
 
 // test switches, read once (release reads none: TestEnv)
 static const bool pedGunLog = LogEnv("COOP_PEDGUNLOG") != nil;	// mirror peds' guns
@@ -330,10 +331,8 @@ ApplyHeldWeapon(MirrorPed *m, const NpcPed &np, CPed *ped)
 }
 
 static void
-NpcPedEntry(const uint8 *q, uint32 now)
+NpcPedEntry(NpcPed np, uint32 now)
 {
-	NpcPed np;
-	memcpy(&np, q, sizeof(np));
 	np.model = LocalModel(np.model, MITYPE_PED);
 	if(!CoopFinite(&np.x, 5) || !CoopFinite(&np.aimYaw, 1) || !CoopOnMap(np.x, np.y)) return;
 	if(!CoopWeaponOK(np.weapon)) np.weapon = 0;
@@ -352,6 +351,9 @@ NpcPedEntry(const uint8 *q, uint32 now)
 	ped->bFadeOut = (np.fade & NPFADE_OUT) != 0;
 	CoopPedLosePart(ped, (np.fade >> NPFADE_PART_SHIFT) & NPFADE_PART_MASK);
 	if(GameMirrorPedRide(m, np, ped, pos)) return;	// (III: riding a train)
+#ifdef COOP_TESTHOOKS
+	DoorAudit("pedlist");
+#endif
 	if(ReconcileSeatedCopy(m, np, ped, now)) return;
 	// Car entry is a puppet of the host's ped, as the other player's is: the list carries its position, gait, door anims (align, open, get in) and the
 	// door it works (ApplyDoors follows the host's angle on that door, on my own car too), and the seat list seats it once its get-in anim has
@@ -685,7 +687,7 @@ WireFixed(float f, float scale)
 	return (int16)Clamp(f*scale, -32767.0f, 32767.0f);
 }
 
-static void
+void
 PackNpcVeh(NpcVehWire &w, const NpcVeh &e)
 {
 	memset(&w, 0, sizeof(w));
@@ -729,7 +731,7 @@ PackNpcVeh(NpcVehWire &w, const NpcVeh &e)
 	w.cruise = e.cruise;
 }
 
-static void
+void
 UnpackNpcVeh(NpcVeh &e, const uint8 *q)
 {
 	NpcVehWire w;
@@ -781,10 +783,8 @@ UnpackNpcVeh(NpcVeh &e, const uint8 *q)
 
 static void
 // crewAt: the packet's NpcCrew entries (seats 4-8, seated peds' lines)
-NpcVehEntry(const uint8 *q, uint32 now, const uint8 *crewAt, int nCrew)
+NpcVehEntry(NpcVeh nv, uint32 now, const uint8 *crewAt, int nCrew)
 {
-	NpcVeh nv;
-	UnpackNpcVeh(nv, q);
 	nv.model = LocalModel(nv.model, MITYPE_VEHICLE, nv.fade >> NVFADE_CLASS_SHIFT & NVFADE_CLASS_MASK);
 	ListSeats s;
 	MergeCrew(nv, crewAt, nCrew, s);
@@ -799,7 +799,7 @@ NpcVehEntry(const uint8 *q, uint32 now, const uint8 *crewAt, int nCrew)
 	// the host's driver's mood: the guest's engine drives from it once it owns the car. Not the car the guest drives: its autopilot is the
 	// guest's own (the host's copy has cruise 0: the traffic AI driving the guest's car would be stopped every list)
 	if(!Predicting(m->veh)){
-		m->veh->AutoPilot.m_nDrivingStyle = nv.style;
+		m->veh->AutoPilot.m_nDrivingStyle = CoopDrivingStyle(nv.style);
 		m->veh->AutoPilot.m_nCruiseSpeed = nv.cruise;
 	}
 	ClearStaleDoorFlags(m);
@@ -822,13 +822,203 @@ NpcVehEntry(const uint8 *q, uint32 now, const uint8 *crewAt, int nCrew)
 	SyncSeats(m, nv, s, now);
 }
 
+// an NPC list entry's two parts (NpcPedDyn/NpcPedStat, NpcVehDyn/NpcVehStat) from and to the whole record
+static void
+SplitNpcPed(const NpcPed &e, NpcPedDyn &d, NpcPedStat &st)
+{
+	memset(&d, 0, sizeof(d));
+	memset(&st, 0, sizeof(st));
+	d.id = e.id;
+	d.x = e.x;
+	d.y = e.y;
+	d.z = e.z;
+	d.heading = WireFixed(e.heading, COOP_WIRE_ANGLE);
+	d.aimYaw = WireFixed(e.aimYaw, COOP_WIRE_ANGLE);
+	d.speed = WireFixed(e.speed, COOP_WIRE_PEDSPEED);
+	d.state = e.state;
+	d.flags = e.flags;
+	d.moveState = e.moveState;
+	d.shots = e.shots;
+	d.owner = e.owner;
+	d.ownerSeq = e.ownerSeq;
+	d.animA = e.animA;
+	d.timeA = e.timeA;
+	d.flagsA = e.flagsA;
+	d.animB = e.animB;
+	d.timeB = e.timeB;
+	d.flagsB = e.flagsB;
+	d.sound = e.sound;
+	st.model = e.model;
+	st.fade = e.fade;
+	st.entryBits = e.entryBits;
+	st.weapon = e.weapon;
+	st.animGroup = e.animGroup;
+	st.health = e.health;
+	st.targetVeh = e.targetVeh;
+}
+
+static void
+JoinNpcPed(NpcPed &e, const NpcPedDyn &d, const NpcPedStat &st)
+{
+	memset(&e, 0, sizeof(e));
+	e.id = d.id;
+	e.x = d.x;
+	e.y = d.y;
+	e.z = d.z;
+	e.heading = d.heading/COOP_WIRE_ANGLE;
+	e.aimYaw = d.aimYaw/COOP_WIRE_ANGLE;
+	e.speed = d.speed/COOP_WIRE_PEDSPEED;
+	e.state = d.state;
+	e.flags = d.flags;
+	e.moveState = d.moveState;
+	e.shots = d.shots;
+	e.owner = d.owner;
+	e.ownerSeq = d.ownerSeq;
+	e.animA = d.animA;
+	e.timeA = d.timeA;
+	e.flagsA = d.flagsA;
+	e.animB = d.animB;
+	e.timeB = d.timeB;
+	e.flagsB = d.flagsB;
+	e.sound = d.sound;
+	e.model = st.model;
+	e.fade = st.fade;
+	e.entryBits = st.entryBits;
+	e.weapon = st.weapon;
+	e.animGroup = st.animGroup;
+	e.health = st.health;
+	e.targetVeh = st.targetVeh;
+}
+
+static void
+SplitNpcVeh(const NpcVeh &e, NpcVehDyn &d, NpcVehStat &st)
+{
+	NpcVehWire w;	// the compact form's fields, split
+	PackNpcVeh(w, e);
+	memset(&d, 0, sizeof(d));
+	memset(&st, 0, sizeof(st));
+	d.id = w.id;
+	d.x = w.x;
+	d.y = w.y;
+	d.z = w.z;
+	memcpy(d.forward, w.forward, sizeof(d.forward));
+	memcpy(d.up, w.up, sizeof(d.up));
+	memcpy(d.sp, w.sp, sizeof(d.sp));
+	memcpy(d.turn, w.turn, sizeof(d.turn));
+	d.gunLR = w.gunLR;
+	d.gunUD = w.gunUD;
+	memcpy(d.door, w.door, sizeof(d.door));
+	d.steer = w.steer;
+	d.horn = w.horn;
+	d.hornHeld = w.hornHeld;
+	d.vflags = w.vflags;
+	d.cannonOn = w.cannonOn;
+	d.owner = w.owner;
+	d.ownerSeq = w.ownerSeq;
+	st.model = w.model;
+	st.fade = w.fade;
+	st.occOwned = w.occOwned;
+	memcpy(st.occ, w.occ, sizeof(st.occ));
+	memcpy(st.occId, w.occId, sizeof(st.occId));
+	memcpy(st.occState, w.occState, sizeof(st.occState));
+	st.colours = w.colours;
+	memcpy(st.extras, w.extras, sizeof(st.extras));
+	st.radio = w.radio;
+	st.lock = w.lock;
+	st.mission = w.mission;
+	st.health = w.health;
+	st.vfire = w.vfire;
+	st.style = w.style;
+	st.cruise = w.cruise;
+}
+
+static void
+JoinNpcVeh(NpcVeh &e, const NpcVehDyn &d, const NpcVehStat &st)
+{
+	NpcVehWire w;
+	memset(&w, 0, sizeof(w));
+	w.id = d.id;
+	w.x = d.x;
+	w.y = d.y;
+	w.z = d.z;
+	memcpy(w.forward, d.forward, sizeof(w.forward));
+	memcpy(w.up, d.up, sizeof(w.up));
+	memcpy(w.sp, d.sp, sizeof(w.sp));
+	memcpy(w.turn, d.turn, sizeof(w.turn));
+	w.gunLR = d.gunLR;
+	w.gunUD = d.gunUD;
+	memcpy(w.door, d.door, sizeof(w.door));
+	w.steer = d.steer;
+	w.horn = d.horn;
+	w.hornHeld = d.hornHeld;
+	w.vflags = d.vflags;
+	w.cannonOn = d.cannonOn;
+	w.owner = d.owner;
+	w.ownerSeq = d.ownerSeq;
+	w.model = st.model;
+	w.fade = st.fade;
+	w.occOwned = st.occOwned;
+	memcpy(w.occ, st.occ, sizeof(w.occ));
+	memcpy(w.occId, st.occId, sizeof(w.occId));
+	memcpy(w.occState, st.occState, sizeof(w.occState));
+	w.colours = st.colours;
+	memcpy(w.extras, st.extras, sizeof(w.extras));
+	w.radio = st.radio;
+	w.lock = st.lock;
+	w.mission = st.mission;
+	w.health = st.health;
+	w.vfire = st.vfire;
+	w.style = st.style;
+	w.cruise = st.cruise;
+	UnpackNpcVeh(e, (const uint8*)&w);
+}
+
+static NpcStatGot &
+StatGot(NpcStatGot *got, int32 id)
+{
+	return got[(id >> 8) & (COOP_POOL_SLOTS - 1)];
+}
+
+// guest: an entry's static part, kept when it came (st: the packet's next one, advanced); false while it has none (or one of another entity
+// in its slot): the entry waits for it (its mirror is neither made nor moved). stale: the static part kept is older than the entry's
+static bool
+EntryStat(NpcStatGot *got, int32 id, uint8 stat, const uint8 *&st, int size, uint8 *out, bool &stale)
+{
+	NpcStatGot &g = StatGot(got, id);
+	if(stat & NPC_STAT_FOLLOWS){
+		g.id = id;
+		g.have = true;
+		g.seq = stat & NPC_STAT_SEQ_MASK;
+		memcpy(g.bytes, st, size);
+		st += size;
+	}
+	if(!g.have || g.id != id) return false;
+	stale = g.seq != (stat & NPC_STAT_SEQ_MASK);
+	memcpy(out, g.bytes, size);
+	return true;
+}
+
+// the length of an NPC packet's static parts: one for each dynamic part that says one follows
+static int
+StatBytes(const uint8 *dyn, int n, int size, int statOff, int statSize)
+{
+	int k = 0;
+	for(int i = 0; i < n; i++) if(dyn[i*size + statOff] & NPC_STAT_FOLLOWS) k++;
+	return k*statSize;
+}
+
 void
 HandleNpcPacket(const uint8 *buf, int n)
 {
 	NpcHeader h;
 	memcpy(&h, buf, sizeof(h));
-	int base = (int)(sizeof(h) + h.nPeds*sizeof(NpcPed) + h.nVehs*sizeof(NpcVehWire));
-	// the cars' crew entries follow (NpcCrew), at most one a car
+	// each entry's dynamic part, peds then cars; the static parts that follow (peds' then cars'); the cars' crew entries (NpcCrew), at most
+	// one a car
+	int dynEnd = (int)(sizeof(h) + h.nPeds*sizeof(NpcPedDyn) + h.nVehs*sizeof(NpcVehDyn));
+	if(n < dynEnd) return;
+	const uint8 *pedDyn = buf + sizeof(h), *vehDyn = pedDyn + h.nPeds*sizeof(NpcPedDyn);
+	int base = dynEnd + StatBytes(pedDyn, h.nPeds, sizeof(NpcPedDyn), offsetof(NpcPedDyn, stat), sizeof(NpcPedStat))
+		+ StatBytes(vehDyn, h.nVehs, sizeof(NpcVehDyn), offsetof(NpcVehDyn, stat), sizeof(NpcVehStat));
 	if(n < base || (n - base) % (int)sizeof(NpcCrew) || (n - base)/(int)sizeof(NpcCrew) > h.nVehs) return;
 	int nCrew = (n - base)/(int)sizeof(NpcCrew);
 	if(!guest.guestActive) return;
@@ -840,13 +1030,43 @@ HandleNpcPacket(const uint8 *buf, int n)
 	uint32 now = NowMs();
 	// steady (see remoteAtMs); aged from when it landed, plus the wait for this frame's read
 	guest.npcAgeMs = AgeOf(guest.link.npcAge, ArrivedMs(), h.sentMs) + (int32)(now - ArrivedMs());
-	const uint8 *q = buf + sizeof(h);
-
 	for(int i = 0; i < 4; i++) NpcSpecialChar(h, i);	// (the entry names its slot)
 
-	for(int i = 0; i < h.nPeds; i++, q += sizeof(NpcPed)) NpcPedEntry(q, now);
-
-	for(int i = 0; i < h.nVehs; i++, q += sizeof(NpcVehWire)) NpcVehEntry(q, now, buf + base, nCrew);
+	const uint8 *st = buf + dynEnd;
+	int waiting = 0, stale = 0;
+	for(int i = 0; i < h.nPeds; i++){
+		NpcPedDyn d;
+		NpcPedStat ps;
+		memcpy(&d, pedDyn + i*sizeof(d), sizeof(d));
+		bool old = false;
+		if(!EntryStat(guest.link.pedStat, d.id, d.stat, st, sizeof(ps), (uint8*)&ps, old)){
+			waiting++;
+			continue;
+		}
+		stale += old;
+		NpcPed np;
+		JoinNpcPed(np, d, ps);
+		NpcPedEntry(np, now);
+	}
+	for(int i = 0; i < h.nVehs; i++){
+		NpcVehDyn d;
+		NpcVehStat vs;
+		memcpy(&d, vehDyn + i*sizeof(d), sizeof(d));
+		bool old = false;
+		if(!EntryStat(guest.link.vehStat, d.id, d.stat, st, sizeof(vs), (uint8*)&vs, old)){
+			waiting++;
+			continue;
+		}
+		stale += old;
+		NpcVeh nv;
+		JoinNpcVeh(nv, d, vs);
+		NpcVehEntry(nv, now, buf + base, nCrew);
+	}
+	// entries without their static part yet (a lost packet: it comes again within NPC_STAT_FLOOR_MS), or with an older one (applied as it
+	// is: its moves go on)
+	static uint32 said;
+	if((waiting || stale) && CoopEvery(said, 5000))
+		printf("[COOP] npc list: %d entries wait for their static part, %d have an older one\n", waiting, stale);
 }
 
 // host: describe every ped and vehicle near either player
@@ -935,23 +1155,36 @@ NpcDue(CEntity *e, int id, float nearDist)
 }
 
 static uint16 pedSoundSnap[COOP_POOL_SLOTS];
-static bool pedSoundSnapClear;	// guest: the table set to no line (it starts as zeros, and 0 is a sound)
+static bool pedSoundSnapClear;	// the table set to no line (it starts as zeros, and 0 is a sound)
+// the line a ped still has queued from an earlier frame: taken once. A ped the step does not process keeps its line queued (four peds
+// sent sound 103 every list for minutes, 8000 audit lines in one host log); the copy says it once anyway (MirrorPed lastSound)
+static uint16 pedSoundHeld[COOP_POOL_SLOTS];
+static bool
+NewPedLine(int slot, uint16 sound)
+{
+	if(sound == SOUND_NO_SOUND || sound == pedSoundHeld[slot]){
+		pedSoundHeld[slot] = sound;
+		return false;
+	}
+	pedSoundHeld[slot] = sound;
+	return true;
+}
 void
 // host, before the world step: each ped's queued line this frame (CPed::Say sets it, the step's audio processing clears it)
 SnapPedSounds(void)
 {
 	CPool<CPed,CPlayerPed> *pp = CPools::GetPedPool();
 	int n = 0;
+	// (0 is a sound id: a never-written slot is no line)
+	if(!pedSoundSnapClear){
+		for(int i = 0; i < COOP_POOL_SLOTS; i++) pedSoundSnap[i] = pedSoundHeld[i] = SOUND_NO_SOUND;
+		pedSoundSnapClear = true;
+	}
 	// guest: the peds it owns only (SendOwned carries their lines to the host's copies, every frame); a mirror's lines are the host's
 	if(!isHost){
-		// (0 is a sound id: a never-written slot is no line)
-		if(!pedSoundSnapClear){
-			for(int i = 0; i < COOP_POOL_SLOTS; i++) pedSoundSnap[i] = SOUND_NO_SOUND;
-			pedSoundSnapClear = true;
-		}
 		for(int i = 0; i < COOP_MIRROR_PEDS; i++){
 			MirrorPed *m = &guest.mirrorPeds[i];
-			if(m->ped && m->owned && m->ped->m_queuedSound != SOUND_NO_SOUND){
+			if(m->ped && m->owned && NewPedLine(PedSlot(m->ped), m->ped->m_queuedSound)){
 				pedSoundSnap[PedSlot(m->ped)] = m->ped->m_queuedSound;
 				n++;
 			}
@@ -962,8 +1195,8 @@ SnapPedSounds(void)
 	// a line stays until a list carries it: above 30 fps frames pass between lists
 	for(int i = 0; i < pp->GetSize() && i < COOP_POOL_SLOTS; i++){
 		CPed *p = pp->GetSlot(i);
-		if(!p) pedSoundSnap[i] = SOUND_NO_SOUND;
-		else if(p->m_queuedSound != SOUND_NO_SOUND){
+		if(!p) pedSoundSnap[i] = pedSoundHeld[i] = SOUND_NO_SOUND;
+		else if(NewPedLine(i, p->m_queuedSound)){
 			pedSoundSnap[i] = p->m_queuedSound;
 			n++;
 		}
@@ -1158,24 +1391,43 @@ FillNpcCrew(CVehicle *v, NpcCrew &c)
 }
 
 // the vehicles of one NPC packet and their crew entries always fit: the room test in SendNpcs shrinks only the peds
-static_assert(sizeof(NpcHeader) + COOP_NPC_VEHS_PER_PACKET*(sizeof(NpcVehWire) + sizeof(NpcCrew)) <= COOP_MAX_PACKET,
+static_assert(sizeof(NpcHeader) + COOP_NPC_VEHS_PER_PACKET*(sizeof(NpcVehDyn) + sizeof(NpcVehStat) + sizeof(NpcCrew)) <= COOP_MAX_PACKET,
 	"a full vehicle part of an NPC packet must fit one packet");
 
 // host: whether a listable ped goes out in this list: its state or animations changed since the last (then at once), else at its rate
+// a ped's animations, state and gait in one word: a change goes out at once
+static uint32
+PedSig(CPed *p)
+{
+	NpcPed probe;
+	ReadPedAnims(p, probe);
+	return (uint16)probe.animA | (uint32)(uint16)probe.animB << 16 ^ (uint32)p->m_nPedState << 8
+		^ ((uint32)p->m_nMoveState << 28) ^ (p->m_vecMoveSpeed.MagnitudeSqr() > 0.01f*0.01f ? 1u : 0u);
+}
+
 static bool
 PedChangedSinceList(CPed *p, CPool<CPed,CPlayerPed> *pp)
 {
 	uint32 *pedSig = host.link.pedSig;
-	NpcPed probe;
-	ReadPedAnims(p, probe);
-	// a gait change goes out at once too
-	uint32 sig = (uint16)probe.animA | (uint32)(uint16)probe.animB << 16 ^ (uint32)p->m_nPedState << 8
-		^ ((uint32)p->m_nMoveState << 28) ^ (p->m_vecMoveSpeed.MagnitudeSqr() > 0.01f*0.01f ? 1u : 0u);
+	uint32 sig = PedSig(p);
 	int idx = PedSlot(p);	// the slot (GetIndex is slot << 8 | id)
 	bool changed = pedSig[idx] != sig;
 	if(!changed && !NpcDue(p, pp->GetIndex(p), 40.0f)) return false;
 	pedSig[idx] = sig;
 	return true;
+}
+
+// host: whether a ped goes in the list at all (in range of either player, drawn, on foot or on a train); forGuest: in the guest's range
+static bool
+ListablePed(CPed *p, const CVector &me, bool &forGuest)
+{
+	float r2 = COOP_NPC_RANGE*COOP_NPC_RANGE;
+	// trains are each game's own: a rider is sent as a ped and put on the guest's copy
+	bool rider = p->bInVehicle && p->m_pMyVehicle && p->m_pMyVehicle->IsTrain();
+	// no model or hidden: a cutscene/script hides it
+	if(p->IsPlayer() || IsProxyEntity(p) || (p->bInVehicle && !rider) || !p->m_rwObject || !p->bIsVisible) return false;
+	forGuest = (haveRemote && GuestDist2(p->GetPosition()) < r2) || NearCutscene(p->GetPosition());
+	return forGuest || (p->GetPosition() - me).MagnitudeSqr() <= r2;
 }
 
 // host: the peds to list into peds, the guest's surroundings first, the host's with what room is left; returns how many, nearGuest how
@@ -1184,21 +1436,13 @@ static int
 CollectNpcPeds(NpcPed *peds, const CVector &me, int &nearGuest)
 {
 	int np = 0;
-	float r2 = COOP_NPC_RANGE*COOP_NPC_RANGE;
 	CPool<CPed,CPlayerPed> *pp = CPools::GetPedPool();
 	// the guest is the one who sees these: its surroundings first, the host's only with what room is left
 	for(int pass = 0; pass < 2 && np < COOP_NPC_MAX_PEDS; pass++)
 	for(int i = 0; i < pp->GetSize() && np < COOP_NPC_MAX_PEDS; i++){
 		CPed *p = pp->GetSlot(i);
-		if(!p) continue;
-		// trains are each game's own: a rider is sent as a ped and put on the guest's copy
-		bool rider = p->bInVehicle && p->m_pMyVehicle && p->m_pMyVehicle->IsTrain();
-		// no model or hidden: a cutscene/script hides it
-		if(p->IsPlayer() || IsProxyEntity(p) || (p->bInVehicle && !rider) || !p->m_rwObject || !p->bIsVisible) continue;
-		bool forGuest = (haveRemote && GuestDist2(p->GetPosition()) < r2) || NearCutscene(p->GetPosition());
-		if(forGuest != (pass == 0)) continue;
-		CVector d = p->GetPosition() - me;
-		if(!forGuest && d.MagnitudeSqr() > r2) continue;
+		bool forGuest;
+		if(!p || !ListablePed(p, me, forGuest) || forGuest != (pass == 0)) continue;
 		// a ped whose state or animations changed goes out now, whatever its rate (standing peds are listed at 2 Hz: an idle variation, a
 		// punch or a fall arrived up to 500 ms late)
 		if(!PedChangedSinceList(p, pp)) continue;
@@ -1258,20 +1502,169 @@ FillSpecialSlots(NpcHeader &h, const NpcPed *peds)
 	}
 }
 
-static NpcVehWire listVehs[COOP_NPC_MAX_VEHS];	// SendNpcs: the cars of the list being sent, in the wire's form
+// ---------------------------------------------------------------- the send budget (PaceScale): a congested link gets a smaller list
+// On a clear link the list goes as NpcDue says. Cut, it gets that share of what it sent on a clear link (listBps): the players' cars, the
+// cutscene's and whatever waited PACE_WAIT_MS go whatever they cost; the rest by priority, which grows each list by the entity's rate
+// (every list within 40 m of the guest for peds and 60 m for cars, else 10 Hz moving and 2 Hz still, an animation change at once) until it
+// is sent: a far one waits longer, none waits forever
+#define PACE_WAIT_MS 1000	// the guest expires a mirror after 1.5 s of silence
+static float listBps;	// what the list sent a second on a clear link (raw bytes, a slow mean)
+static float pedPrio[COOP_POOL_SLOTS], vehPrio[COOP_POOL_SLOTS];
+static uint32 pedSentAt[COOP_POOL_SLOTS], vehSentAt[COOP_POOL_SLOTS];
+struct PaceCand {
+	CEntity *e;
+	float key;	// the order among the rest: the priority, near the guest four times, in its range twice
+	int cost;	// its bytes in the list
+	bool must, forGuest;	// goes whatever the budget; in the guest's range
+	uint32 sig;	// a ped's PedSig, kept once it is sent
+};
+static PaceCand paceCand[2*COOP_POOL_SLOTS];	// PacedSelect's candidates
 
-// one NPC packet in out: the head, h.nPeds peds, h.nVehs cars, then the crew of each car that
-// has one; its length
+// host: an entry's static part goes when it changed, in the lists of the NPC_STAT_HEAL_MS after (a lost packet), and NPC_STAT_FLOOR_MS after
+// it last went (a late joiner, a loss past that)
+#define NPC_STAT_HEAL_MS 300
+#define NPC_STAT_FLOOR_MS 500
+
+// host: whether this entity's static part (bytes) goes with its dynamic part in this list; returns the dynamic part's stat byte
+static uint8
+StatDecide(NpcStatSent *sent, int32 id, const void *bytes, int size, uint32 now)
+{
+	NpcStatSent &s = sent[(id >> 8) & (COOP_POOL_SLOTS - 1)];
+	bool fresh = !s.have || s.id != id;
+	if(fresh || memcmp(s.bytes, bytes, size)){
+		s.seq = (uint8)((s.seq + 1) & NPC_STAT_SEQ_MASK);
+		s.changedAt = now;
+		s.id = id;
+		s.have = true;
+		memcpy(s.bytes, bytes, size);
+	}
+	bool send = CoopWithin(now, s.changedAt, NPC_STAT_HEAL_MS) || !CoopWithin(now, s.sentAt, NPC_STAT_FLOOR_MS);
+	if(send) s.sentAt = now;
+	return s.seq | (send ? NPC_STAT_FOLLOWS : 0);
+}
+
+// host, pacing: whether its static part will likely go too (a change not seen yet aside)
+static bool
+StatLikely(const NpcStatSent *sent, int32 id, uint32 now)
+{
+	const NpcStatSent &s = sent[(id >> 8) & (COOP_POOL_SLOTS - 1)];
+	return !s.have || s.id != id || CoopWithin(now, s.changedAt, NPC_STAT_HEAL_MS) || !CoopWithin(now, s.sentAt, NPC_STAT_FLOOR_MS);
+}
+
+// how much an entity's priority grows a list: 1 where NpcDue sends it every list, else its share of the lists
+static float
+PaceGain(CEntity *e, float nearDist, bool &near)
+{
+	near = !haveRemote || GuestDist2(e->GetPosition()) < nearDist*nearDist || NearCutscene(e->GetPosition());
+	if(near) return 1.0f;
+	bool moving = (e->IsVehicle() || e->IsPed()) && ((CPhysical*)e)->m_vecMoveSpeed.MagnitudeSqr() > 0.01f*0.01f;
+	return 1.0f/((moving ? 3 : 15)*(npcListHz/COOP_FPS_LOW));
+}
+
+// the paced list: which peds and cars go (into peds and vehs, as SendNpcs fills them), within budget bytes; returns the ped count
 static int
-NpcPart(uint8 *out, NpcHeader &h, const NpcPed *peds, const NpcVehWire *vehs, const NpcCrew *crews, const bool *hasCrew)
+PacedSelect(NpcPed *peds, CVehicle **near, int nn, CVehicle **vehOut, int &nv, int &nearGuest, int budget)
+{
+	PaceCand *cand = paceCand;
+	int nc = 0, due = 0;
+	uint32 now = NowMs();
+	CVector me = FindPlayerCoors();
+	CPool<CPed,CPlayerPed> *pp = CPools::GetPedPool();
+	for(int i = 0; i < pp->GetSize(); i++){
+		CPed *p = pp->GetSlot(i);
+		bool forGuest, nearP;
+		if(!p || !ListablePed(p, me, forGuest)) continue;
+		int slot = PedSlot(p);
+		uint32 sig = PedSig(p);
+		pedPrio[slot] += PaceGain(p, 40.0f, nearP) + (sig != host.link.pedSig[slot] ? 1.0f : 0.0f);
+		bool waited = !CoopWithin(now, pedSentAt[slot], PACE_WAIT_MS);
+		if(pedPrio[slot] < 1.0f && !waited) continue;
+		PaceCand &c = cand[nc++];
+		c.e = p;
+		c.key = pedPrio[slot]*(nearP ? 4.0f : forGuest ? 2.0f : 1.0f);
+		c.cost = sizeof(NpcPedDyn) + (StatLikely(host.link.pedStat, pp->GetIndex(p), now) ? sizeof(NpcPedStat) : 0);
+		c.must = waited || NearCutscene(p->GetPosition());
+		c.forGuest = forGuest;
+		c.sig = sig;
+	}
+	CPool<CVehicle,CAutomobile> *vp = CPools::GetVehiclePool();
+	for(int i = 0; i < nn; i++){
+		CVehicle *v = near[i];
+		bool nearV;
+		int slot = vp->GetIndex(v) >> 8;
+		vehPrio[slot] += PaceGain(v, 60.0f, nearV);
+		bool player = v == FindPlayerVehicle() || (host.guestCurVeh >= 0 && v == CPools::GetVehicle(host.guestCurVeh));
+		bool waited = !CoopWithin(now, vehSentAt[slot], PACE_WAIT_MS);
+		if(vehPrio[slot] < 1.0f && !waited && !player) continue;
+		PaceCand &c = cand[nc++];
+		c.e = v;
+		c.key = vehPrio[slot]*(nearV ? 4.0f : 1.0f);
+		c.cost = sizeof(NpcVehDyn) + (StatLikely(host.link.vehStat, vp->GetIndex(v), now) ? sizeof(NpcVehStat) : 0);
+		c.must = player || waited || NearCutscene(v->GetPosition());
+		c.forGuest = true;
+		c.sig = 0;
+	}
+	due = nc;
+	std::sort(cand, cand + nc, [](const PaceCand &a, const PaceCand &b){ return a.must != b.must ? a.must : a.key > b.key; });
+	int np = 0, used = 0, left = 0;
+	nv = 0;
+	for(int i = 0; i < nc; i++){
+		PaceCand &c = cand[i];
+		bool ped = c.e->IsPed();
+		if((ped ? np >= COOP_NPC_MAX_PEDS : nv >= COOP_NPC_MAX_VEHS) || (!c.must && used + c.cost > budget)){
+			left++;
+			continue;
+		}
+		used += c.cost;
+		if(ped){
+			CPed *p = (CPed*)c.e;
+			int slot = PedSlot(p);
+			host.link.pedSig[slot] = c.sig;
+			pedPrio[slot] = 0.0f;
+			pedSentAt[slot] = now;
+			if(c.forGuest) nearGuest++;
+			FillNpcPed(p, peds[np++]);
+		}else{
+			int slot = vp->GetIndex((CVehicle*)c.e) >> 8;
+			vehPrio[slot] = 0.0f;
+			vehSentAt[slot] = now;
+			vehOut[nv++] = (CVehicle*)c.e;
+		}
+	}
+	static uint32 said;	// always on while paced, at most every 5 s
+	if(CoopEvery(said, 5000))
+		printf("[COOP] host list paced: budget %d bytes a list (%.0f %% of %.0f B/s), %d of %d due sent (%d bytes), %d wait\n",
+			budget, (double)(PaceScale()*100.0f), (double)listBps, due - left, due, used, left);
+	return np;
+}
+
+// SendNpcs: the list being sent, each entry in its two parts
+static NpcPedDyn listPedDyn[COOP_NPC_MAX_PEDS];
+static NpcPedStat listPedStat[COOP_NPC_MAX_PEDS];
+static NpcVehDyn listVehDyn[COOP_NPC_MAX_VEHS];
+static NpcVehStat listVehStat[COOP_NPC_MAX_VEHS];
+static uint8 npcOut[2*COOP_MAX_PACKET];	// a part as built: over COOP_MAX_PACKET until it is cut
+
+// one NPC packet in out: the head, the dynamic parts of h.nPeds peds and h.nVehs cars, the static parts of those that send theirs (peds'
+// first), then the crew of each car that has one; its length
+static int
+NpcPart(uint8 *out, NpcHeader &h, int pi, int vi, const NpcCrew *crews, const bool *hasCrew)
 {
 	int len = sizeof(h);
 	memcpy(out, &h, sizeof(h));
-	memcpy(out + len, peds, h.nPeds*sizeof(NpcPed));
-	len += h.nPeds*sizeof(NpcPed);
-	memcpy(out + len, vehs, h.nVehs*sizeof(NpcVehWire));
-	len += h.nVehs*sizeof(NpcVehWire);
-	for(int k = 0; k < h.nVehs; k++) if(hasCrew[k]){
+	memcpy(out + len, listPedDyn + pi, h.nPeds*sizeof(NpcPedDyn));
+	len += h.nPeds*sizeof(NpcPedDyn);
+	memcpy(out + len, listVehDyn + vi, h.nVehs*sizeof(NpcVehDyn));
+	len += h.nVehs*sizeof(NpcVehDyn);
+	for(int k = pi; k < pi + h.nPeds; k++) if(listPedDyn[k].stat & NPC_STAT_FOLLOWS){
+		memcpy(out + len, &listPedStat[k], sizeof(NpcPedStat));
+		len += sizeof(NpcPedStat);
+	}
+	for(int k = vi; k < vi + h.nVehs; k++) if(listVehDyn[k].stat & NPC_STAT_FOLLOWS){
+		memcpy(out + len, &listVehStat[k], sizeof(NpcVehStat));
+		len += sizeof(NpcVehStat);
+	}
+	for(int k = vi; k < vi + h.nVehs; k++) if(hasCrew[k]){
 		memcpy(out + len, &crews[k], sizeof(NpcCrew));
 		len += sizeof(NpcCrew);
 	}
@@ -1284,27 +1677,50 @@ SendNpcs(void)
 	if(!HavePeer() || !FindPlayerPed()) return;
 	npcTick++;
 	static NpcPed peds[COOP_NPC_MAX_PEDS];
-	NpcVehWire *vehs = listVehs;
 	// each listed car's seats 4-8 and seated lines, when it has any
 	static NpcCrew crews[COOP_NPC_MAX_VEHS];
 	static bool hasCrew[COOP_NPC_MAX_VEHS];
 	int nv = 0;
 	CVector me = FindPlayerCoors();
-	int nearGuest = 0;
-	int np = CollectNpcPeds(peds, me, nearGuest);
-	SayPedListing(np, nearGuest);	// every 5 s: what the guest's surroundings get (always on)
+	int nearGuest = 0, np;
 	CPool<CVehicle,CAutomobile> *vp = CPools::GetVehiclePool();
-	CVehicle *near[COOP_NPC_MAX_VEHS];
-	int nn = NearVehicles(near);
-	for(int i = 0; i < nn; i++){
-		CVehicle *v = near[i];
-		if(!NpcDue(v, vp->GetIndex(v), 60.0f)) continue;
+	CVehicle *near[COOP_NPC_MAX_VEHS], *chosen[COOP_NPC_MAX_VEHS];
+	int nn = NearVehicles(near), nc = 0;
+	// a congested link: the budget's share of the clear link's rate, by priority (none known yet: the list as it is)
+	bool paced = PaceScale() < 1.0f && listBps > 0.0f;
+	if(paced)
+		np = PacedSelect(peds, near, nn, chosen, nc, nearGuest, (int)(PaceScale()*listBps/npcListHz));
+	else{
+		np = CollectNpcPeds(peds, me, nearGuest);
+		for(int i = 0; i < nn; i++)
+			if(NpcDue(near[i], vp->GetIndex(near[i]), 60.0f)) chosen[nc++] = near[i];
+		uint32 now = NowMs();	// what went when (the paced list's wait)
+		for(int i = 0; i < np; i++) pedSentAt[PedSlot(CPools::GetPed(peds[i].id))] = now;
+		for(int i = 0; i < nc; i++) vehSentAt[vp->GetIndex(chosen[i]) >> 8] = now;
+	}
+	SayPedListing(np, nearGuest);	// every 5 s: what the guest's surroundings get (always on)
+	uint32 now = NowMs();
+	int bytes = 0;
+	for(int i = 0; i < np; i++){
+		SplitNpcPed(peds[i], listPedDyn[i], listPedStat[i]);
+		listPedDyn[i].stat = StatDecide(host.link.pedStat, peds[i].id, &listPedStat[i], sizeof(NpcPedStat), now);
+		bytes += sizeof(NpcPedDyn) + (listPedDyn[i].stat & NPC_STAT_FOLLOWS ? sizeof(NpcPedStat) : 0);
+	}
+	for(int i = 0; i < nc; i++){
+		CVehicle *v = chosen[i];
 		hasCrew[nv] = FillNpcCrew(v, crews[nv]);
 		NpcVeh e;
 		FillNpcVeh(v, e);
-		PackNpcVeh(vehs[nv++], e);
+		SplitNpcVeh(e, listVehDyn[nv], listVehStat[nv]);
+		listVehDyn[nv].stat = StatDecide(host.link.vehStat, e.id, &listVehStat[nv], sizeof(NpcVehStat), now);
+		bytes += sizeof(NpcVehDyn) + (listVehDyn[nv].stat & NPC_STAT_FOLLOWS ? sizeof(NpcVehStat) : 0);
+		nv++;
 	}
-	static uint8 out[COOP_MAX_PACKET];
+	if(!paced){	// the clear link's rate, raw (the budget's base)
+		float bps = (float)bytes*npcListHz;
+		listBps = listBps > 0.0f ? listBps*0.98f + bps*0.02f : bps;
+	}
+	uint8 *out = npcOut;
 	for(int pi = 0, vi = 0; pi < np || vi < nv;){
 		NpcHeader h;
 		memset(&h, 0, sizeof(h));
@@ -1312,14 +1728,11 @@ SendNpcs(void)
 		h.sentMs = NowMs();
 		h.nPeds = Min(np - pi, COOP_NPC_PEDS_PER_PACKET);
 		h.nVehs = Min(nv - vi, COOP_NPC_VEHS_PER_PACKET);
-		int nCrew = 0;
-		for(int k = 0; k < h.nVehs; k++) if(hasCrew[vi + k]) nCrew++;
-		// a crew entry takes a ped's room (the rest go in the next packet)
-		while(h.nPeds > 0 && sizeof(h) + h.nPeds*sizeof(NpcPed) + h.nVehs*sizeof(NpcVehWire) + nCrew*sizeof(NpcCrew) > COOP_MAX_PACKET)
-			h.nPeds--;
+		// a crew entry or a static part takes a ped's room (the rest go in the next packet)
+		while(h.nPeds > 0 && NpcPart(out, h, pi, vi, crews, hasCrew) > COOP_MAX_PACKET) h.nPeds--;
 		// one datagram of the wire limit: fewer peds first, then fewer cars (with their crews), at least one entry a packet
 		FillSpecialSlots(h, peds + pi);
-		int len = NpcPart(out, h, peds + pi, vehs + vi, crews + vi, hasCrew + vi);
+		int len = NpcPart(out, h, pi, vi, crews, hasCrew);
 		if(PackedLength(out, len) > WireLimit()){
 			bool trimPeds = h.nPeds > 0;
 			int most = trimPeds ? h.nPeds : h.nVehs;
@@ -1327,7 +1740,7 @@ SendNpcs(void)
 			while(over - fits > 1){
 				int mid = (fits + over)/2;
 				(trimPeds ? h.nPeds : h.nVehs) = mid;
-				if(PackedLength(out, NpcPart(out, h, peds + pi, vehs + vi, crews + vi, hasCrew + vi)) <= WireLimit())
+				if(PackedLength(out, NpcPart(out, h, pi, vi, crews, hasCrew)) <= WireLimit())
 					fits = mid;
 				else
 					over = mid;
@@ -1338,7 +1751,7 @@ SendNpcs(void)
 			if(trimPeds && !fits && h.nVehs) h.nVehs = Min(h.nVehs, 1), h.nPeds = 0;
 			if(!h.nPeds && !h.nVehs) (pi < np ? h.nPeds : h.nVehs) = 1;
 			FillSpecialSlots(h, peds + pi);	// the special slots of the peds it now carries
-			len = NpcPart(out, h, peds + pi, vehs + vi, crews + vi, hasCrew + vi);
+			len = NpcPart(out, h, pi, vi, crews, hasCrew);
 		}
 		Out(out, len);
 		pi += h.nPeds;

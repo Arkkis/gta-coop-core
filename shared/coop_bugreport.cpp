@@ -1,25 +1,33 @@
-// coop_bugreport.cpp -- REPORT BUG (pause CO-OP page): the player types a short note in a box at the bottom of the screen, this game
-// sends its log (scrubbed, core/src/crashwatch.cpp) to the crash server, and while linked the other game sends its own under the same id,
-// so the developer reads both sides of one moment (docs/CRASHREPORTS.md).
+// coop_bugreport.cpp -- REPORT BUG (CO-OP page, main and pause menus): the crash handler's window opens beside the game (core/src/
+// crashwatch.cpp, CoopBugReportOpen) with this game's log (scrubbed) word for word and a box for what went wrong, so the player writes it
+// outside the game, which runs on; Send takes it to the crash server. While linked the other game sends its own log under the same id, so
+// the developer reads both sides of one moment (docs/CRASHREPORTS.md).
 #include "coop_internal.h"
 
-#define COOP_BUG_NOTE_CHARS 200	// the note's length: a line, not a letter
+#define COOP_BUG_NOTE_CHARS 200	// a test's note
 #define COOP_BUG_ID_CHARS 16	// the report's id: 16 hex digits (core/src/crashwatch.cpp makes it)
 
-static bool noteOpen;	// the note box is shown and takes the keyboard
-// the box took the player's controls (a script's or the co-op hold's own lock, already on, stays on when the box closes)
-static bool noteTookControls;
 static char noteText[COOP_BUG_NOTE_CHARS + 1];
 static bool noteSendWhenClosed;	// a test's note: sent the frame after it was set, no keys
 // the other game's report this player was told of and has not joined yet (report=ask): the next REPORT BUG goes under its id
 static char heldId[COOP_BUG_ID_CHARS + 1];
+// when it was held: a REPORT BUG long after (another bug) or with the link gone is this player's own report, not the friend's
+static uint32 heldAt;
+enum { COOP_BUG_HELD_MS = 5*60*1000 };
+// this player's report whose window is open: the other game is asked for its log only once Send took it (BugReportFrame)
+static char askId[COOP_BUG_ID_CHARS + 1];
+static uint32 askLink;	// the link askId was made on (coopLink.linkedAt): a friend who left, or another who linked since, is not asked
 
-// a character the note takes from a key: what a sentence needs, nothing that breaks the screen's text
+// the other game: send your log under this id (false: no link, or its build cannot)
 static bool
-NoteChar(int c)
+AskPartnerLog(const char *id)
 {
-	return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || c == ' ' || c == '.' || c == ',' || c == '-' || c == '\'' || c == '?'
-		|| c == '!' || c == ':' || c == '/';
+	if(coopState != COOP_LINKED || !(WireCommon() & COOP_FEAT_BUG_REPORT)) return false;
+	CoopEvent e = {};
+	e.kind = EV_BUG_REPORT;
+	memcpy(e.bug.id, id, sizeof(e.bug.id));
+	QueueEvent(e);
+	return true;
 }
 
 static const char *
@@ -29,30 +37,42 @@ MySide(void)
 	return isHost ? "host" : "guest";
 }
 
-// this game's report under id (empty: a new id, written back), the other game's too when it can take the ask
+// this game's report under id (empty: a new id, written back), the other game's too when it can take the ask. window: the player's
+// REPORT BUG, which opens the report window ([crash] report=ask, else it goes at once, as a test's note does)
 static void
-SendBugReport(const char *note)
+SendBugReport(const char *note, bool window)
 {
 	char id[COOP_BUG_ID_CHARS + 1] = "";
+	if(heldId[0] && (coopState != COOP_LINKED || (int32)(NowMs() - heldAt) > COOP_BUG_HELD_MS)){
+		printf("[COOP] bug report %s: the friend's report is too old or the link is gone: this one is a report of its own\n", heldId);
+		heldId[0] = 0;
+	}
 	bool joins = heldId[0] != 0;	// the other game's report: its log went already, nothing to ask of it
 	if(joins) memcpy(id, heldId, sizeof(id));
-	if(!CoopBugReportStart(id, sizeof(id), MySide(), note)){
-		Say("A BUG REPORT IS STILL BEING SENT: TRY AGAIN IN A MOMENT.");
+	int opened = window && CoopBugReportAsks() ? CoopBugReportOpen(id, sizeof(id), MySide(), joins) : -1;
+	if(opened < 0 && window) printf("[COOP] bug report: %s: sent at once, no note\n",
+		CoopBugReportAsks() ? "the report window did not start" : "[crash] report is not ask");
+	if(opened == 0 || (opened < 0 && !CoopBugReportStart(id, sizeof(id), MySide(), note))){
+		Say("A BUG REPORT IS STILL OPEN OR BEING SENT: FINISH IT FIRST.");
 		return;
 	}
 	heldId[0] = 0;
 	char text[160];
 	bool partner = !joins && coopState == COOP_LINKED && (WireCommon() & COOP_FEAT_BUG_REPORT);
-	if(partner){
-		CoopEvent e = {};
-		e.kind = EV_BUG_REPORT;
-		memcpy(e.bug.id, id, sizeof(e.bug.id));
-		QueueEvent(e);
+	askId[0] = 0;
+	if(partner && opened > 0){	// asked once the player sends it
+		snprintf(askId, sizeof(askId), "%s", id);
+		askLink = coopLink.linkedAt;
 	}
-	printf("[COOP] bug report %s: %s, note of %d characters%s\n", id, MySide(), (int)strlen(note),
-		partner ? ", the other game asked for its log" : coopState == COOP_LINKED ? ", the other game's build cannot send one" : "");
-	snprintf(text, sizeof(text), "SENDING THE BUG REPORT (ID %s)%s...", id, partner ? " AND YOUR FRIEND'S LOG" : "");
-	Say(text);
+	else if(partner) AskPartnerLog(id);
+	printf("[COOP] bug report %s: %s, %s%s\n", id, MySide(), opened > 0 ? "the report window is open" : "sent at once",
+		!partner ? coopState == COOP_LINKED ? ", the other game's build cannot send one" : ""
+		: opened > 0 ? ", the other game is asked for its log if it is sent" : ", the other game asked for its log");
+	if(opened > 0) Say("THE BUG REPORT WINDOW IS OPEN ON YOUR DESKTOP: WRITE WHAT WENT WRONG THERE AND SEND IT. THE GAME RUNS ON.");
+	else{
+		snprintf(text, sizeof(text), "SENDING THE BUG REPORT (ID %s)%s...", id, partner ? " AND YOUR FRIEND'S LOG" : "");
+		Say(text);
+	}
 }
 
 // the other game reported a bug: this game sends its log under that report's id
@@ -71,6 +91,7 @@ ApplyBugReportEvent(const CoopEvent &e)
 	id[COOP_BUG_ID_CHARS] = 0;
 	if(CoopBugReportAsks()){	// this player's log is not sent unasked: its own REPORT BUG joins the report
 		memcpy(heldId, id, sizeof(heldId));
+		heldAt = NowMs();
 		printf("[COOP] bug report %s: the other game reported a bug, this game's log waits for its player's REPORT BUG\n", id);
 		Say("YOUR FRIEND REPORTED A BUG. REPORT BUG IN THE CO-OP MENU SENDS YOUR LOG WITH IT.");
 		return;
@@ -80,18 +101,15 @@ ApplyBugReportEvent(const CoopEvent &e)
 	else Say("YOUR FRIEND REPORTED A BUG: YOUR GAME'S LOG GOES WITH IT.");
 }
 
-// the menu's REPORT BUG: from the pause menu the note box opens once the menu has closed; from the main menu (no game to type in) the
-// report goes at once, without a note
+// the menu's REPORT BUG (main or pause menu): the report window
 void
 CCoop::ReportBug(bool inGame)
 {
 	printf("[COOP] menu: report bug from the %s menu\n", inGame ? "pause" : "main");
-	noteText[0] = 0;
-	if(inGame) noteOpen = true;
-	else SendBugReport(noteText);
+	SendBugReport("", true);
 }
 
-// a test's REPORT BUG: the note given, no box
+// a test's REPORT BUG: the note given, no window
 void
 BugReportTestNote(const char *note)
 {
@@ -99,58 +117,29 @@ BugReportTestNote(const char *note)
 	noteSendWhenClosed = true;
 }
 
-// the note box's keys: Enter sends, Esc gives up
-static void
-NoteKeys(CPad *pad)
-{
-	if(!(pad->DisablePlayerControls & PLAYERCONTROL_PLAYERINFO)){
-		pad->DisablePlayerControls |= PLAYERCONTROL_PLAYERINFO;
-		noteTookControls = true;
-	}
-	CKeyboardState &k = CPad::NewKeyState, &o = CPad::OldKeyState;
-	size_t len = strlen(noteText);
-	for(int c = 0; c < COOP_TYPED_KEYS; c++)
-		if(NoteChar(c) && k.VK_KEYS[c] && !o.VK_KEYS[c] && len < sizeof(noteText) - 1){
-			noteText[len++] = (char)c;
-			noteText[len] = 0;
-		}
-	if(k.BACKSP && !o.BACKSP && len > 0) noteText[len - 1] = 0;
-	bool enter = (k.ENTER && !o.ENTER) || (k.EXTENTER && !o.EXTENTER);
-	bool esc = k.ESC && !o.ESC;
-	if(!enter && !esc) return;
-	if(noteTookControls) pad->DisablePlayerControls &= ~PLAYERCONTROL_PLAYERINFO;
-	noteTookControls = false;
-	noteOpen = false;
-	if(esc){
-		printf("[COOP] bug report: given up\n");
-		return;
-	}
-	SendBugReport(noteText);
-}
-
-// every frame, menus aside: the note box, a test's note, and what became of this game's last report
+// every frame, menus aside: a test's note, and what became of this game's last report (its window's too)
 void
-BugReportFrame(CPad *pad)
+BugReportFrame(CPad *)
 {
 	if(noteSendWhenClosed){
 		noteSendWhenClosed = false;
-		SendBugReport(noteText);
+		SendBugReport(noteText, false);
 	}
-	if(noteOpen && !FrontEndMenuManager.m_bMenuActive) NoteKeys(pad);
 	char said[256], text[320];
 	int result = CoopBugReportResult(said, sizeof(said));
 	if(!result) return;
-	if(result > 0) snprintf(text, sizeof(text), "BUG REPORT SENT. THANK YOU!");
+	if(askId[0]){
+		// sent, or saved to the file when the upload failed (sent later by hand): the same friend's log goes with it; closed unsent: none
+		bool samePartner = coopState == COOP_LINKED && coopLink.linkedAt == askLink;
+		if(result != 2 && samePartner && AskPartnerLog(askId))
+			printf("[COOP] bug report %s: %s, the other game asked for its log\n", askId, result == 1 ? "sent" : "saved to the file");
+		else if(result != 2)
+			printf("[COOP] bug report %s: the friend it was made with is gone: the other game's log is not asked for\n", askId);
+		askId[0] = 0;
+	}
+	if(result == 1) snprintf(text, sizeof(text), "BUG REPORT SENT. THANK YOU!");
+	else if(result == 2) snprintf(text, sizeof(text), "THE BUG REPORT WAS NOT SENT.");
 	else snprintf(text, sizeof(text), "THE BUG REPORT WAS NOT SENT: %s. IT IS SAVED AS COOP-BUG-REPORT.TXT IN THE GAME'S FOLDER.", said);
 	for(char *c = text; *c; c++) if(*c >= 'a' && *c <= 'z') *c -= 32;
 	Say(text);
-}
-
-// the note box's line at the bottom of the screen, false while it is closed
-bool
-BugReportLine(char *out, size_t size)
-{
-	if(!noteOpen) return false;
-	snprintf(out, size, "REPORT A BUG, WHAT WENT WRONG? %s_   ENTER = SEND   ESC = CANCEL", noteText);
-	return true;
 }

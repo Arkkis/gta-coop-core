@@ -389,6 +389,24 @@ Hook_COOP_PEDCARLOG(void)
 }
 
 bool
+Hook_COOP_DOORLOG(void)
+{
+	// test only: twice a second, my car's doors (driver, passenger, rear left, rear right: 0-255 open) and how often the other player's
+	// door was put on it (a door that keeps banging counts up)
+	CPed *me = FindPlayerPed();
+	if(getenv("COOP_DOORLOG") && me && me->bInVehicle && me->m_pMyVehicle){
+		static uint32 lastDL;
+		if(CoopEvery(lastDL, 500)){
+			uint8 d[4];
+			ReadDoors(me->m_pMyVehicle, d);
+			printf("[COOP] test: doors %d %d %d %d, seat %s, remote door sets %u, speed %.2f\n", d[0], d[1], d[2], d[3],
+				me->m_pMyVehicle->pDriver == me ? "driver" : "passenger", testRemoteDoorSets, me->m_pMyVehicle->m_vecMoveSpeed.Magnitude());
+		}
+	}
+	return false;
+}
+
+bool
 Hook_COOP_VEHSTATE(void)
 {
 	if(getenv("COOP_VEHSTATE") && !isHost && guest.guestActive){	// test only: the look of the mirrored car nearest to me

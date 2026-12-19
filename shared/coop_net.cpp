@@ -13,7 +13,8 @@ static const int32 evDelay = TestEnv("COOP_EVDELAY") ? atoi(TestEnv("COOP_EVDELA
 
 // every packet type fits one unfragmented IP packet (COOP_MAX_PACKET): a bigger one is split by IP and lost on paths that drop fragments
 static_assert(COOP_PACKET_SIZE(COOP_EVENTS_PER_PACKET) <= COOP_MAX_PACKET, "state packet too big");
-static_assert(sizeof(NpcHeader) + COOP_NPC_PEDS_PER_PACKET*sizeof(NpcPed) + COOP_NPC_VEHS_PER_PACKET*sizeof(NpcVeh) <= COOP_MAX_PACKET,
+static_assert(sizeof(NpcHeader) + COOP_NPC_PEDS_PER_PACKET*(sizeof(NpcPedDyn) + sizeof(NpcPedStat))
+	+ COOP_NPC_VEHS_PER_PACKET*(sizeof(NpcVehDyn) + sizeof(NpcVehStat)) <= COOP_MAX_PACKET,
 	"npc packet too big");
 static_assert(sizeof(TextHeader) + COOP_TEXT_MAX*sizeof(TextEntry) <= COOP_MAX_PACKET, "text packet too big");
 static_assert(sizeof(CutHeader) + COOP_CUT_PER_PACKET*sizeof(CutEv) <= COOP_MAX_PACKET, "cutscene packet too big");
@@ -119,11 +120,14 @@ struct WireBlockType {
 };
 static int FillLineBlock(uint8 *out, int cap, void *) { return FillPlayerLineBlock(out, cap); }
 static void ApplyLineBlock(const uint8 *data, int len, void *) { ApplyPlayerLineBlock(data, len); }
+static int FillLinkBlock(uint8 *out, int cap, void *);
+static void ApplyLinkBlock(const uint8 *data, int len, void *);
 #define COOP_WIRE_BLOCK_TYPES 32
 static WireBlockType blockTypes[COOP_WIRE_BLOCK_TYPES] = {
 	{ COOP_BLOCK_PLAYER_LINE, COOP_FEAT_PLAYER_LINE, "player line", FillLineBlock, ApplyLineBlock, nil },
+	{ COOP_BLOCK_LINK, COOP_FEAT_LINK, "link", FillLinkBlock, ApplyLinkBlock, nil },
 };
-static int numBlockTypes = 1;
+static int numBlockTypes = 2;
 // a range of optional event kinds another plugin applies (CoopRegisterEvents)
 struct WireEventRange {
 	int first, count;
@@ -139,7 +143,7 @@ static uint32 pluginFeatures;	// the feature bits other plugins registered
 static WireAdvert
 MyWire(void)
 {
-	WireAdvert w = { COOP_PROTOCOL, COOP_PROTOCOL_MIN, COOP_FEAT_PLAYER_LINE | COOP_FEAT_BUG_REPORT | pluginFeatures };
+	WireAdvert w = { COOP_PROTOCOL, COOP_PROTOCOL_MIN, COOP_FEAT_PLAYER_LINE | COOP_FEAT_BUG_REPORT | COOP_FEAT_LINK | pluginFeatures };
 	CoopTest::Advertise(w.protocol, w.protocolMin, w.features);
 	return w;
 }
@@ -343,7 +347,7 @@ ResetEvents(bool queueToo)
 static int
 FillEvents(CoopEvent *out, int most)
 {
-	return ev.Fill(out, NowMs(), evDelay, most);
+	return ev.Fill(out, NowMs(), evDelay, most, (int32)rttMs);	// none again within a round trip of its last send
 }
 
 // the state packet as it goes: its fixed part up to its last event, then blockLen bytes of blocks; its length
@@ -427,15 +431,201 @@ ReceiveEvents(const CoopPacket &p, bool discard)
 		if(!discard) printf("[COOP] event lost: %u..%u (the other side dropped them)\n", waited + 1, waited + lost);
 }
 
+// the lowest d of the last 5-10 s, d taken in: two 5 s buckets, this one and the last (a bucket with no sample is skipped)
+static int32
+WindowMin(PacketAge &a, uint32 now, int32 d)
+{
+	if(!a.minAt || (int32)(now - a.minAt) >= 10000){	// none yet, or both buckets old
+		a.minD = a.prevD = d;
+		a.minAt = now;
+	}else if((int32)(now - a.minAt) >= 5000){
+		a.prevD = a.minD;
+		a.minD = d;
+		a.minAt = now;
+	}else if(d < a.minD)
+		a.minD = d;
+	return Min(a.minD, a.prevD);
+}
+
 int32
 AgeOf(PacketAge &a, uint32 now, uint32 sentMs)
 {
 	int32 d = (int32)(now - sentMs);	// clock difference + this packet's delay
-	if(!a.minAt || d < a.minD || (int32)(now - a.minAt) > 10000){
-		a.minD = d;
-		a.minAt = now;
+	return Min(500, (int32)(d - WindowMin(a, now, d)) + (int32)(rttStamp/2));
+}
+
+// ---------------------------------------------------------------- the link's quality (the link block) and the send budget
+// Each side numbers its state packets (BlockLink.seq) and counts the other's per second: lost, out of order, the jitter and how much later
+// than the quickest recent one they came (queueing on the way). Its own link block carries that count back, so each side knows what the
+// other receives of its packets: a full uplink shows as its own packets queued or lost. PaceFrame turns that into the budget's share
+// (PaceScale): cut when they queue or are lost, given back slowly, never below the floor. An older peer sends no block: the round trip
+// against its recent minimum stands in (both directions in one, so a cut can come from the other side's uplink)
+#define LINK_WINDOW_MS 1000	// a report covers this long
+// a window losing LINK_LOSSY_PM per mille or more of at least LINK_LOSSY_MIN_DUE packets makes the link lossy; LINK_CLEAN_WINDOWS in a row
+// under LINK_CLEAN_PM make it clean again (a lossy Wi-Fi comes and goes in bursts: the delay must not swing each second)
+#define LINK_LOSSY_PM 30
+#define LINK_LOSSY_MIN_DUE 10
+#define LINK_CLEAN_PM 10
+#define LINK_CLEAN_WINDOWS 5
+#define PACE_FLOOR 0.25f	// the budget's lowest share (the players' cars, the cutscene and what waited a second go whatever it is)
+#define PACE_CUT 0.7f	// a congested report takes the share down this much,
+#define PACE_CUT_MS 2000	// at most this often (a cut shows in the next report only after the queue drained),
+#define PACE_RESTORE 0.05f	// and each clear report gives this much back (the floor to full in 15 s)
+#define PACE_LOSS_PM 20	// per mille lost, with half the queueing below: congested
+#define PACE_QUEUE_MS 60	// my packets queued this much longer than their jitter explains (twice it): congested
+#define PACE_SAY_MS 5000	// the budget's line, at most this often
+
+float PaceScale(void) { return coopLink.stats.scale > 0.0f ? coopLink.stats.scale : 1.0f; }
+
+static int
+FillLinkBlock(uint8 *out, int cap, void *)
+{
+	BlockLink b = coopLink.stats.mine;
+	b.seq = coopLink.stats.seqOut;	// counted up by Send once the blocks went
+	int n = Min(cap, (int)sizeof(b));
+	memcpy(out, &b, n);
+	return n;
+}
+
+// in order only (ApplyBlock runs after the reorder check): the other side's report of my packets
+static void
+ApplyLinkBlock(const uint8 *data, int len, void *)
+{
+	CoopBlockCopy(&coopLink.stats.peer, sizeof(coopLink.stats.peer), data, len);
+	coopLink.stats.peerHave = true;
+}
+
+// the link block's number of a state packet, read before the reorder check drops a late one: due, came, came late
+static void
+LinkSeqSeen(uint8 tag, const uint8 *data, int len, void *)
+{
+	if(tag != COOP_BLOCK_LINK) return;
+	BlockLink b;
+	CoopBlockCopy(&b, sizeof(b), data, len);
+	LinkStats &l = coopLink.stats;
+	int ahead = (int16)(b.seq - l.topSeq);
+	l.got++;
+	if(!l.haveSeq || ahead > 1000 || ahead < -1000){	// the first, or the other side's count started over
+		l.haveSeq = true;
+		l.topSeq = b.seq;
+		l.due++;
+	}else if(ahead > 0){
+		l.due += ahead;
+		l.topSeq = b.seq;
+	}else
+		l.late++;	// after a higher number (or twice)
+}
+
+bool LinkLossy(void) { return coopLink.stats.lossy; }
+
+// a closed second of counts becomes the report my link block carries (and goes into the 30 s line's)
+static void
+LinkWindowClose(uint32 now)
+{
+	LinkStats &l = coopLink.stats;
+	if(!l.windowAt) l.windowAt = now;
+	if(CoopWithin(now, l.windowAt, LINK_WINDOW_MS)) return;
+	l.windowAt = now;
+	l.mine.lossPm = l.due ? (uint16)(Max(0, l.due - l.got)*1000/l.due) : 0;
+	l.mine.latePm = l.due ? (uint16)(Min(l.due, l.late)*1000/l.due) : 0;
+	l.mine.jitterMs = (uint16)Min(60000.0f, l.jitter + 0.5f);
+	l.mine.queueMs = l.queueN ? (uint16)Clamp(l.queueSum/l.queueN, 0, 60000) : 0;
+	l.mine.window = ++l.window;
+	if(l.due >= LINK_LOSSY_MIN_DUE && l.mine.lossPm >= LINK_LOSSY_PM){
+		if(!l.lossy) printf("[COOP] link: %d.%d%% of the other side's packets lost: the other player is drawn a packet further back\n",
+			l.mine.lossPm/10, l.mine.lossPm%10);
+		l.lossy = true;
+		l.cleanWindows = 0;
+	}else if(l.lossy && l.mine.lossPm < LINK_CLEAN_PM && ++l.cleanWindows >= LINK_CLEAN_WINDOWS){
+		l.lossy = false;
+		printf("[COOP] link: clean for %d s: the other player's delay back to normal\n", LINK_CLEAN_WINDOWS*LINK_WINDOW_MS/1000);
 	}
-	return Min(500, (int32)(d - a.minD) + (int32)(rttStamp/2));
+	l.due30 += l.due;
+	l.got30 += l.got;
+	l.late30 += l.late;
+	l.due = l.got = l.late = 0;
+	l.queueSum = l.queueN = 0;
+}
+
+// a state packet landed (hello or not, before the reorder check): its jitter and queueing, and its number
+static void
+LinkArrival(const uint8 *buf, int n, int size, uint32 pingMs)
+{
+	LinkStats &l = coopLink.stats;
+	uint32 at = ArrivedMs();
+	int32 transit = (int32)(at - pingMs);	// the clock difference plus this packet's delay
+	if(l.haveTransit) l.jitter += ((float)abs(transit - l.transit) - l.jitter)/16.0f;
+	l.transit = transit;
+	l.haveTransit = true;
+	l.queueSum += transit - WindowMin(l.delay, at, transit);
+	l.queueN++;
+	CoopBlocksEach(buf + size, n - size, LinkSeqSeen, nil);
+	LinkWindowClose(at);
+}
+
+// the round trip's lowest of the last 5-10 s (0: none yet); TrackRoundTrip feeds it
+static int32
+RttMin(void)
+{
+	const PacketAge &a = coopLink.stats.rttMin;
+	return a.minAt ? Min(a.minD, a.prevD) : 0;
+}
+
+// every frame while linked: close the counts' second, and judge each new report of the other side (each second without one) into the budget
+void
+PaceFrame(uint32 now)
+{
+	LinkStats &l = coopLink.stats;
+	LinkWindowClose(now);
+	if(l.scale <= 0.0f) l.scale = 1.0f;
+	bool report = l.peerHave && l.peer.window != l.peerWindowSeen;
+	if(!report && (l.peerHave || CoopWithin(now, l.judgedAt, LINK_WINDOW_MS))) return;
+	l.judgedAt = now;
+	int lossPm = 0, queueMs = 0;
+	bool queued;
+	if(report){
+		l.peerWindowSeen = l.peer.window;
+		lossPm = l.peer.lossPm;
+		queueMs = l.peer.queueMs;
+		l.peerLossSum += lossPm;
+		l.peerReports++;
+		queued = queueMs > PACE_QUEUE_MS + 2*l.peer.jitterMs;
+	}else{
+		int32 m = RttMin();
+		queueMs = m && rttMs > 0.0f ? Max(0, (int32)rttMs - m) : 0;
+		queued = m && queueMs > 100 + m/2;
+	}
+	// loss alone is a lossy line (wireless, a far server), not a full one: the share cut would only starve the world. Lost with some
+	// queueing is a queue overflowing
+	int jitterMs = report ? l.peer.jitterMs : 0;
+	bool congested = queued || (lossPm > PACE_LOSS_PM && queueMs > PACE_QUEUE_MS/2 + jitterMs);
+	bool cutNow = congested && !CoopWithin(now, l.cutAt, PACE_CUT_MS);
+	if(cutNow){
+		l.cutAt = now;
+		l.scale = Max(PACE_FLOOR, l.scale*PACE_CUT);
+		l.cuts++;
+	}else if(!congested)
+		l.scale = Min(1.0f, l.scale + PACE_RESTORE);
+	l.cut = l.scale < 1.0f;
+	// always on, at most every PACE_SAY_MS: a cut as it is made (with what made it), and the budget back at full after one was said
+	if(cutNow && CoopEvery(l.saidAt, PACE_SAY_MS)){
+		l.cutSaid = true;
+		printf("[COOP] link congested (%s: %d.%d %% lost, %d ms queued; round trip %.0f ms, min %d): send budget cut to %.0f %% (%d cuts)\n",
+			report ? "my packets" : "round trip", lossPm/10, lossPm%10, queueMs, (double)rttMs, RttMin(), (double)(l.scale*100.0f), l.cuts);
+	}else if(!l.cut && l.cutSaid && CoopEvery(l.saidAt, PACE_SAY_MS)){
+		l.cutSaid = false;
+		printf("[COOP] link clear: send budget back to 100 %% (%d cuts so far)\n", l.cuts);
+	}
+}
+
+// the COOP_NETSTATS line's link part: what I receive, what the other side receives of mine, the budget
+int
+LinkSummary(char *out, int cap)
+{
+	const LinkStats &l = coopLink.stats;
+	return snprintf(out, cap, " link in: loss %d.%d %%, late %d.%d %%, jitter %.0f ms, queue %d ms; out: %s%d.%d %% lost, %d ms queued; budget %.0f %%",
+		l.mine.lossPm/10, l.mine.lossPm%10, l.mine.latePm/10, l.mine.latePm%10, (double)l.jitter, l.mine.queueMs,
+		l.peerHave ? "" : "(no report) ", l.peer.lossPm/10, l.peer.lossPm%10, l.peer.queueMs, (double)(PaceScale()*100.0f));
 }
 
 void
@@ -760,6 +950,7 @@ FillActions(CoopPacket &p)
 	p.boatShots = localBoatShots;
 	p.vehRockets = localVehRockets;
 	p.hidden = (CCoop::playerHidden ? HID_SCRIPT : 0) | (CCoop::throwPower << HID_THROW_SHIFT);
+	CCoop::ReviveFill(p.revive, p.downLeft, p.reviveSeq);
 	p.aimYaw = p.aimPitch = p.lookYaw = 0.0f;
 	memset(p.shotAt, 0, sizeof(p.shotAt));
 	memset(p.trainPos, 0, sizeof(p.trainPos));
@@ -881,19 +1072,64 @@ Send(uint32 hello)
 	// the next packets, the queue goes round), no blocks when even none is (this frame's blocks are lost, the next frame's go)
 	uint8 out[COOP_MAX_PACKET];
 	int len = StateDatagram(out, p, blocks, blockLen);
-	int most = p.numEvents;
+	int most = p.numEvents, had = p.numEvents;
 	while(PackedLength(out, len) > WireLimit() && most > 0){
 		ev.cursor = eventCursor;	// the events left out are sent next
 		p.numEvents = FillEvents(p.events, --most);
 		len = StateDatagram(out, p, blocks, blockLen);
 	}
-	if(PackedLength(out, len) > WireLimit() && blockLen){
+	// a small wire limit (the ini's or the menu's mtu) fits the blocks or the events, not both: the blocks won every packet and the events
+	// waiting never went (hits, pickups and texts lost once the queue filled). So the packet after one that left all its events out
+	// carries the events without the blocks (the blocks are sent again every frame; an event only goes when a packet carries it)
+	static bool eventsStarved;
+	bool starved = had > 0 && p.numEvents == 0 && blockLen;
+	if((starved && eventsStarved) || (PackedLength(out, len) > WireLimit() && blockLen)){
 		static uint32 said;
-		if(CoopEvery(said, 10000)) printf("[COOP] wire: the state packet is over %d bytes without events: its blocks left out\n", WireLimit());
+		if(CoopEvery(said, 10000))
+			printf("[COOP] wire: the state packet does not fit %d bytes with its blocks and events: this one goes without the blocks\n",
+				WireLimit());
+		ev.cursor = eventCursor;
+		p.numEvents = FillEvents(p.events, had);
 		len = StateDatagram(out, p, blocks, 0);
+		for(most = p.numEvents; PackedLength(out, len) > WireLimit() && most > 0;){
+			ev.cursor = eventCursor;
+			p.numEvents = FillEvents(p.events, --most);
+			len = StateDatagram(out, p, blocks, 0);
+		}
+		starved = false;
+		blockLen = 0;
 	}
+	eventsStarved = starved;
+	ev.Sent(p.events, p.numEvents, NowMs());
 	Out(out, len);
+	if(blockLen && (WireCommon() & COOP_FEAT_LINK)) coopLink.stats.seqOut++;	// a packet without the blocks takes no number
 }
+
+// ---------------------------------------------------------------- bye (ByeHeader)
+bool peerBye;
+
+// both: the other side disconnected, quit or loaded a game: LinkLostFrame drops the link this frame
+static void
+HandleByePacket(const uint8 *, int)
+{
+	if(!peerBye) printf("[COOP] the other side said bye: the link ends now\n");
+	peerBye = true;
+}
+
+void
+SendBye(void)
+{
+	if(coopState != COOP_LINKED || !HavePeer()) return;
+	ByeHeader b;
+	memset(&b, 0, sizeof(b));
+	WireHead(b.head, COOP_BYE_MAGIC);
+	for(int i = 0; i < COOP_BYE_SENDS; i++) Out(&b, sizeof(b));
+	printf("[COOP] bye sent\n");
+}
+
+// the game quits while linked: the other side drops the link at once (registered at the first link)
+static void ByeAtExit(void) { SendBye(); }
+static bool byeAtExit;	// registered
 
 // Packets by type: the header each one starts with (a shorter packet is dropped before the handler reads it) and the handler. The
 // lists run on the guest; the log, ownership and task packets also go the other way. The state packet (COOP_MAGIC) goes both ways and is
@@ -918,6 +1154,7 @@ static const PacketType packetTypes[] = {
 	{ COOP_TEXT_MAGIC,  "text", sizeof(TextHeader),  false, HandleTextPacket },
 	{ COOP_OWN_MAGIC,   "own", sizeof(NpcHeader),   true,  HandleOwnPacket },	// up: the guest's owned entities
 	{ COOP_TASK_MAGIC,  "task", sizeof(TaskHeader),  true,  HandleTaskPacket },	// up: their tasks
+	{ COOP_BYE_MAGIC,   "bye", sizeof(ByeHeader),   true,  HandleByePacket },	// both: the other side is gone
 };
 
 const char *
@@ -984,6 +1221,9 @@ SanitizePacket(CoopPacket &p)
 static void
 LinkUp(void)
 {
+		peerBye = false;
+		if(!byeAtExit) atexit(ByeAtExit);
+		byeAtExit = true;
 		coopState = COOP_LINKED;
 		printf("[COOP] linked\n");
 		if(isHost) enteredFrame = frames;
@@ -1011,6 +1251,7 @@ TrackRoundTrip(const CoopPacket &p)
 		// a slow mean for the time stamps of received states and lists: the 0.1 mean shifts a few ms per packet (8 cm at 20 m/s on a car
 		// drawn between two states), and a 10 s minimum under-estimates the age
 		if(rtt >= 0 && rtt < 2000) rttStamp = rttStamp > 0.0f ? rttStamp*0.98f + rtt*0.02f : rtt;
+		if(rtt >= 0 && rtt < 2000) WindowMin(coopLink.stats.rttMin, NowMs(), rtt);	// the budget's measure without a link block
 		// a raw sample every 100 ms since the last line: the link's spread, not only the smoothed mean
 		int16 *rttSamples = coopLink.rttSamples;
 		int &numRtt = coopLink.numRtt;
@@ -1023,9 +1264,20 @@ TrackRoundTrip(const CoopPacket &p)
 		// logged always: what a session over the internet had (tools/coop-handtest.sh --lag replays it)
 		if(numRtt && CoopEvery(lastSaid, 30000)){
 			std::sort(rttSamples, rttSamples + numRtt);
-			printf("[COOP] round trip %.0f ms (min %d, median %d, 90th %d, max %d of %d samples)\n",
-				rttMs, rttSamples[0], rttSamples[numRtt/2], rttSamples[numRtt*9/10], rttSamples[numRtt - 1], numRtt);
+			LinkStats &l = coopLink.stats;
+			// what came of the other side's state packets (lost and out of order: only with its link block), and its count of mine
+			char link[160] = "";
+			if(l.due30 || l.peerReports)
+				snprintf(link, sizeof(link), "; in: %.1f %% lost, %.1f %% out of order, jitter %.0f ms; out: %.1f %% lost; budget %.0f %%",
+					l.due30 ? Max(0, l.due30 - l.got30)*100.0/l.due30 : 0.0, l.due30 ? Min(l.due30, l.late30)*100.0/l.due30 : 0.0,
+					(double)l.jitter, l.peerReports ? l.peerLossSum/10.0/l.peerReports : 0.0, (double)(PaceScale()*100.0f));
+			else
+				snprintf(link, sizeof(link), "; jitter %.0f ms", (double)l.jitter);
+			printf("[COOP] round trip %.0f ms (min %d, median %d, 90th %d, max %d of %d samples)%s\n",
+				rttMs, rttSamples[0], rttSamples[numRtt/2], rttSamples[numRtt*9/10], rttSamples[numRtt - 1], numRtt, link);
 			numRtt = 0;
+			l.due30 = l.got30 = l.late30 = 0;
+			l.peerLossSum = l.peerReports = 0;
 		}
 }
 
@@ -1167,6 +1419,7 @@ HandleStatePacket(const uint8 *buf, int n)
 		ResetEvents(true);
 		ResetLink();
 	}
+	if(!p.head.hello) LinkArrival(buf, n, size, p.pingMs);	// counted before a late one is dropped
 	// older than one already taken: reordered on the way. Its events come again (resent until acked)
 	if(!p.head.hello && coopLink.havePingIn && !CoopNewer(p.pingMs, coopLink.lastPingIn)){
 		static uint32 said;
@@ -1327,6 +1580,19 @@ Receive(void)
 			AdoptPeer(from);
 		}
 		if(rebind){
+			// the guest's own game session and the host's as the guest saw it: what only that guest's game sends. The version token
+			// alone is the same for anyone with the same game files and key, and a lag spike was all it took to take the guest's place
+			uint32 theirs, seen;
+			memcpy(&theirs, buf + offsetof(CoopPacket, session), sizeof(theirs));
+			memcpy(&seen, buf + offsetof(CoopPacket, peerSession), sizeof(seen));
+			if(theirs != evPeerSession || seen != hostSession){
+				static uint32 said;
+				if(CoopEvery(said, 10000))
+					printf("[COOP] a state packet from %s:%d is not my guest's game (session %08x, sees %08x): not taken as its new address\n",
+						inet_ntoa(from.sin_addr), ntohs(from.sin_port), theirs, seen);
+				dbgBadPeer++;
+				continue;
+			}
 			char was[32];
 			snprintf(was, sizeof(was), "%s", PeerAddr());
 			printf("[COOP] the guest's address changed from %s to %s:%d mid-session: talking to that address\n", was,

@@ -62,6 +62,17 @@ public:
 	static int CoopFps(void) { return fpsSetting ? COOP_FPS_HIGH : COOP_FPS_LOW; }
 	static const char *FpsMenuText(void);	// the row's text: this side's pick, a linked guest's the host's rate
 	static void FpsMenuNext(void);	// the row picked: 30 <-> 60, saved; a linked guest is refused (the host sets it)
+	// REVIVE row (coop_revive.cpp): 1 = a player killed during a mission goes down and the other one can revive them. The host's choice,
+	// saved as [coop] revive=on|off (off by default), read at the first frame
+	static int8 reviveSetting;	// style-ok: function-static (a CCoop member, not a function static)
+	static const char *ReviveMenuText(void);	// the row's text: this side's pick, a linked guest's the host's
+	static void ReviveMenuNext(void);	// the row picked: on <-> off, saved; a linked guest is refused
+	// the local player's damage handler, before the exe's: -1 = drop the hit (already down), 0 = as always, else the health to lend
+	// around the exe's handler (the hit that would kill it), handed back to ReviveAfterHit
+	static float ReviveGuard(class CPed *ped, int weapon);
+	static void ReviveAfterHit(class CPed *ped, float lent);	// the lent health back; the player at 0 goes down
+	static void ReviveFrame(void);	// each frame, both sides: the down player's timer, the other one's CPR
+	static void ReviveFill(uint8 &bits, uint8 &downLeft, uint8 &seq);	// the state packet's revive fields
 	static int frameCap;	// the framerate co-op holds this game at (the host's setting while linked), 0 = this game's own limiter and cap
 	static int FrameCap(void) { return frameCap; }
 	static void ApplyFrameCap(int8 &limiter);	// each frame, the plugin: FrameCap() into the exe's limiter flag and cap
@@ -97,13 +108,13 @@ public:
 	// always-on log: the player is sent into/out of a car (objective; -1 = SetExitCar) with the caller's offset for addr2line -f -e <binary>
 	static void LogPlayerObjective(int objective, void *from);
 	// the command RunScriptCommand runs now (opcode, ip) and the last mission script launched (a decode fault names them)
-	static int scriptCmd, lastLaunch; static unsigned scriptCmdIp;
+	static int scriptCmd, lastLaunch; static unsigned missionLaunches; static unsigned scriptCmdIp;
 	static void *runningScript;	// host: the script whose command runs now (CRunningScript::ProcessOneCommand)
 	// host: a main-space script the guest's own check started (the safehouse's save) holds the guest's controls, not the host's
 	static bool guestOnlyHold;
 	// ---- coop_net.cpp: packets and events
 	static void PlayerFired(void);	// the local player fired a shot (CWeapon::Fire): counted in CoopPacket.shotCount
-	static void ReportBug(bool inGame);	// CO-OP page REPORT BUG: the note box opens, from the main menu sent at once (coop_bugreport.cpp)
+	static void ReportBug(bool inGame);	// CO-OP page REPORT BUG: the crash handler's report window opens beside the game (coop_bugreport.cpp)
 	// ---- coop_avatar.cpp: the other player's avatar, seats, car placing, shots
 	static bool PrepareGuestPad(class CVehicle *v);	// host: true if the guest is driving v; pad 1 then holds the guest input
 	static void EnterObjective(class CPed *ped, class CVehicle *v);	// the enter-vehicle key was pressed near v
@@ -496,6 +507,9 @@ public:
 	// host: CAN_PLAYER_START_MISSION linked: none while a mission runs or another trigger is starting one (two contacts within one fade
 	// launched two missions), asked of the player the trigger's locate named
 	static bool CanStartMission(void *script, bool hostCan);
+	// host: CAN_PLAYER_START_MISSION linked, after the checks above: a trigger that launches a mission (not a save point or the phone) only with
+	// both players within COOP_MISSION_NEAR m and in the same area; refused, both screens are told (MissionApartFrame)
+	static bool MissionStartTogether(void *script, bool can);
 	// host: LOAD_AND_LAUNCH_MISSION_INTERNAL linked: refused while a mission script runs (the mission space would be read over it)
 	static bool MissionLaunchAllowed(void *script);
 	// host: MAKE_PLAYER_SAFE_FOR_CUTSCENE in a main-space script: its scene is both players' (a guest's trigger fades for both)

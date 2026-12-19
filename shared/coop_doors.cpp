@@ -31,6 +31,65 @@ const CoopDoorMap doorMap[COOP_CAR_DOORS] = {
 	{ CAR_DOOR_LF, DOOR_FRONT_LEFT }, { CAR_DOOR_RF, DOOR_FRONT_RIGHT }, { CAR_DOOR_LR, DOOR_REAR_LEFT }, { CAR_DOOR_RR, DOOR_REAR_RIGHT }
 };
 
+#ifdef COOP_TESTHOOKS
+static float auditLast[2] = { -1.0f, -1.0f };	// the door's last ratio (guest, host), -1 not watched
+static float auditDrawn[2];	// the door's last drawn turn (its frame's, radians)
+static const char *auditWho[2] = { "", "" };	// the place of the last sample
+static uint32 auditSeatedAt;	// guest: when it sat down (watched 3 s more)
+// COOP_DOORAUDIT=1: the door a player works through (guest: its own ped's; host: the guest's on the host's copy), on every change, with
+// the places in the co-op code sampled around it (the change happened between those two samples)
+void
+DoorAudit(const char *who)
+{
+	static const bool on = TestEnv("COOP_DOORAUDIT") != nil;
+	if(!on) return;
+	CVehicle *v = nil;
+	int comp = -1, slot = isHost ? 1 : 0, st = -1;
+	if(!isHost){
+		CPed *self = FindPlayerPed();
+		if(!self) return;
+		st = self->m_nPedState;
+		bool working = st == COOP_PED_SEEK_CAR || self->EnteringCar() || st == COOP_PED_DRAG_FROM_CAR || st == COOP_PED_EXIT_CAR;
+		// seated: watched 3 s more (the door shut after sitting down)
+		if(working || !self->bInVehicle) auditSeatedAt = 0;
+		else if(!auditSeatedAt) auditSeatedAt = NowMs();
+		if(!working && !(auditSeatedAt && (int32)(NowMs() - auditSeatedAt) < 3000)){
+			auditLast[0] = -1.0f;
+			return;
+		}
+		v = self->m_carInObjective ? self->m_carInObjective : self->m_pMyVehicle;
+		comp = self->m_vehDoor;
+	}else{
+		if(!haveRemote || remote.doorVeh < 0 || remote.doorIdx < 0 || remote.doorIdx > 3){
+			auditLast[1] = -1.0f;
+			return;
+		}
+		v = SafeVehAt(remote.doorVeh);
+		comp = doorMap[remote.doorIdx].comp;
+		st = remote.pedState;
+	}
+	if(!v || v->m_vehType != VEHICLE_TYPE_CAR) return;
+	int i = 0;
+	while(i < COOP_CAR_DOORS && doorMap[i].comp != comp) i++;
+	if(i == COOP_CAR_DOORS) return;
+	CAutomobile *a = (CAutomobile*)v;
+	float r = DoorRatio(a, doorMap[i].door);
+	// what is drawn: the door frame's turn (a door turns about its z), beside the angle the engine keeps (CDoor +0xC)
+	RwFrame *f = a->m_aCarNodes[comp];
+	float drawn = f ? atan2f(RwFrameGetMatrix(f)->right.y, RwFrameGetMatrix(f)->right.x) : 0.0f;
+	float angle = AsiAt<float>(&a->Doors[doorMap[i].door], 0xC);
+	if(Abs(r - auditLast[slot]) > 0.01f || Abs(drawn - auditDrawn[slot]) > 0.02f){
+		printf("[COOP] DOORAUDIT %s t=%u state %d door %d: %.2f -> %.2f angle %.2f drawn %.2f -> %.2f status %d (changed after %s, before %s) "
+			"in %x out %x speed %.2f\n", isHost ? "host" : "guest", NowMs(), CoopLogState(st), i, auditLast[slot], r, angle, auditDrawn[slot],
+			drawn, a->Damage.GetDoorStatus(doorMap[i].door), auditWho[slot], who, v->m_nGettingInFlags, v->m_nGettingOutFlags,
+			v->m_vecMoveSpeed.Magnitude()*50.0f);
+		auditLast[slot] = r;
+		auditDrawn[slot] = drawn;
+	}
+	auditWho[slot] = who;
+}
+#endif
+
 // how far a car's door, bonnet or boot stands open (0 shut, 1 wide); a part the car has lost reads shut
 float
 DoorRatio(CAutomobile *a, int door)
@@ -50,6 +109,9 @@ ReadDoors(CVehicle *v, uint8 *out)
 }
 
 // the door the other player works, on this game's copy of that car (its engine does not open doors for an avatar that does not enter itself)
+#ifdef COOP_TESTHOOKS
+uint32 testRemoteDoorSets;
+#endif
 void
 ApplyRemoteDoor(void)
 {
@@ -65,7 +127,12 @@ ApplyRemoteDoor(void)
 	eDoors d = (eDoors)doorMap[remote.doorIdx].door;
 	if(a->IsDoorMissing(d) || !a->m_aCarNodes[doorMap[remote.doorIdx].comp]) return;
 	float want = remote.doorRatio/255.0f;
-	if(Abs(want - a->Doors[d].GetAngleOpenRatio()) > COOP_PUPPET_DOOR_EPS) a->OpenDoor(doorMap[remote.doorIdx].comp, d, want);
+	if(Abs(want - a->Doors[d].GetAngleOpenRatio()) > COOP_PUPPET_DOOR_EPS){
+		a->OpenDoor(doorMap[remote.doorIdx].comp, d, want);
+#ifdef COOP_TESTHOOKS
+		testRemoteDoorSets++;
+#endif
+	}
 }
 
 // the bonnet and boot of a car as its owner's game has them (the guest's copy of a host car, the host's of a car the guest owns)
@@ -113,6 +180,9 @@ ApplyDoors(CVehicle *v, const uint8 *door, uint32 mask)
 void
 ClearStaleDoorFlags(MirrorVeh *m)
 {
+#ifdef COOP_TESTHOOKS
+	DoorAudit("stale-before");
+#endif
 	if(m->veh->m_nGettingInFlags || m->veh->m_nGettingOutFlags){
 		bool entering = proxy && proxy->m_carInObjective == m->veh && proxy->EnteringCar(), exiting = proxy && proxy->bInVehicle
 			&& proxy->m_pMyVehicle == m->veh && proxy->m_nPedState == COOP_PED_EXIT_CAR;
@@ -135,11 +205,14 @@ ClearStaleDoorFlags(MirrorVeh *m)
 					m->id, m->veh->m_nGettingInFlags, m->veh->m_nGettingOutFlags, keepIn, keepOut);
 			if(staleIn) m->veh->m_nGettingInFlags &= keepIn;
 			if(staleOut) m->veh->m_nGettingOutFlags &= keepOut;
-			// and a door left half open by the interrupted sequence closes (neither closed nor fully open refuses an entry)
+			// and a door left half open by the interrupted sequence closes (neither closed nor fully open refuses an entry); not my own
+			// door or one a puppet works (closed each time it went stale, it flapped under the animation still opening it)
 			if(m->veh->m_vehType == VEHICLE_TYPE_CAR){
 				CAutomobile *a = (CAutomobile*)m->veh;
+				uint32 puppet = PuppetDoors(m, NowMs());
 				for(int i = 0; i < COOP_CAR_DOORS; i++){
 					eDoors d = (eDoors)doorMap[i].door;
+					if(((keepIn | keepOut) & GetCarDoorFlag(doorMap[i].comp)) || (puppet & 1 << i)) continue;
 					if(!a->IsDoorMissing(d) && a->m_aCarNodes[doorMap[i].comp] && !a->IsDoorReady(d) && !a->IsDoorFullyOpen(d))
 						a->OpenDoor(doorMap[i].comp, d, 0.0f);
 				}
@@ -161,4 +234,7 @@ ApplyListDoors(MirrorVeh *m, const NpcVeh &nv, uint32 now)
 		&& (self->m_nPedState == COOP_PED_SEEK_CAR || self->EnteringCar() || self->m_nPedState == COOP_PED_EXIT_CAR))
 		for(int i = 0; i < COOP_CAR_DOORS; i++) if(doorMap[i].comp == self->m_vehDoor) doors &= ~(1 << i);
 	ApplyDoors(m->veh, nv.door, doors);
+#ifdef COOP_TESTHOOKS
+	if(!isHost) DoorAudit("hostlist");
+#endif
 }

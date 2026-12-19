@@ -210,14 +210,17 @@
 	case OP_LOAD_END_OF_GAME_TUNE:
 		CCoop::CutEvent(CUT_LOAD_END_TUNE);
 		break;
+	// The player's wanted level reaches the guest's stand-in only when the script is the guest's too (CCoop::textFor, set for this
+	// command by TextForScript: 0 both, 1 the host's alone, 2 the guest's): a story mission's stars are both players', a place's script
+	// (the police station desk, a shop robbery) only the player's who walked in; the host behind the station desk gave the guest two stars
 	case OP_ALTER_WANTED_LEVEL:
-		if(P[0] == 0) CCoop::SensorWanted(SENSOR_WANTED_LEVEL, CCoop::GuestWantedRestore(P[1]));
+		if(P[0] == 0 && CCoop::textFor != 1) CCoop::SensorWanted(SENSOR_WANTED_LEVEL, CCoop::GuestWantedRestore(P[1]));
 		break;
 	case OP_ALTER_WANTED_LEVEL_NO_DROP:
-		if(P[0] == 0) CCoop::SensorWanted(SENSOR_WANTED_NODROP, P[1]);
+		if(P[0] == 0 && CCoop::textFor != 1) CCoop::SensorWanted(SENSOR_WANTED_NODROP, P[1]);
 		break;
 	case OP_CLEAR_WANTED_LEVEL:
-		if(P[0] == 0) CCoop::ClearGuestWanted();
+		if(P[0] == 0 && CCoop::textFor != 1) CCoop::ClearGuestWanted();
 		break;
 	case OP_STORE_WANTED_LEVEL:
 		CCoop::GuestWantedStored(params[0]);
@@ -226,10 +229,10 @@
 		CCoop::SensorWanted(SENSOR_SWAT_REQUIRED, P[0] != 0);
 		break;
 	case OP_SET_POLICE_IGNORE_PLAYER:
-		if(P[0] == 0) CCoop::SensorWanted(SENSOR_IGNORED_BY_COPS, P[1] != 0);
+		if(P[0] == 0 && CCoop::textFor != 1) CCoop::SensorWanted(SENSOR_IGNORED_BY_COPS, P[1] != 0);
 		break;
 	case OP_SET_EVERYONE_IGNORE_PLAYER:
-		if(P[0] == 0) CCoop::SensorWanted(SENSOR_IGNORED_BY_EVERYONE, P[1] != 0);
+		if(P[0] == 0 && CCoop::textFor != 1) CCoop::SensorWanted(SENSOR_IGNORED_BY_EVERYONE, P[1] != 0);
 		break;
 	case OP_SET_WANTED_MULTIPLIER:
 		CCoop::SensorWanted(SENSOR_CRIME_SENSITIVITY, P[0]);

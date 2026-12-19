@@ -20,7 +20,7 @@ inline int CoopPort(void) { static const int port = CoopPortFromEnv(); return po
 #define COOP_HOST_NAME 64	// a host name or address as typed: name, and optional :port (room for the NUL included)
 #define COOP_Z_MAGIC 0x5A495031	// a packet with its zero runs packed (Out/NextPacket)
 
-int WireLimit(void);	// the largest datagram sent, UDP payload bytes (ini [net] mtu=, read once)
+int WireLimit(void);	// the largest datagram sent, UDP payload bytes (ini [net] mtu=, read again at each host or join)
 uint32 NowMs(void);	// wall clock for the netcode (never CTimer, never 0; compare as (int32)(a - b))
 uint32 ArrivedMs(void);	// when the packet NextPacket last returned landed
 
@@ -50,7 +50,8 @@ int NextSidePacket(uint8 *buf, int cap, sockaddr_in &from);
 bool SendTo(const void *buf, int len, const sockaddr_in &to);
 bool SocketOpen(void);
 void AllowBroadcast(void);	// the socket may send to a broadcast address (the LAN search)
-void NetStats(const char *side, float rttMs, const char *(*typeName)(uint32 magic));	// once a second: the COOP_NETSTATS line, then the counts start over
+// once a second: the COOP_NETSTATS line (link: the link's counts, appended), then the counts start over
+void NetStats(const char *side, float rttMs, const char *(*typeName)(uint32 magic), const char *link);
 
 // A packet put together in the caller's buffer: the header, then lists of entries, in the order they are added. Add writes nothing and
 // returns false when the bytes would not fit in cap: the caller decides what that means (drop the packet, or send what is in and start
