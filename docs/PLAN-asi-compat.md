@@ -198,6 +198,26 @@ prints its frame rate (the plugin logs it every 300 frames).
 - Known test artifact: `cash_both_take` (the pickup randomizer gives the guest's own world other pickups; `COOP_PICKLISTSTOP` holds
   the lists at the first mirrored one). `late_join_cutscene` is timing bound (as in III).
 
+## 9. Completionist, music track and the fix mods (2026-12-20)
+
+VC with `completionist-vc.asi`, `musictrack.asi` (+ `GTAMusic.exe`), SilentPatchVC, `GTAVC.WidescreenFix.asi` and
+`III.VC.SA.LimitAdjuster.asi` in `ASI_EXTRA`: 30 of 30 (core tier plus the radio, pause, menu and save scenarios;
+`bike_guest_rides` failed once on `guest left vehicle`, passed on rerun). III on `base-classic` (its SilentPatch, widescreen fix,
+III_Anim and the rest) plus `completionist-iii.asi` and `musictrack.asi`: 22 of 25 after the fix below; `garage` (`takes the
+camera`) and `avatar_id_taken` fail on the plain base too; `safehouse_save_guest` misses only `script releases the guest's
+controls` on the pack (passes on the plain base; likely the pack's frame rate, as §7, unconfirmed).
+- Shared sites, all chained (ours runs around theirs, `patch::Audit` clean): VC 0x61D8FD save (completionist), 0x5FB7D6 radio key,
+  0x4983EF `SwitchToNewScreen`, 0x584F30 `CText::Get` (musictrack).
+- [x] VC menu pages: the CO-OP SETTINGS page (0.19.0) took the exe's spare page 23, completionist's list page (it uses 23 and 24
+  and found the table changed: no checklist page at all). SETTINGS is page 25 now (`FET_LG`/`FEC_LUN`, the PS2's load-failed
+  page; nothing in the exe pushes or sets 25 and no row targets it). Pages in use: co-op 22, 25; completionist 23, 24;
+  musictrack page 3 rows 7-8.
+- [x] III right-seat drive-by: III_Anim.asi loads the anims itself, so the left lean's sequences have neither `keys` nor
+  `packed`; `BuildRightLean` read through null (guest crash in `driveby_guest`). It now keeps the exe's right lean then.
+- [x] Internet radio for the passenger (musictrack's side): its co-op extra `musictrack` (feature 18, block 129) carries the
+  driver's station hash; the linked passenger plays it and its selector stays shut (co-op syncs the game's stations).
+- Not tested: Project2DFX (not in the sandbox).
+
 ## Background
 
 MTA forbids ASI loading (cheats, mods touching memory and network code it cannot vouch for); old SA-MP posts say it does not
