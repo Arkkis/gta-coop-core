@@ -26,6 +26,7 @@ core/shared/engine_inline.h	all
 core/shared/coop_missing.inc	all
 core/shared/coop_avatar.cpp	avatar shots cars
 core/shared/coop_avatar_model.cpp	avatar script
+core/shared/coop_cutfollow.cpp	script
 core/shared/coop_skins.cpp	avatar
 core/shared/coop_remote_state.cpp	avatar cars shots
 core/shared/coop_vehgun.cpp	avatar cars shots

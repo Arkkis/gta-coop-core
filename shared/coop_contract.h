@@ -38,6 +38,7 @@
 	K(COOP_ANIM_ARREST) K(COOP_ANIM_BOAT_DRIVE) K(COOP_ANIM_CAR_DRIVEBY_LEFT) K(COOP_ANIM_CAR_DRIVEBY_RIGHT) \
 	K(COOP_ANIM_CAR_DRIVE_LEFT) K(COOP_ANIM_CAR_DRIVE_RIGHT) K(COOP_ANIM_CAR_LOOKBEHIND) K(COOP_ANIM_CAR_SIT) K(COOP_ANIM_CAR_SIT_LO) \
 	K(COOP_ANIM_CAR_SIT_P) K(COOP_ANIM_CAR_SIT_P_LO) K(COOP_ANIM_FIGHT_IDLE) K(COOP_ANIM_HIGHIMPACT_FRONT) K(COOP_ANIM_IDLE) \
+	K(COOP_ANIM_ROADCROSS) K(COOP_ANIM_CHAT) K(COOP_ANIM_XPRESS_SCRATCH) K(COOP_ANIM_TRANS_SCALE) \
 	K(COOP_ANIM_IDLE_TIRED) K(COOP_ANIM_KO_FRONT) K(COOP_ANIM_NUM) K(COOP_ANIM_RUN) K(COOP_ANIM_RUNFAST) K(COOP_ANIM_WALK) \
 	K(COOP_AVATAR_ID) \
 	K(COOP_CLOCK_OFF) K(COOP_CLOCK_TEXT) \
@@ -93,7 +94,7 @@
 #define COOP_GAME_MACROS(M) \
 	M(COOP_ADD_CLOCK, (t)) M(COOP_ADD_COUNTER, (c)) M(COOP_ANIM_FIRST, (g)) M(COOP_AUDIO_SLOT, (a)) M(COOP_AUDIO_SLOT_, (a)) \
 	M(COOP_BLIP_POS, (x,y)) M(COOP_BLIP_SET_SHORT, (t,v)) M(COOP_BLIP_SHORT, (t)) M(COOP_BODYCAST, (o)) M(COOP_CREDITS_MUSIC, ()) \
-	M(COOP_CUT_ENSURE_ANIM, (name)) M(COOP_GARAGE_MAXX, (g)) M(COOP_GARAGE_MAXY, (g)) M(COOP_GARAGE_MINX, (g)) \
+	M(COOP_CUT_ENSURE_ANIM, (name)) M(COOP_CAM_PATH, (i)) M(COOP_CAM_DROP, ()) M(COOP_GARAGE_MAXX, (g)) M(COOP_GARAGE_MAXY, (g)) M(COOP_GARAGE_MINX, (g)) \
 	M(COOP_GARAGE_MINY, (g)) M(COOP_GARAGE_MINZ, (g)) M(COOP_LINKUP_STATE, ()) M(COOP_MELEE_PROOF, (v)) \
 	M(COOP_MOUSECAM_BETA_BEHIND, (h)) M(COOP_ONSCN_COUNTER_N, (i)) M(COOP_PACMAN_CARRIED, (v)) M(COOP_RADAR_NORTH_UP, ()) \
 	M(COOP_SET_HELP, (text,quick,forever)) M(COOP_STATIC_WAITING, (e)) M(COOP_STAY_ON_JACK, (p,on)) M(COOP_ZONE_AT, (p)) \
@@ -230,6 +231,24 @@ void GameSetBikeLean(CVehicle *v, float angle);	// a bike's m_fLeanLRAngle from 
 CVehicle *GameNewVehicle(int model);	// a mirror vehicle of a kind only this game has (VC: a bike), nil: not one
 bool GameSkipContact(CEntity *a, CEntity *b);	// CCoop::SkipContact: a pair this game never lets collide (VC: the two RC toys)
 bool GameCutHeroLeads(void);	// the game's own hero (Tommy) is always a cutscene's player (the host's): only the hero has the voice lines
+bool GameIsHeroOutfit(const char *name);	// a model name that is the game's hero in one of its outfits (VC: player, playN, csplay*)
+// a cutscene actor's body in world space after the world step: the root bone, the lowest and highest bone; false: no bones read
+struct CoopBodyPose {
+	CVector pos, right, fwd, up;
+	float feetZ, topZ;
+};
+bool GameBodyPose(CEntity *e, CoopBodyPose *p);
+// a cutscene follower's head turned deg (left positive) about the world's up, over the pose its anim gave it this frame; false: not here
+bool GameTurnHead(CEntity *e, float deg);
+// a cutscene's follower planned by hand for one shot (coop_cutfollow.cpp): mode 's' stands at x y z turned to heading, 'a' is absent;
+// the list ends with a nil scene. Empty to start: a shot the planner gets wrong is put right here
+struct CoopCutOverride {
+	const char *scene;
+	int shot;
+	char mode;
+	float x, y, z, heading;
+};
+extern const CoopCutOverride gameCutOverrides[];
 void GameAddTrace(CVector src, CVector dst);	// a bullet trace
 void GameGarageBox(const class CGarage &g, float *box);	// a garage's bounds: x1 x2 y1 y2 z1 z2 (unordered)
 // a garage's shape for MiscGarage (what GameAddGarage rebuilds it from)

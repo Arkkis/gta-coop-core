@@ -1142,6 +1142,47 @@ Hook_COOP_TESTCUT(void)
 }
 
 bool
+Hook_COOP_CUTSHOTS(void)
+{
+	// test only: COOP_CUTSHOTS=dir: at the middle of each planned cutscene shot, dir/<SCENE>.shotNN.want (a walk: four, shotNNa to d, through
+	// it); core/tools/cutfollow-review.sh takes the screen off this game's Xvfb then (the plugin cannot read the D3D back buffer)
+	static char scene[16];
+	static uint8 done[COOP_CUT_SHOTS];
+	const CutPlan &p = coopLink.cutFollow.plan;
+	if(!CCutsceneMgr::IsRunning() || !coopLink.cutFollow.planned || p.shots < 1) return false;
+	char now[16] = {};
+	for(int i = 0; i < 15 && CCutsceneMgr::ms_cutsceneName[i]; i++) now[i] = toupper(CCutsceneMgr::ms_cutsceneName[i]);	// the guest's: lower case
+	if(strcmp(scene, now)){
+		snprintf(scene, sizeof(scene), "%s", now);
+		memset(done, 0, sizeof(done));
+	}
+	float t = CCutsceneMgr::GetCutsceneTimeInMilleseconds()/1000.0f;
+	for(int i = 0; i < p.shots && i < COOP_CUT_SHOTS; i++){
+		const CutShot &s = p.shot[i];
+		int frames = s.mode == 'w' ? 4 : 1, j = 0;
+		while(j < frames && (done[i] & 1 << j || t < s.t0 + (s.t1 - s.t0)*(j + 1)/(frames + 1))) j++;
+		if(j == frames || t >= s.t1) continue;
+		done[i] |= 1 << j;
+		char path[300], part[2] = { frames > 1 ? (char)('a' + j) : '\0', '\0' };
+		snprintf(path, sizeof(path), "%s/%s.shot%02d%s.want", getenv("COOP_CUTSHOTS"), scene, i, part);
+		FILE *f = fopen(path, "w");
+		if(f) fclose(f);
+		const CutFollow &cf = coopLink.cutFollow;
+		int k = Clamp((int)(t*10.0f), 0, p.samples - 1);	// the plan samples at 10 Hz
+		CVector c = TheCamera.GetPosition(), w = TheCamera.GetForward(), at = cf.follow ? cf.follow->GetPosition() : CVector(0.0f, 0.0f, 0.0f);
+		float fx, fy, lx, ly;	// the follower's origin is its hips, the lead's track its floor
+		bool fIn = CutsceneInFrame(p, k, at + CVector(0.0f, 0.0f, 0.4f), fx, fy);
+		bool lIn = CutsceneInFrame(p, k, p.at[0][k] + CVector(0.0f, 0.0f, 1.4f), lx, ly);
+		printf("[COOP] test: cutscene shot %d asked for %s; camera %.1f %.1f %.1f looking %.2f %.2f %.2f (planned %.1f %.1f %.1f to %.1f %.1f %.1f); "
+			"follower %s at %.1f %.1f %.1f, %s; on screen follower %+.2f %+.2f%s, lead %+.2f %+.2f%s, lens %.0f\n", i, path, c.x, c.y, c.z, w.x, w.y,
+			w.z, p.cam[k].x, p.cam[k].y, p.cam[k].z, p.look[k].x, p.look[k].y, p.look[k].z, cf.follow && cf.follow->bIsVisible ? "shown" : "hidden",
+			at.x, at.y, at.z, cf.follow && TheCamera.IsSphereVisible(at, 1.0f) ? "in the frame" : "out of the frame", fx, fy, fIn ? "" : " behind",
+			lx, ly, lIn ? "" : " behind", p.fov[k]);
+	}
+	return false;
+}
+
+bool
 Hook_COOP_COPLOG(void)
 {
 	if(getenv("COOP_COPLOG") && host.sensor){	// test only: the police each player has

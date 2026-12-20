@@ -214,9 +214,14 @@ public:
 	// host: CPed::SetCarJack: a script ped ordered to drive v jacks the guest's avatar from its wheel (the engine jacks nobody out of a
 	// mission car for a script ped)
 	static bool ScriptPedJacksAvatar(class CPed *jacker, class CVehicle *v, class CPed *inSeat);
-	// a cutscene's player object wears the mission starter's outfit on both sides: MI_PLAYER for the starter's own game, the avatar's model
-	// on the other's
+	// a cutscene's player object wears the lead's outfit on both sides (CutsceneLeadIsGuest): MI_PLAYER for the lead's own game, the
+	// avatar's model on the other's
 	static int CutscenePlayerModel(int modelId, bool byGuest);
+	static bool CutsceneLeadIsGuest(bool byGuest);	// the guest is the cutscene's player (VC: Tommy's clothes; III: the starter)
+	// a cutscene object made for the script (model: the script's): the scene's player, the follower's lead, when it is one
+	static void CutsceneLead(class CObject *o, int model, bool byGuest);
+	static bool CutsceneLeadAt(class CVector *pos);	// a cutscene's lead and where it stands: the collision to load there
+	static void CutsceneObjectAttached(class CObject *o);	// a cutscene object put on a vehicle: the lead rides, the follower hides
 	// the pad of whoever works v's turret / cannon: the passenger when the other player rides along, else the driver; nil when it is not
 	// this game's to run
 	static class CPad *GunnerPad(class CVehicle *v);

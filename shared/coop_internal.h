@@ -321,12 +321,18 @@ void ApplyMods(const EvGame &g);	// an EV_MODS part from the other side: the mod
 bool ClaimAvatarModel(void);
 // the model the other player's avatar wears: MI_PLAYER when both play the same skin, else MI_COOPAVATAR loaded with the other's
 int AvatarModel(void);
+int CutsceneFollowerModel(bool byGuest);	// the cutscene follower's model: the player who does not lead (-1: not loaded)
 bool IsAvatarModel(int mi);
 int WireModelOf(CPed *p);	// the model a ped goes out as: a ped wearing the avatar's slot that is not the avatar, a stock ped
 void TrackPlayerModel(void);	// the outfit follows the player model whatever loaded it (a mod swapping it, not a script)
 const char *LocalOutfit(void);	// what CoopPacket.outfit says
 void DressAvatar(void);	// both: the avatar's model requested when it has none, put back after an undress, re-dressed when the outfit or skin changed
 bool HaveSpecial(const char *name);	// a special model of that name is in the streaming's directory
+
+// ---- coop_cutfollow.cpp: the other player walking behind a cutscene's player
+void CutsceneFollowerFrame(void);	// both, after the world step
+void CutsceneFollowerDrop(void);	// a link reset: the follower out of sight
+bool CutsceneInFrame(const CutPlan &p, int k, const CVector &at, float &x, float &y);	// a point on the plan's frame at sample k (-1 to 1)
 
 // ---- coop_skins.cpp: the player's skin (players/<name>/), picked in the CO-OP menu and kept in coopplayer.txt
 bool IsSkinModel(const char *name);	// one of the skins' models (a skin, or a skin in an outfit)

@@ -1,5 +1,5 @@
 // The avatar's model and the player's outfit: which model each player wears, claimed and filled for the avatar, and the player of a
-// mission's cutscene in the outfit of whoever started it.
+// mission's cutscene and its follower in the outfits of who leads and who follows.
 #include "coop_internal.h"
 #include "Directory.h"
 #include "CdStream.h"
@@ -200,22 +200,32 @@ ModelReady(int m)	// loaded now (a special model the streaming may have dropped 
 	return CModelInfo::GetModelInfo(m)->GetRwObject() != nil;
 }
 
-// The player in a mission's cutscene is whoever picked the mission up, in that player's outfit, on both games: the starter's own game
-// uses MI_PLAYER, the other game the avatar's model (the starter's outfit).
+// The player in a mission's cutscene and the other player, its follower (coop_cutfollow.cpp), on both games from what both know. III:
+// whoever picked the mission up leads. VC: the player in Tommy's own clothes (any outfit of his, no skin) leads, the scene's voice being
+// his; both or neither in them: the host. The lead's own game shows MI_PLAYER, the other game the avatar's model (the lead's outfit)
+static bool
+WearsHero(bool guest)
+{
+	bool mine = guest == CCoop::IsGuest();
+	const char *skin = mine ? LocalSkin() : remote.skin;
+	if(skin[0] && CGeneral::faststricmp(skin, "player")) return false;
+	return GameIsHeroOutfit(mine ? LocalOutfit() : RemoteOutfit());
+}
+bool
+CCoop::CutsceneLeadIsGuest(bool byGuest)
+{
+	if(!GameCutHeroLeads()) return byGuest;
+	return WearsHero(true) && !WearsHero(false);
+}
 int
 CCoop::CutscenePlayerModel(int modelId, bool byGuest)
 {
 	if(modelId != COOP_MODEL_PLAYER || coopState != COOP_LINKED || !haveRemote) return modelId;
-	// the hero leads, whose he is: the host's, shown in the host's outfit on both screens (VC's scenes mostly use CSPLAY, kept as it is)
-	if(GameCutHeroLeads()){
-		int m = isHost ? COOP_MODEL_PLAYER : AvatarModel();
-		if(!ModelReady(m)) m = COOP_MODEL_PLAYER;
-		printf("[COOP] cutscene player: the hero leads, model %d (%s)\n", m, CModelInfo::GetModelInfo(m)->GetModelName());
-		return m;
-	}
-	if(byGuest == IsGuest()){
-		printf("[COOP] cutscene player: the %s started the mission, its own model (%s)\n",
-			byGuest ? "guest" : "host", CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName());
+	bool leadGuest = CutsceneLeadIsGuest(byGuest);
+	const char *who = leadGuest ? "guest" : "host";
+	const char *why = GameCutHeroLeads() ? "wears Tommy's clothes" : "started the mission";
+	if(leadGuest == IsGuest()){
+		printf("[COOP] cutscene player: the %s leads (%s), its own model (%s)\n", who, why, CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName());
 		return COOP_MODEL_PLAYER;
 	}
 	int m = AvatarModel();
@@ -223,9 +233,15 @@ CCoop::CutscenePlayerModel(int modelId, bool byGuest)
 		printf("[COOP] cutscene player: the other player's model %s did not load, own used\n", CModelInfo::GetModelInfo(m)->GetModelName());
 		m = COOP_MODEL_PLAYER;
 	}
-	printf("[COOP] cutscene player wears the %s's outfit: model %d (%s)\n",
-		byGuest ? "guest" : "host", m, CModelInfo::GetModelInfo(m)->GetModelName());
+	printf("[COOP] cutscene player: the %s leads (%s), its outfit: model %d (%s)\n", who, why, m, CModelInfo::GetModelInfo(m)->GetModelName());
 	return m;
+}
+// the follower wears the other player's look: the avatar's model when the lead is this game's own player, else MI_PLAYER; -1 not loaded
+int
+CutsceneFollowerModel(bool byGuest)
+{
+	int m = CCoop::CutsceneLeadIsGuest(byGuest) != CCoop::IsGuest() ? COOP_MODEL_PLAYER : AvatarModel();
+	return ModelReady(m) ? m : -1;
 }
 
 // both: the avatar's model requested when it has none, put back after an undress, re-dressed when the player's outfit or skin changed

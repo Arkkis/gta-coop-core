@@ -471,6 +471,15 @@ DressGuestPlayer(CPed *pl)
 	if(!CModelInfo::GetModelInfo(mi)->GetRwObject()) return;
 	pl->m_modelIndex = -1;
 	pl->SetModelIndex(mi);
+	// on foot it starts idle, as the engine's own dress leaves it: a fall or get-up under way lost its anim (and the callback that ends it)
+	// with the old clump, and a player left in that state never gets its controls back
+	if(!pl->bInVehicle){
+		pl->m_nPedState = COOP_PED_IDLE;
+		pl->m_nLastPedState = COOP_PED_NONE;
+		pl->m_objective = (eObjective)0;
+		pl->m_prevObjective = (eObjective)0;
+		pl->m_nWaitState = (eWaitState)0;
+	}
 	CWorld::Add(pl);
 	GiveSitAnim(pl);	// dressed again in a seat
 }
@@ -757,6 +766,7 @@ AddCutsceneObject(const CutEv &e, bool loaded)
 	}
 	CCutsceneObject *co = CCutsceneMgr::CreateCutsceneObject(m);
 	CutMapAdd(e.id, co);
+	CCoop::CutsceneLead(co, e.a, e.id2 != 0);
 }
 
 // guest: the host's script cleared its cutscene: this game's is deleted and stopped, its player given back

@@ -222,6 +222,7 @@ static const TestHook testHooks[] = {
 	{ nil, M_FRAME, Hook_PressEnterKey },
 	{ nil, M_FRAME, Hook_AimLock },
 	{ "COOP_SHOT", M_FRAME, Hook_COOP_SHOT },
+	{ "COOP_CUTSHOTS", M_FRAME, Hook_COOP_CUTSHOTS },
 	{ nil, M_FRAME, Hook_COOP_TELEPORT },
 	{ "COOP_GOTO", M_FRAME, Hook_COOP_GOTO },
 	{ nil, M_FRAME, Hook_GotoGround },

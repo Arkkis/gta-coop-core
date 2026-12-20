@@ -123,6 +123,7 @@ int enteredFrame = -1;
 void
 ResetLink(void)
 {
+	CutsceneFollowerDrop();
 	memset(&coopLink, 0, sizeof(coopLink));
 	coopLink.linkedAt = NowMs();
 	coopLink.avatarLine = -1;
@@ -2096,6 +2097,7 @@ CCoop::PostWorld(void)
 	PlaceAvatar();
 	if(!isHost && guest.guestActive) TrackRunningCopies();	// mirror peds walking/running on foot, along the host's track
 	GameAfterPlacing();
+	CutsceneFollowerFrame();
 	ChaseJumpAudit();
 	StuckPedWatch();
 	if(isHost) ExpireProjectileGhosts();
