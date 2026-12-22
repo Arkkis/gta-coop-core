@@ -796,8 +796,10 @@ LoadSpecialModel(const CutEv &e, char *name)
 		|| strcasecmp(CModelInfo::GetModelInfo(e.a - 1 + COOP_MODEL_SPECIAL01)->GetModelName(), name) != 0)
 		// a slot that keeps its character keeps its peds (a script asks again each frame until it is loaded)
 		PurgeModelUsers(e.type == CUT_LOAD_SPECIAL_CHARACTER ? e.a - 1 + COOP_MODEL_SPECIAL01 : e.a);
-	if(e.type == CUT_LOAD_SPECIAL_CHARACTER) CStreaming::RequestSpecialChar(e.a - 1, name, STREAMFLAGS_DEPENDENCY | STREAMFLAGS_SCRIPTOWNED);
-	else CStreaming::RequestSpecialModel(e.a, name, STREAMFLAGS_DEPENDENCY | STREAMFLAGS_SCRIPTOWNED);
+	if(e.type == CUT_LOAD_SPECIAL_CHARACTER){
+		guest.slotSetAt[e.a - 1] = NowMs();
+		CStreaming::RequestSpecialChar(e.a - 1, name, STREAMFLAGS_DEPENDENCY | STREAMFLAGS_SCRIPTOWNED);
+	}else CStreaming::RequestSpecialModel(e.a, name, STREAMFLAGS_DEPENDENCY | STREAMFLAGS_SCRIPTOWNED);
 }
 
 // guest: the host's script moved the loaded island
@@ -1685,6 +1687,8 @@ CCoop::FrenzyKey(const char *key)
 	strncpy(host.frenzyKey, key, 8);
 	host.frenzyKey[8] = '\0';
 }
+
+bool CCoop::ApplyingGuestHit(void) { return isHost && host.applyingHit; }
 
 bool
 CCoop::CreditGuestKill(CPed *victim, bool headshot)

@@ -16,6 +16,20 @@
 static const bool pedGunLog = LogEnv("COOP_PEDGUNLOG") != nil;	// mirror peds' guns
 static const bool noModel = TestEnv("COOP_NOMODEL") != nil;	// every model but the stand-ins counts as missing here
 
+// guest: a character slot the list may not change now. The engine throws the slot's old model out at once, and an actor of the scene still
+// running here (the host's is over already) went with it; a list sent before the script's own load would put the old character back
+static bool
+SlotHeld(int slot)
+{
+	if(guest.slotSetAt[slot] && CoopWithin(NowMs(), guest.slotSetAt[slot], 3000)) return true;
+	if(!CCutsceneMgr::HasLoaded()) return false;
+	for(int i = 0; i < CCutsceneMgr::GetNumCutsceneObjs(); i++){
+		CCutsceneObject *o = CCutsceneMgr::GetCutsceneObject(i);
+		if(o && o->GetModelIndex() == COOP_MODEL_SPECIAL01 + slot) return true;
+	}
+	return false;
+}
+
 static void
 NpcSpecialChar(NpcHeader &h, int e)
 {
@@ -26,6 +40,12 @@ NpcSpecialChar(NpcHeader &h, int e)
 	CBaseModelInfo *smi = CModelInfo::GetModelInfo(COOP_MODEL_SPECIAL01 + i);
 	uint32 pos, size;
 	if(!name[0] || !strcmp(smi->GetModelName(), name)) return;
+	if(SlotHeld(i)){	// the list names every slot again and again: taken once the scene is over
+		static uint32 said;
+		if(CoopEvery(said, 1000))
+			printf("[COOP] special character slot %d: %s from the host's list waits, %s is in use here\n", i + 1, name, smi->GetModelName());
+		return;
+	}
 	if(!CStreaming::ms_pExtraObjectsDir->FindItem(name, pos, size)) return;	// slot still holds its placeholder
 	for(int k = 0; k < COOP_MIRROR_PEDS; k++)	// peds wearing the old character go away first
 		if(guest.mirrorPeds[k].ped && guest.mirrorPeds[k].ped->GetModelIndex() == COOP_MODEL_SPECIAL01 + i){

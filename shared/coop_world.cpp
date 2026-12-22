@@ -2300,7 +2300,10 @@ CCoop::OnDamage(CEntity *victim, CEntity *attacker, int weapon, float damage, in
 		bool mine = attacker
 			&& (attacker == FindPlayerPed() || attacker == FindPlayerVehicle() || attacker == CWorld::Players[0].m_pRemoteVehicle);
 		// who gets its death: the stand-in's kill only when I or my car did it (an owned cop's stray bullet was the guest's crime)
-		if(mp) mp->killer = mine ? 1 : 2;
+		if(mp && !mp->ped->DyingOrDead()){
+			mp->killer = mine ? 1 : 2;
+			mp->killWeapon = weapon;	// the host's kill is with this one (a rampage counts by weapon)
+		}
 		// the request is still open: refused, the hit would be lost (the guest's whole clip would be taken locally); granted, the
 		// host's copy takes my state's health anyway
 		if(mine && weapon != COOP_WEAPON_EXPLOSION && !(mp ? mp->wasGranted : mv->wasGranted))

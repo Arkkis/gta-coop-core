@@ -880,8 +880,8 @@ ApplyOwnedPed(CoopHost::OwnedEnt &o, const OwnedPose &p)
 	// burning on the guest: flames here (its health comes from the guest each frame)
 	if((np.flags & NPF_BURNING) && !ped->m_pFire && !dead) gFireManager.StartFire(ped, nil, 0.8f, false);
 	else if(!(np.flags & NPF_BURNING) && ped->m_pFire) ped->m_pFire->Extinguish();
-	// a dead ped's weapon is its kill method (WEAPONTYPE_RUNOVERBYCAR): no such weapon model (AddWeaponModel crashes)
-	if(np.weapon != o.pm.weapon && np.weapon < COOP_WEAPON_TYPES){
+	// a dead ped's weapon is what killed it, not one it holds
+	if(!dead && np.weapon != o.pm.weapon && np.weapon < COOP_WEAPON_TYPES){
 		o.pm.weapon = np.weapon;
 		HoldWeapon(ped, np.weapon);
 	}
@@ -1102,8 +1102,13 @@ SendOwned(void)
 		peds[np].id = m->id;
 		peds[np].fade = 0;
 		// dead under my car: the host's copy dies of that (a hit-and-run on the guest's wanted level)
-		if((peds[np].flags & NPF_DEAD) && m->ranOverAt && (int32)(NowMs() - m->ranOverAt) < 5000) peds[np].weapon = COOP_WEAPON_RUNOVERBYCAR;
-		if(peds[np].flags & NPF_DEAD) peds[np].health = m->killer;
+		// else what killed it, not what it held itself: a rampage on the host counts by weapon
+		if(peds[np].flags & NPF_DEAD){
+			bool shot = CoopWeaponIsGun(m->killWeapon) || m->killWeapon == (int)COOP_WEAPON_UZI_DRIVEBY;
+			bool ranOver = m->ranOverAt && (int32)(NowMs() - m->ranOverAt) < 5000 && !shot;
+			peds[np].weapon = ranOver ? (uint8)COOP_WEAPON_RUNOVERBYCAR : m->killWeapon;
+			peds[np].health = m->killer;
+		}
 		// seated: its car (the host seats the copy in a car the guest does not own too)
 		if(m->ped->bInVehicle && m->ped->m_pMyVehicle) peds[np].targetVeh = HandleOfVehicle(m->ped->m_pMyVehicle);
 		np++;

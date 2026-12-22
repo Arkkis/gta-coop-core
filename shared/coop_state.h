@@ -16,7 +16,7 @@ struct MirrorPed {
 	uint32 seen;
 	uint8 seenSeq, staleSeq;
 	uint32 ranOverAt;
-	uint8 killer;
+	uint8 killer, killWeapon;	// an owned one's last damage here: whose (1 mine, 2 not), with what (eWeaponType)
 	uint32 hostNearerSince;
 	int16 playA, playB;
 	bool entering, exiting;
@@ -418,6 +418,7 @@ struct CoopGuest {
 	uint32 desyncSince;	// the seat-ack DESYNC check: since when this game and the host disagree
 	int lastWB;	// the player's m_WBState last frame (the respawn check)
 	uint16 cutSeenSession;
+	uint32 slotSetAt[COOP_SPECIAL_SLOTS];	// when the host's script last set each special-character slot here
 	MirrorPed mirrorPeds[COOP_MIRROR_PEDS];
 	MirrorVeh mirrorVehs[COOP_MIRROR_VEHS];
 	MirrorObj mirrorObjs[COOP_WORLD_MAX_OBJS];

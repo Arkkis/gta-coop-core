@@ -217,6 +217,8 @@ public:
 	// a cutscene's player object wears the lead's outfit on both sides (CutsceneLeadIsGuest): MI_PLAYER for the lead's own game, the
 	// avatar's model on the other's
 	static int CutscenePlayerModel(int modelId, bool byGuest);
+	// the outfit a scene's own model of the hero is picked for (VC: csplayN): nil the game's pick, "" none (the guest loads what the host has)
+	static const char *CutsceneLeadOutfit(void);
 	static bool CutsceneLeadIsGuest(bool byGuest);	// the guest is the cutscene's player (VC: Tommy's clothes; III: the starter)
 	// a cutscene object made for the script (model: the script's): the scene's player, the follower's lead, when it is one
 	static void CutsceneLead(class CObject *o, int model, bool byGuest);
@@ -350,6 +352,7 @@ public:
 	static void FrenzyKey(const char *key);	// host: the GXT key of the kill frenzy the script starts
 	// host: a kill by the guest's hit counts for the guest's stats (true = not the host's)
 	static bool CreditGuestKill(class CPed *victim, bool headshot);
+	static bool ApplyingGuestHit(void);	// host: the damage being done right now is the guest's
 	static void OnGameSaved(void);	// host: the game was saved; the guest saves its own profile
 	static void BeforeGameSave(void);	// a save is about to be written: co-op's own radar blip stays out of it
 	static void SkinOffForSave(bool off);	// VC: the player's model name around a save (the outfit's, not a skin's)

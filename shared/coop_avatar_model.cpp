@@ -217,6 +217,14 @@ CCoop::CutsceneLeadIsGuest(bool byGuest)
 	if(!GameCutHeroLeads()) return byGuest;
 	return WearsHero(true) && !WearsHero(false);
 }
+const char *
+CCoop::CutsceneLeadOutfit(void)
+{
+	if(IsGuest()) return "";
+	if(!IsHostLinked() || !haveRemote) return nil;
+	if(CutsceneLeadIsGuest(false)) return RemoteOutfit();
+	return LocalSkin()[0] && CGeneral::faststricmp(LocalSkin(), "player") ? LocalOutfit() : nil;	// a skin's model name is no outfit's
+}
 int
 CCoop::CutscenePlayerModel(int modelId, bool byGuest)
 {
