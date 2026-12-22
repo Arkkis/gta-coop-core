@@ -1653,7 +1653,7 @@ SweepDuplicatePeds(void)
 }
 
 // guest: the mirror cars: their seated peds fade with them, a copy near this player that stops being drawn is logged, and two of the
-// same model on the same spot are one car (the one seen last stays)
+// same model on the same spot, one of them no longer listed by the host, are one car (the one seen last stays)
 static void
 MaintainMirrorCars(void)
 {
@@ -1686,8 +1686,11 @@ MaintainMirrorCars(void)
 			MirrorVeh *b = &guest.mirrorVehs[j];
 			if(!b->veh || b->model != a->model || (a->veh->GetPosition() - b->veh->GetPosition()).MagnitudeSqr() > 1.0f) continue;
 			MirrorVeh *old = (int32)(a->seen - b->seen) < 0 ? a : b;
-			if(FindPlayerVehicle() == old->veh) continue;
-			if(coopAudit) printf("[COOP] duplicate mirror car removed (%d)\n", old->id);
+			// two cars the host still lists (a far still one goes at 2 Hz) are two real cars side by side: the RC race's own two are one model,
+			// and the guest's was deleted under it. Never the car this player drives or steers by remote
+			if(Abs((int32)(a->seen - b->seen)) < 600) continue;
+			if(FindPlayerVehicle() == old->veh || CWorld::Players[0].m_pRemoteVehicle == old->veh || old->owned) continue;
+			printf("[COOP] duplicate mirror car removed (%d)\n", old->id);
 			DeleteMirrorVeh(old);
 			if(old == a) break;
 		}

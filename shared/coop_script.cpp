@@ -2272,10 +2272,13 @@ FillMiscGame(MiscGame &gm)
 	for(int i = 0; i < gm.numPolice; i++) PackRestartPoint(gm.police[i], CRestart::PoliceRestartPoints[i], CRestart::PoliceRestartHeadings[i]);
 }
 
+static void HostRampageAmmo(void);
+
 void
 SendMisc(bool floor)
 {
 	if(!HavePeer()) return;
+	HostRampageAmmo();
 	miscFloor = floor;
 	static uint8 out[COOP_MAX_PACKET];
 	MiscHeader h;
@@ -2358,6 +2361,46 @@ TakeRestartPoints(const MiscGame &gm)
 		TakeRestartPoint(gm.police[i], CRestart::PoliceRestartPoints[i], CRestart::PoliceRestartHeadings[i]);
 }
 
+// StartFrenzy caps the ammo to one clip for a player in a vehicle (a single molotov) and lets a randomizer swap the gun: the rampage's
+// weapon with 30000 rounds. Returns the rounds, -1 when the weapon could not be given
+static int
+GiveRampageAmmo(CPlayerPed *me, int giveWep, bool holdNow)
+{
+	int slot = me->GetWeaponSlot((eWeaponType)giveWep);
+	if(slot < 0 || slot >= COOP_WEAPON_SLOTS || me->m_weapons[slot].m_eWeaponType != (eWeaponType)giveWep)
+		slot = GiveExactWeapon(me, giveWep, 30000, holdNow);
+	if(slot < 0 || slot >= COOP_WEAPON_SLOTS) return -1;
+	if(holdNow && me->m_nSelectedWepSlot != slot) WeaponInHand(me, giveWep);
+	if(me->m_weapons[slot].m_nAmmoTotal < 25000){
+		me->SetAmmo((eWeaponType)giveWep, 30000);
+		me->m_weapons[slot].m_nAmmoInClip = CWeaponInfo::GetWeaponInfo((eWeaponType)giveWep)->m_nAmountofAmmunition;
+	}
+	return me->m_weapons[slot].m_nAmmoTotal;
+}
+
+// host: the guest can take a rampage's skull while the host sits in a vehicle, which single player never sees: StartFrenzy left the host
+// one clip for the whole rampage. Topped up once, as the rampage starts; a gun a randomizer swapped in stays the host's
+static int32 toppedUp;	// the start time of the rampage already seen to
+static void
+HostRampageAmmo(void)
+{
+	if(CDarkel::Status != KILLFRENZY_ONGOING){
+		toppedUp = 0;
+		return;
+	}
+	if(toppedUp == CDarkel::TimeOfFrenzyStart) return;
+	toppedUp = CDarkel::TimeOfFrenzyStart;
+	CPlayerPed *me = FindPlayerPed();
+	int wep = (int)CDarkel::WeaponType == (int)COOP_WEAPON_UZI_DRIVEBY ? (int)COOP_WEAPON_UZI : (int)CDarkel::WeaponType;
+	if(!me || !me->bInVehicle || wep <= 0 || wep >= COOP_WEAPON_TOTALWEAPONS || !CoopWeaponOK(wep)) return;
+	int slot = me->GetWeaponSlot((eWeaponType)wep);
+	if(slot < 0 || slot >= COOP_WEAPON_SLOTS || me->m_weapons[slot].m_eWeaponType != (eWeaponType)wep) return;
+	int before = me->m_weapons[slot].m_nAmmoTotal;
+	if(before >= 25000) return;
+	printf("[COOP] rampage started while the host was in a vehicle: weapon %d had %d rounds, now %d\n", wep, before,
+		GiveRampageAmmo(me, wep, false));
+}
+
 // guest: the host's frenzy runs in this game's own CDarkel (its HUD, sounds, the weapon it hands out), driven by the host's numbers
 static void
 FollowHostFrenzy(const MiscGame &gm, uint32 now)
@@ -2385,19 +2428,7 @@ FollowHostFrenzy(const MiscGame &gm, uint32 now)
 			int ammo = -1;
 			CPlayerPed *me = FindPlayerPed();
 			if(me && giveWep > 0 && giveWep < COOP_WEAPON_TOTALWEAPONS && CoopWeaponOK(giveWep)){
-				int slot = me->GetWeaponSlot((eWeaponType)giveWep);
-				bool holdNow = !me->bInVehicle || gm.frenzyWeapon == (int)COOP_WEAPON_UZI_DRIVEBY;
-				// StartFrenzy caps ammo to a clip when in a vehicle and lets a randomizer swap the gun: ensure weapon and 30000 rounds
-				if(slot < 0 || slot >= COOP_WEAPON_SLOTS || me->m_weapons[slot].m_eWeaponType != (eWeaponType)giveWep)
-					slot = GiveExactWeapon(me, giveWep, 30000, holdNow);
-				if(slot >= 0 && slot < COOP_WEAPON_SLOTS){
-					if(holdNow && me->m_nSelectedWepSlot != slot) WeaponInHand(me, giveWep);
-					if(me->m_weapons[slot].m_nAmmoTotal < 25000){
-						me->SetAmmo((eWeaponType)giveWep, 30000);
-						me->m_weapons[slot].m_nAmmoInClip = CWeaponInfo::GetWeaponInfo((eWeaponType)giveWep)->m_nAmountofAmmunition;
-					}
-					ammo = me->m_weapons[slot].m_nAmmoTotal;
-				}
+				ammo = GiveRampageAmmo(me, giveWep, !me->bInVehicle || gm.frenzyWeapon == (int)COOP_WEAPON_UZI_DRIVEBY);
 			}
 			printf("[COOP] rampage from the host: weapon %d, %d kills, %d ms left, text %s (ammo %d)\n",
 				gm.frenzyWeapon, gm.frenzyKills, gm.frenzyTimeLeft, key, ammo);
