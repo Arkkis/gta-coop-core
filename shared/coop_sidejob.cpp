@@ -678,22 +678,36 @@ CCoop::TaxiDestination(void *script, int lo, int hi, int *out)
 bool
 CCoop::GuestOwnsCamera(void)
 {
-	return (host.inSide && host.sideAsGuest) || GuestScript() || StuntJumper() == 2;
+	// before GuestScript: once the host fell off the jump bike the script's checks pass for the guest alone
+	if(int jumper = StuntJumper()) return jumper == 2;
+	return (host.inSide && host.sideAsGuest) || GuestScript();
 }
 
 // The unique stunt jump's scene (slow motion, a fixed camera on the car) is the jump car's alone: linked, its time scale is not touched
 // (one world clock for both: slowed, the other player's game slowed too), its camera moves the screens of the players in that car only
 // (the guest's through the replayed events, which a host's jump without the guest aboard does not send). 3: both ride in it.
 // The engine lowercases script names (SCRIPT_NAME): a name in capitals never matches, and both players would get the slow motion and the camera.
+// Who jumps is settled when the scene begins (its slow motion comes before its camera): asked again at the scene's end, a player who fell off
+// the jump bike meanwhile was no jumper any more, and its screen never got its camera back.
+static int stuntJumper;
+
 int
 CCoop::StuntJumper(void)
 {
 	if(!isHost || coopState != COOP_LINKED || !runningScript) return 0;
+	return strcmp(((CRunningScript*)runningScript)->m_abScriptName, "usj") == 0 ? stuntJumper : 0;
+}
+
+void
+CCoop::StuntSceneBegins(void)
+{
+	if(!runningScript) return;
 	CRunningScript *s = (CRunningScript*)runningScript;
-	if(strcmp(s->m_abScriptName, "usj") != 0) return 0;
+	if(strcmp(s->m_abScriptName, "usj") != 0) return;
 	CVehicle *v = FindPlayerVehicle();
-	if(v && proxy && proxy->bInVehicle && proxy->m_pMyVehicle == v) return 3;
-	return s->m_coop.car == 2 ? 2 : 1;
+	stuntJumper = !isHost || coopState != COOP_LINKED ? 0
+		: v && proxy && proxy->bInVehicle && proxy->m_pMyVehicle == v ? 3
+		: s->m_coop.car == 2 ? 2 : 1;
 }
 
 // The safehouse's save script: the guest alone on the cassette passed its area check (guestLocateScript), its save menu is skipped, and

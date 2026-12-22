@@ -72,6 +72,7 @@
 		}
 		break;
 	case OP_SET_TIME_SCALE:
+		if(F(0) < 1.0f) CCoop::StuntSceneBegins();
 		if(CCoop::StuntJumper()){
 			printf("[COOP] stunt jump by the %s: time scale %.2f not set, the camera is the jumper's screen only\n",
 				CCoop::StuntJumper() == 3 ? "host and guest" : CCoop::StuntJumper() == 2 ? "guest" : "host", F(0));

@@ -574,6 +574,7 @@ public:
 	// host, linked, a command of the unique stunt jump script (USJ): 1 the host jumps, 2 the guest, 3 both ride the jump car, 0 not that
 	// script
 	static int StuntJumper(void);
+	static void StuntSceneBegins(void);
 	static bool GuestOwnsCamera(void);	// host: a command of the guest's side mission is running: its camera commands are the guest's only
 	static int MissionKey(void *script, bool hostPressed);	// host: IS_BUTTON_PRESSED 0 19/14 (the side-mission key) with the guest's key
 	// host: the guest has not moved 3 m since a mission ended or it was teleported: main-script locates (contact markers) leave it out
