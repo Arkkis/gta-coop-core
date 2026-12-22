@@ -1164,6 +1164,14 @@ SendOwned(void)
 	}
 }
 
+// guest: a car of mine that blew up goes back once the host has heard of it. Given back in the same frame, the wreck never reached the
+// host: its copy stayed whole and the people the host has in it (a side job's targets are never the guest's) lived on
+static bool
+WreckTold(CVehicle *v)
+{
+	return v->GetStatus() == STATUS_WRECKED && CTimer::GetTimeInMilliseconds() - v->m_nTimeOfDeath > 500;
+}
+
 // guest, each frame: the plan's transfer rules (phase 2: the police). Wanted and driving: a cop car on a chase within 40 m is taken with its
 // crew, a cop on foot within 30 m too; given back 3 s after the wanted level is gone, past 60 m, or 3 s dead
 static void
@@ -1218,13 +1226,13 @@ OwnRules(void)
 		}else if(m->owned && m->autoOwned == 3
 			&& (((!m->lastTouch || (int32)(now - m->lastTouch) > COOP_OWN_TOUCH_MS)
 				&& (m->veh->m_vecMoveSpeed.MagnitudeSqr() < 0.02f*0.02f || d > 40.0f))
-				|| d > 60.0f || m->veh->GetStatus() == STATUS_WRECKED)){
+				|| d > 60.0f || WreckTold(m->veh))){
 			for(int k = 0; k < COOP_MIRROR_PEDS; k++){
 				MirrorPed *mp = &guest.mirrorPeds[k];
 				if(mp->ped && mp->owned && mp->autoOwned == 3 && mp->ped->bInVehicle && mp->ped->m_pMyVehicle == m->veh) GiveBackOwn(mp);
 			}
 			GiveBackOwnVeh(m);
-		}else if(m->owned && m->autoOwned == 1 && CoopGiveCopBack(calm, d, m->veh->GetStatus() == STATUS_WRECKED, hostTakes)){
+		}else if(m->owned && m->autoOwned == 1 && CoopGiveCopBack(calm, d, WreckTold(m->veh), hostTakes)){
 			if(hostTakes) printf("[COOP] owner: cop car %d goes back: the wanted host is nearer to it (%.0f m, me %.0f m)\n", m->id, dh, d);
 			// its crew as seated here (the occupant cache is the host's, stale while owned: a crew given back by silence instead)
 			for(int k = 0; k < COOP_MIRROR_PEDS; k++){
