@@ -246,15 +246,17 @@ static void LeaveHold(void)
 }
 
 
+// the game keeps the pointer, and copies the message into a 256 character buffer on its stack when it shows it: a longer one (a long list
+// of mods) smashed the stack
+static wchar sayText[256];
 void
 Say(const char *text)
 {
-	static wchar buf[512];	// sized for the content warning's list of files
-	char cut[512];
+	char cut[ARRAY_SIZE(sayText)];
 	snprintf(cut, sizeof(cut), "%s", text);
 	CoopScreenSafe(cut);	// a mod or file name can carry a '~'
-	AsciiToUnicode(cut, buf);
-	CMessages::AddMessageJumpQ(buf, strlen(cut) > 120 ? 10000 : 5000, 0);
+	AsciiToUnicode(cut, sayText);
+	CMessages::AddMessageJumpQ(sayText, strlen(cut) > 120 ? 10000 : 5000, 0);
 }
 
 
