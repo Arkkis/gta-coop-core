@@ -30,7 +30,7 @@ uint32 processStartMs = NowMs();	// static initialisation: the start-up cost of 
 
 // ---- the globals this file defines, by who writes them (the rest of each subsystem's state is its own file's)
 // the link: coop.cpp's state machine
-int coopState = COOP_LOCKED;
+int coopState = COOP_READY;
 bool autoRehost, autoRejoin;
 // the host hosting again after its guest left keeps its router mapping (a removal on its thread and a new mapping would race)
 static bool rehostOnline;
@@ -50,7 +50,6 @@ static const bool drawLog = LogEnv("COOP_DRAWLOG") != nil;	// how many frames ha
 static const char *const quietEnv = TestEnv("COOP_QUIET");	// a runner's quiet mode (COOP_QUIET=0 turns it back off)
 static const char *const setFps = TestEnv("COOP_SETFPS");	// the runner's frame rate, not the lock
 static const bool keepWanted = TestEnv("COOP_KEEPWANTED") != nil;	// a quiet run keeps its wanted level
-static const bool forceReady = TestEnv("COOP_FORCE") != nil;	// co-op ready before the first mission passed
 static const char *const typedAddress = TestEnv("COOP_TYPE");	// typed into the address box, entered by itself
 static const char *const autoLink = TestEnv("COOP_AUTO");	// host|hostonline|join|joinentry by itself
 char CCoop::key[32];
@@ -196,8 +195,7 @@ const char *
 CCoop::StatusText(void)
 {
 	static char buf[64];
-	if(coopState == COOP_LOCKED) snprintf(buf, sizeof(buf), "LOCKED UNTIL THE FIRST MISSION");
-	else if(coopState == COOP_READY) snprintf(buf, sizeof(buf), "NOT LINKED, VERSION " COOP_VERSION);
+	if(coopState == COOP_READY) snprintf(buf, sizeof(buf), "NOT LINKED, VERSION " COOP_VERSION);
 	else if(coopState == COOP_HOSTING) snprintf(buf, sizeof(buf), "HOSTING, WAITING");
 	else if(coopState == COOP_JOINING || coopState == COOP_ENTERING) snprintf(buf, sizeof(buf), "JOINING");
 	else snprintf(buf, sizeof(buf), "%s, %.0f MS, %d FPS", isHost ? "HOST" : "GUEST", rttMs, frameCap ? frameCap : RsGlobal.maxFPS);
@@ -348,7 +346,7 @@ CCoop::MenuStart(int mode)
 void
 CCoop::SetOff(bool v)
 {
-	if(v && coopState != COOP_READY && coopState != COOP_LOCKED) Disconnect();
+	if(v && coopState != COOP_READY) Disconnect();
 	off = v;
 	CoopIniWrite("ui", "coop", v ? "off" : "on");
 	hudOffAt = v ? 1 : 0;	// counted from the first frame drawn after the menu closes
@@ -1551,23 +1549,6 @@ CCoop::ApplyFrameCap(int8 &limiter)
 	}
 }
 
-// both: co-op unlocks after the first mission (or forceReady); until then a co-op key says why it does nothing. True while still locked
-static bool
-LockedFrame(void)
-{
-	if(coopState == COOP_LOCKED && (CStats::MissionsPassed >= 1 || forceReady))
-		coopState = COOP_READY;
-	if(coopState == COOP_LOCKED){	// say why the keys do nothing yet
-		CPad *lp = CPad::GetPad(0);
-		static uint32 lastTell;
-		if(AnyCoopKey(lp) && CoopEvery(lastTell, 3000)){
-			Say("CO-OP UNLOCKS WHEN YOU HAVE PASSED THE FIRST MISSION.");
-		}
-		return true;
-	}
-	return false;
-}
-
 // both: still waiting for a host, the join key opens the address box again for another address. True when it did
 static bool
 ReopenAddressBox(CPad *pad)
@@ -2021,8 +2002,7 @@ CCoop::Process(void)
 		reviveSetting = !strcmp(v, "on") || !strcmp(v, "ON") || !strcmp(v, "1");
 		printf("[COOP] process running, state %d%s\n", coopState, off ? ", co-op switched off ([ui] coop=off)" : "");
 	}
-	WearSkin();	// solo too (before the first mission's unlock, and while the menu's waits return early)
-	if(LockedFrame()) return;
+	WearSkin();	// solo too (while the menu's waits return early)
 	CCoop::ReviveFrame();	// before the early returns below: a link lost while down ends in death
 	CPad *pad = CPad::GetPad(0);
 	uint32 now = NowMs();

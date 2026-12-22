@@ -425,14 +425,6 @@ Step_safeforcut(CPed *me, const char *verb, char *args)
 	printf("[COOP] test: step safeforcut%s\n", off ? " off" : "");
 }
 
-// missionpassed (host): what REGISTER_MISSION_PASSED does for co-op
-void
-Step_missionpassed(CPed *me, const char *verb, char *args)
-{
-	if(!isHost) return;
-	CCoop::OnMissionPassed(CStats::MissionsPassed);
-}
-
 // lastpassed (host): the story has a passed mission on record, as any real game past its first has (the engine's mission retry state
 // engages only then)
 void

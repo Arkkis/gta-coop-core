@@ -493,7 +493,7 @@ Hook_COOP_TELEPORT(void)
 		: nil;
 	// a host that links late moves before
 	if(tp && FindPlayerPed()
-		&& (isHost || guest.guestActive || coopState == COOP_LOCKED
+		&& (isHost || guest.guestActive || (coopState == COOP_READY && !getenv("COOP_AUTO"))	// a game that never links
 			|| (getenv("COOP_AUTO_AFTER") && getenv("COOP_AUTO") && !strcmp(getenv("COOP_AUTO"), "host")))){
 		float x, y, z, h;
 		int n = sscanf(tp, "%f,%f,%f,%f", &x, &y, &z, &h);

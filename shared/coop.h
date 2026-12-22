@@ -366,8 +366,7 @@ public:
 	static void VehicleDeleted(class CVehicle *v);
 	// CGame::ShutDownForRestart, before the world is cleared: the stand-in (never in the world) goes with it
 	static void BeforeRestart(void);
-	static void OnMissionPassed(int32 missionsPassed);
-	static void MissionPassedWatch(void);	// each frame, the plugin: OnMissionPassed when CStats::MissionsPassed rose
+	static void MissionPassedWatch(void);	// each frame, the plugin: logs when CStats::MissionsPassed rose
 	// host: something made at this spot would appear in the view of a player other than the one the engine makes it for, nearer than the
 	// distance (metres) at which the engine lets things fade in; the car form takes the exe's distance for traffic
 	static bool SpawnInOtherView(const class CVector &centre, float radius, float fadeInDist);

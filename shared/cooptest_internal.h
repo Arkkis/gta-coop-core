@@ -108,7 +108,7 @@ typedef bool HookFn(void);
 typedef void StepFnType(CPed *me, const char *verb, char *args);
 // cooptest_steps.cpp
 StepFnType Step_tp, Step_toother, Step_enter, Step_exit, Step_spawn, Step_spawnped, Step_tpcrew, Step_follow, Step_leader, Step_cheat,
-	Step_startscript, Step_policeignore, Step_followme, Step_safeforcut, Step_missionpassed, Step_lastpassed, Step_diehost,
+	Step_startscript, Step_policeignore, Step_followme, Step_safeforcut, Step_lastpassed, Step_diehost,
 	Step_scriptfire, Step_fixedgun, Step_crashnow, Step_hangnow, Step_godped, Step_tpped, Step_pedtocar, Step_fillcar, Step_ownsay,
 	Step_glass, Step_hitobj, Step_boom, Step_toped, Step_topick, Step_togv, Step_toblip, Step_tocar, Step_kill, Step_carto, Step_rcto,
 	Step_siren, Step_fling, Step_specialchar, Step_hurtped, Step_guesthit, Step_hitcar, Step_horn, Step_cannon, Step_drive, Step_handbrake,

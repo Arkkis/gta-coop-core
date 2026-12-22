@@ -1970,7 +1970,7 @@ RestartLinkWithGame(void)
 	// the co-op new game's story held already: its first commands ran before this init (VC's first frame runs the scripts
 	// before the co-op hook), and the first frame's init must not erase that hold
 	if(!menuMode) heldScript = nil;
-	coopState = menuMode || wasHost || wasGuest ? COOP_READY : COOP_LOCKED;
+	coopState = COOP_READY;
 	autoRehost = wasHost;
 	autoRejoin = wasGuest;
 	hostSession = NowMs() | 1;
@@ -2058,20 +2058,8 @@ CCoop::MissionPassedWatch(void)
 	int n = CStats::MissionsPassed;
 	if(seen >= 0 && n > seen){
 		printf("[COOP] mission passed: %.8s (%d so far)\n", CStats::LastMissionPassedName, n);
-		CCoop::OnMissionPassed(n);
 	}
 	seen = n;
-}
-
-void
-CCoop::OnMissionPassed(int32 missionsPassed)
-{
-	if(missionsPassed >= 1 && coopState == COOP_LOCKED){
-		coopState = COOP_READY;
-		char t[80];
-		snprintf(t, sizeof(t), "CO-OP UNLOCKED. %s HOST. %s JOIN (ADDRESS IN COOP.TXT).", CCoop::KeyName(0), CCoop::KeyName(1));
-		Say(t);
-	}
 }
 
 void

@@ -41,7 +41,6 @@ static const StepRow stepTable[] = {
 	{ "policeignore", Step_policeignore, "policeignore (host)" },
 	{ "followme", Step_followme, "followme (host)" },
 	{ "safeforcut", Step_safeforcut, "safeforcut[:off] (host)" },
-	{ "missionpassed", Step_missionpassed, "missionpassed (host)" },
 	{ "lastpassed", Step_lastpassed, "lastpassed (host)" },
 	{ "diehost", Step_diehost, "diehost (host)" },
 	{ "scriptfire", Step_scriptfire, "scriptfire (either side)" },

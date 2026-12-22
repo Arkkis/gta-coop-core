@@ -8,7 +8,7 @@
 . "$(dirname "$0")/lib/roots.sh"; ga="$root/$SANDBOX"; t=90; port=; slot=; env=(); henv=(); genv=(); done_re=
 while [ $# -gt 0 ]; do case "$1" in -s) slot=$2; shift 2;; -t) t=$2; shift 2;; -p) port=$2; shift 2;; -h) henv=($2); shift 2;; -d) done_re=$2; shift 2;; -g) genv=($2); shift 2;; *) env+=("$1"); shift;; esac; done
 H=host$slot; J=join$slot; n=${slot:-0}; port=${port:-$((27046 + 2*n))}; mkdir -p "$ga/run/$H" "$ga/run/$J"
-base=(COOP_AUTOSTART=1 COOP_FORCE=1 COOP_QUIET=1 COOP_AUDIT=1 COOP_NOMOUSE=1 COOP_PORT=$port "${env[@]}")
+base=(COOP_AUTOSTART=1 COOP_QUIET=1 COOP_AUDIT=1 COOP_NOMOUSE=1 COOP_PORT=$port "${env[@]}")
 hside=(COOP_AUTO=host); gside=(COOP_AUTO=join)
 if [ -n "$ASI_MENU" ]; then	# ASI_MENU=1 (asi-scn.sh RUN -m menu): a new game through the co-op menu start, as asi-run.sh -m menu: host, and a guest joining 127.0.0.1
 	base=(COOP_QUIET=1 COOP_AUDIT=1 COOP_NOMOUSE=1 COOP_PORT=$port "${env[@]}"); hside=(COOP_MENUSTART=1); gside=(COOP_MENUSTART=3 COOP_TYPE=127.0.0.1)
