@@ -29,6 +29,8 @@ root = _find_root()	# the game repo
 core = os.path.join(root, 'core')	# this core, as the game repo sees it
 env = _read_env(os.path.join(root, 'game.env'))
 if os.path.isfile(os.path.join(root, 'local.env')): env.update(_read_env(os.path.join(root, 'local.env')))	# this machine's paths (untracked)
+if os.environ.get('ASI_VARIANT'):	# a second build of the same game (III: the 1.1 exe): game-<name>.env's values, $NAME one of the above
+	for k, v in _read_env(os.path.join(root, 'game-%s.env' % os.environ['ASI_VARIANT'])).items(): env[k] = env.get(v[1:], '') if v.startswith('$') else v
 SDK = os.path.expanduser(os.environ.get('PLUGIN_SDK') or env.get('PLUGIN_SDK') or os.path.join(os.path.dirname(root), 'plugin-sdk'))
 name = env['GAME']
 want = os.environ.get('ASI_GAME')

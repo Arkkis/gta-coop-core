@@ -30,6 +30,7 @@
 #define COOP_SET_BIKE_LEAN(v, a) ((v).gunLR = (a)*COOP_GUN_SCALE)
 #define COOP_DOOR_RATIO_WIRE(r) ((int)((r)*COOP_GUN_SCALE))
 #define COOP_STEPS_PER_S 50.0f
+#define COOP_RUNOVER_MIN_MS 3.0f	// metres a second: below it a car only pushes a ped or is blocked by it, on both sides
 #define COOP_AHEAD_COS 0.866f	// cos 30 degrees: a ped is "ahead" of my car inside a cone of 30 degrees either side of its heading
 #include "coopupnp.h"
 #include "coop_natlink.h"	// the invite code: STUN, the signal server, punching and the LAN search (no engine)

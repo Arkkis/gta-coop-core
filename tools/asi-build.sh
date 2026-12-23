@@ -6,6 +6,7 @@
 # detour and a jump took (no game needed). A first argument iii|vc (the old ASI_GAME) is accepted when it names the repo's game.
 # `sample` builds only the sample extra (core/sample/coopsample.c against core/shared/coop_plugin.h alone) into <BUILD>/coopsample.asi.
 # ASI_OBJDIR=<dir> (core/tools/asi-objcmp.sh): only compile every object, one .obj per source, into <dir>; no link, no output in <BUILD>.
+# CCDEFS (a variant's game-<name>.env): defines for every engine-facing file.
 # ASI_CCEXTRA="<flags>" is added to every compile (objcmp: /Brepro).
 set -e
 case "$1" in iii|vc) ASI_GAME=$1; shift;; esac
@@ -33,7 +34,7 @@ for f in "${shared[@]}"; do o="$(basename "$f" .cpp).obj"; "${cc[@]}" /c $TH /FI
 # version not yet released), which the update check compares with the releases (docs/UPDATES.md)
 version="$(tr -d ' \r\n' < "$root/VERSION")${COOP_VERSION_SUFFIX:-}"
 mkdir -p gen; cmake "-DHEADERS=$X/coop_packets.h,$X/coop_channel.h,$G/coop_game.h" "-DOUT=$out/gen/coop_wire.h" -P "$core/tools/wirehash.cmake" > /dev/null
-eng=(/std:c++17 -w -Wno-c++11-narrowing $TH "/DCOOP_VERSION=\"$version\"" /D_CRT_SECURE_NO_WARNINGS /FI "$core/shim/prefix.h" /I "$core/shim" /I "$root/$game/engine" /I "$out/gen" /I "$G" /I "$X")
+eng=(/std:c++17 -w -Wno-c++11-narrowing $TH ${CCDEFS:-} "/DCOOP_VERSION=\"$version\"" /D_CRT_SECURE_NO_WARNINGS /FI "$core/shim/prefix.h" /I "$core/shim" /I "$root/$game/engine" /I "$out/gen" /I "$G" /I "$X")
 pids=()
 # the shared ones, then every .cpp of the game's shared/<game>/ (coop_game.cpp, coop_<area>_game.cpp: each compiled on its own); the test
 # hooks (core/shared/cooptest*.cpp, the game's cooptest_game.cpp) only with COOP_TESTHOOKS: a release object holds no test code (coop_test.h)
@@ -43,14 +44,14 @@ for s in "$G"/*.cpp; do case "$(basename "$s")" in cooptest*) ;; *) src+=("$s");
 for s in "${src[@]}"; do
   f=$(basename "$s" .cpp); "${cc[@]}" /c "${eng[@]}" "$s" /Fo:"$f.obj" & pids+=($!); objs+=("$f.obj"); done
 bad=0; for p in "${pids[@]}"; do wait "$p" || bad=1; done; [ $bad = 0 ] || { echo "BUILD FAILED: a shared file did not compile" >&2; exit 1; }	# set -e does not see a background job
-dllf=(/std:c++17 -Wno-invalid-offsetof /D_CRT_SECURE_NO_WARNINGS $TH "/DCOOP_VERSION=\"$version\"" "/DCOOP_DLL_NAME=\"$DLL.asi\"" "/DCOOP_UPDATE_REPO=\"${REPO:-}\"" /I "$core/shim" /I "$G" /I "$X" /I "$core/src" /I "$root/$game/engine")
+dllf=(/std:c++17 -Wno-invalid-offsetof /D_CRT_SECURE_NO_WARNINGS $TH ${CCDEFS:-} "/DCOOP_VERSION=\"$version\"" "/DCOOP_DLL_NAME=\"$DLL.asi\"" "/DCOOP_UPDATE_REPO=\"${REPO:-}\"" /I "$core/shim" /I "$G" /I "$X" /I "$core/src" /I "$root/$game/engine")
 if [ -n "${ASI_OBJDIR:-}" ]; then	# objects only: the core's and the game directory's files one by one (names prefixed: core_, game_)
   pids=(); for s in "$core"/src/*.cpp "$root/$game"/*.cpp; do p=core_; [ "$(dirname "$s")" = "$root/$game" ] && p=game_
     "${cc[@]}" /c /LD "${dllf[@]}" "$s" /Fo:"$p$(basename "$s" .cpp).obj" & pids+=($!); done
   bad=0; for p in "${pids[@]}"; do wait "$p" || bad=1; done; [ $bad = 0 ] || { echo "BUILD FAILED: a file did not compile" >&2; exit 1; }
   echo "OBJECTS OK ($(ls *.obj | wc -l) in $out)"; exit 0
 fi
-"${cc[@]}" "${dllf[@]}" /LD "$core"/src/*.cpp "$root/$game"/*.cpp "${objs[@]}" /Fe:$dll.asi /link "${lib[@]}" ws2_32.lib iphlpapi.lib user32.lib winhttp.lib gdi32.lib advapi32.lib shell32.lib /nologo /errorlimit:0 /map:$dll.ma
+"${cc[@]}" "${dllf[@]}" /LD "$core"/src/*.cpp "$root/$game"/*.cpp "${objs[@]}" /Fe:$dll.asi /link "${lib[@]}" ws2_32.lib iphlpapi.lib user32.lib winhttp.lib gdi32.lib advapi32.lib shell32.lib /nologo /errorlimit:0 /map:$dll.map
 echo "BUILD OK (${out#$root/}/$dll.asi, $(stat -c %s $dll.asi) bytes)"
 [ "$1" = selftest ] || exit 0
 "${cc[@]}" /D_CRT_SECURE_NO_WARNINGS /LD "$core/test/patchtest.cpp" "$core/src/patch.cpp" /Fe:patchtest.dll /link "${lib[@]}" /nologo || exit 1	# the patch layer alone

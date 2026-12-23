@@ -1482,7 +1482,8 @@ TestTaskOf(CPed *p) {
 bool
 Hook_COOP_PEDFLEE(void)
 {
-	// test only: the civilian from COOP_SPAWNPED is given a task (COOP_PEDTASK=kill: attacks the host's player, goto: walks 40 m east, else
+	// test only: the civilian from COOP_SPAWNPED is given a task (COOP_PEDTASK=kill: attacks the host's player, jack: a mission ped
+	// going to drag the guest from the wheel, goto: walks 40 m east, else
 	// runs from the host's player for 40 s); said again 3 s after the guest gave it back (does a hand-off end it?)
 	if(getenv("COOP_PEDFLEE") && frames >= EnvFrame("COOP_PEDFLEE") && TestPed() && FindPlayerPed()){
 		static int stage;
@@ -1499,6 +1500,11 @@ Hook_COOP_PEDFLEE(void)
 			TestPed()->bKindaStayInSamePlace = false;
 			TestPed()->SetObjective(OBJECTIVE_NONE);
 			if(k && !strcmp(k, "kill")) TestPed()->SetObjective(OBJECTIVE_KILL_CHAR_ON_FOOT, FindPlayerPed());
+			else if(k && !strcmp(k, "jack") && proxy && proxy->bInVehicle){
+				TestPed()->CharCreatedBy = MISSION_CHAR;	// the host's all along: the guest takes none of the script's
+				TestPed()->bRespondsToThreats = false;	// as a script's attacker: it does not step out of a car's way
+				TestPed()->SetObjective(OBJECTIVE_ENTER_CAR_AS_DRIVER, proxy->m_pMyVehicle);
+			}
 			else if(k && !strcmp(k, "goto")){
 				TestPed()->SetObjective(OBJECTIVE_GOTO_AREA_ON_FOOT, TestPed()->GetPosition() + CVector(40.0f, 0.0f, 0.0f));
 				TestPed()->SetMoveState(COOP_MOVE_WALK);

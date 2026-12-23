@@ -2251,7 +2251,7 @@ CCoop::GuestRanOver(CPed *p, CVehicle *car, float impulse)
 		|| (p->m_pMyVehicle == car && (p->EnteringCar() || p->m_nPedState == COOP_PED_SEEK_CAR || p->m_nPedState == COOP_PED_EXIT_CAR)))
 		return;
 	// the car (nearly) still: a ped beside it (getting out of it, say) is pushed, not run over
-	if(car->m_vecMoveSpeed.Magnitude()*COOP_STEPS_PER_S < 3.0f){
+	if(car->m_vecMoveSpeed.Magnitude()*COOP_STEPS_PER_S < COOP_RUNOVER_MIN_MS){
 		static uint32 said;
 		if(CoopEvery(said, 1000)){
 			printf("[COOP] my car touched ped %d, standing still: no run-over\n", m->id);

@@ -9,6 +9,11 @@ elif [ -f "$PWD/game.env" ]; then root=$PWD
 else echo "$(basename "$0"): run it from a game repo (gta3-coop-asi, gtavc-coop-asi) as core/tools/$(basename "$0"), or set ASI_ROOT" >&2; exit 2; fi
 . "$root/game.env"
 [ -f "$root/local.env" ] && . "$root/local.env"	# this machine's paths (EXE, STEAM, LOADER, PLUGIN_SDK; untracked)
+# ASI_VARIANT=<name>: a second build of the same game (III: the 1.1 exe): game-<name>.env's values over the ones above
+if [ -n "${ASI_VARIANT:-}" ]; then
+	[ -f "$root/game-$ASI_VARIANT.env" ] || { echo "$(basename "$0"): no $root/game-$ASI_VARIANT.env" >&2; exit 2; }
+	. "$root/game-$ASI_VARIANT.env"; export ASI_VARIANT
+fi
 game=$GAME
 [ -z "${ASI_GAME:-}" ] || [ "$ASI_GAME" = "$game" ] || { echo "$(basename "$0"): ASI_GAME=$ASI_GAME, but $root is the $game repo" >&2; exit 2; }
 export ASI_ROOT=$root ASI_GAME=$game

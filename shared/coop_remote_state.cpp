@@ -223,9 +223,11 @@ ApplyPedContact(const EvContact &c, int32 lateMs, CVehicle *gc)
 {
 	CPed *p = SafePedAt(c.target);
 	if(!p || !gc || p->IsPlayer() || p == proxy) return;
+	// one still walking to the car is let off only when it comes along as a passenger: an attacker on its way to drag the guest out is run over
+	// (let off as well, it walked through the car: the guest's copy lets the car pass, waiting for the fall)
+	bool walksAsPassenger = p->m_nPedState == COOP_PED_SEEK_CAR && p->m_objective == OBJECTIVE_ENTER_CAR_AS_PASSENGER;
 	if(p->bInVehicle
-		|| (p->m_pMyVehicle == gc
-			&& (p->m_nPedState == COOP_PED_ENTER_CAR || p->m_nPedState == COOP_PED_CARJACK || p->m_nPedState == COOP_PED_SEEK_CAR))){
+		|| (p->m_pMyVehicle == gc && (p->m_nPedState == COOP_PED_ENTER_CAR || p->m_nPedState == COOP_PED_CARJACK || walksAsPassenger))){
 		// it has got in (or is getting in) by now: a taxi fare climbing in as the guest drives off would be knocked down inside the seat, sit there
 		// in PED_GETUP for good, never obey the script's leave-car, and the taxi script would hold the guest's controls
 		printf("[COOP] guest's car ran over ped %d: not applied, it is %s that car (state %d)\n",

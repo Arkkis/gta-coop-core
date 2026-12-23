@@ -949,6 +949,13 @@ scn_runover_by_guest(){	# the guest drives over a standing civilian at speed, th
 	EXPECT host "guest crime \\(event (2[0-9]|3[0-9])\\)|guest hit applied to ped [0-9]+( \\(weapon [0-9]+\\))?: health 0,.* [1-9][0-9]* crimes queued"	# the run-over is a hit-and-run on the guest's wanted record either way (an owned ped's death arrives as WEAPONTYPE_RUNOVERBYCAR)
 	REJECT host "the host touched it"	# the host rides along: the car it sits in is the guest's, never a take-back (hand test 2026-10-24: 121 take-backs, no crime ever reached the guest's record)
 }
+scn_runover_jacker_guest(){	# a mission ped on its way to drag the guest out of the car standing right at the bumper, is run over as it drives off: its copy on the guest keeps its collision, and the host takes the hit (it walked through the moving car unharmed)
+	RUN -t 60 -d "host:guest's car ran over ped" -h "COOP_GOTO=runway,0,7 COOP_SPAWNCAR=+500 COOP_SPAWNAT=-1373,-985,11 COOP_SPAWNHEADING=270 COOP_SPAWNPED=+2000 COOP_SPAWNPEDAT=-1369.3,-985,11 COOP_PEDFLEE=+8700 COOP_PEDTASK=jack" -g "COOP_GOTO=runway,0,7 COOP_ENTERCAR=+3500 COOP_DRIVE=1 COOP_DRIVESTEER=0 COOP_DRIVEFROM=+9000"
+	EXPECT guest "mirror ped [0-9]+ walks to car"
+	EXPECT guest "my car ran over mirror ped"
+	EXPECT host "guest's car ran over ped [0-9]+: health"
+	REJECT host "guest's car ran over ped [0-9]+: not applied"
+}
 scn_own_ped_dive(){	# ownership phase 3: the guest drives at a standing civilian; within 25 m ahead the ped is the guest's and its step or dive away (or the fall) happens on the guest's engine, no network delay in between
 	RUN -t 60 -d "guest:owned ped [0-9]+: evasive|guest:my car ran over owned ped" -h "COOP_GOTO=runway,0,30 COOP_SPAWNCAR=+500 COOP_SPAWNAT=-1373,-985,11 COOP_SPAWNHEADING=270 COOP_SPAWNPED=+2000 COOP_SPAWNPEDAT=-1333,-985,11 COOP_AUDIT=1" -g "COOP_GOTO=runway,0,7 COOP_ENTERCAR=+3500 COOP_DRIVE=1 COOP_DRIVESTEER=0 COOP_DRIVEFROM=+9000 COOP_AUDIT=1"
 	EXPECT guest "owner: I take ped [0-9]+ \\(model male01\\)"

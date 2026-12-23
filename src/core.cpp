@@ -369,13 +369,25 @@ CursorPosKeep(int x, int y)
 	if(CoreInBackground()) return TRUE;
 	return setCursorPosOrig(x, y);
 }
-static void
-CursorPosImport(void)
+// The original window procedure passes WM_SYSCOMMAND on to DefWindowProc. SC_KEYMENU (Alt or F10: open the menu bar) then waits in there
+// for the next key or click, although the window has no menu: the main thread stands still and the link times out. The exe's import of
+// DefWindowProcA is pointed here, which drops that command.
+typedef LRESULT (WINAPI *DefWindowProcFn)(HWND, UINT, WPARAM, LPARAM);
+static DefWindowProcFn defWindowProcOrig;
+static LRESULT WINAPI
+NoKeyMenu(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+{
+	if(msg == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_KEYMENU) return 0;
+	return defWindowProcOrig(w, msg, wp, lp);
+}
+// Points the exe's import <name> of user32.dll at <to>; the function it held goes to <orig> first.
+static bool
+User32Import(const char *name, void *to, void **orig)
 {
 	uint8_t *base = (uint8_t *)GetModuleHandleA(nullptr);
 	IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
 	IMAGE_DATA_DIRECTORY &dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
-	if(!dir.VirtualAddress) return;
+	if(!dir.VirtualAddress) return false;
 	for(IMAGE_IMPORT_DESCRIPTOR *imp = (IMAGE_IMPORT_DESCRIPTOR *)(base + dir.VirtualAddress); imp->Name; imp++){
 		if(_stricmp((const char *)(base + imp->Name), "user32.dll")) continue;
 		IMAGE_THUNK_DATA *names = (IMAGE_THUNK_DATA *)(base + (imp->OriginalFirstThunk ? imp->OriginalFirstThunk : imp->FirstThunk));
@@ -383,16 +395,16 @@ CursorPosImport(void)
 		for(; names->u1.AddressOfData; names++, iat++){
 			if(names->u1.Ordinal & IMAGE_ORDINAL_FLAG) continue;
 			IMAGE_IMPORT_BY_NAME *n = (IMAGE_IMPORT_BY_NAME *)(base + names->u1.AddressOfData);
-			if(strcmp((const char *)n->Name, "SetCursorPos")) continue;
+			if(strcmp((const char *)n->Name, name)) continue;
 			DWORD was;
-			if(!VirtualProtect(&iat->u1.Function, sizeof(iat->u1.Function), PAGE_READWRITE, &was)) return;
-			setCursorPosOrig = (SetCursorPosFn)iat->u1.Function;
-			iat->u1.Function = (DWORD)(uintptr_t)CursorPosKeep;
+			if(!VirtualProtect(&iat->u1.Function, sizeof(iat->u1.Function), PAGE_READWRITE, &was)) return false;
+			*orig = (void *)(uintptr_t)iat->u1.Function;
+			iat->u1.Function = (DWORD)(uintptr_t)to;
 			VirtualProtect(&iat->u1.Function, sizeof(iat->u1.Function), was, &was);
-			Log("[COOP] the exe's SetCursorPos waits while co-op runs in the background");
-			return;
+			return true;
 		}
 	}
+	return false;
 }
 
 void
@@ -406,7 +418,10 @@ CoreTestStart(void)
 	Log("[COOP] crash watch on: exception handler, hang watch %s", hw ? "on" : "OFF");
 	if(hw) CloseHandle(hw);
 	if(TestEnv("COOP_BACKGROUND")) CreateThread(nullptr, 0, TestWatch, nullptr, 0, nullptr);
-	CursorPosImport();
+	if(User32Import("SetCursorPos", (void *)CursorPosKeep, (void **)&setCursorPosOrig))
+		Log("[COOP] the exe's SetCursorPos waits while co-op runs in the background");
+	if(User32Import("DefWindowProcA", (void *)NoKeyMenu, (void **)&defWindowProcOrig))
+		Log("[COOP] Alt and F10 no longer stop the game in a window menu it does not have");
 	HANDLE fk = CreateThread(nullptr, 0, FocusKeep, nullptr, 0, nullptr);
 	if(fk) CloseHandle(fk);
 	else Log("[COOP] no focus keeper: co-op stops while the game window is in the background");

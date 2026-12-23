@@ -1460,9 +1460,10 @@ CCoop::SkipPedHit(CVehicle *v, CPed *p)
 		}
 		return false;
 	}
-	// a copy standing (under 1 m/s) runs nobody over: its contact stays, so peds walk round it and a cop arrests its riders at the door as
+	// a copy standing or creeping runs nobody over (nor does the guest's car, GuestRanOver): its contact stays, so peds walk round it and a
+	// cop arrests its riders at the door as
 	// the exe does (skipped, a cop walked through the car to the driver)
-	if(v->m_vecMoveSpeed.MagnitudeSqr() < 0.02f*0.02f) return false;
+	if(v->m_vecMoveSpeed.Magnitude()*COOP_STEPS_PER_S < COOP_RUNOVER_MIN_MS) return false;
 	return true;
 }
 

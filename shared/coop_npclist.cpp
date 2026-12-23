@@ -155,8 +155,9 @@ PuppetCarEntry(MirrorPed *m, const NpcPed &np, CPed *ped, const CVector &pos, ui
 				false);
 			MirrorVeh *tv = FindMirrorVehById(np.targetVeh);
 			// the car it goes for only: any car would make a fleeing criminal (always after a car) a ghost the guest's car drives
-			// through
-			if(e && e->IsVehicle() && tv && e == tv->veh) atDoor = true;
+			// through; and not one moving at run-over speed, which hits whoever comes to drag its driver out
+			if(e && e->IsVehicle() && tv && e == tv->veh && tv->veh->m_vecMoveSpeed.Magnitude()*COOP_STEPS_PER_S < COOP_RUNOVER_MIN_MS)
+				atDoor = true;
 		}
 	// the host's ped stopped going for the car: gave up (sat down: the seat list seats this copy, the ped list no longer carries it)
 	}else if(m->entering){
