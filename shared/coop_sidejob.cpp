@@ -1285,9 +1285,18 @@ CCoop::RunScriptCommand(CRunningScript *s)
 	int32 cmd = (uint16)CTheScripts::Read2BytesFromScript(&ip) & 0x7FFF;
 	CCoop::scriptCmd = cmd;
 	CCoop::scriptCmdIp = at.ip;
-	// co-op new game: stop the story right after the player exists, until the friend is here
+	// co-op new game: stop the story right after the player exists and its variables are set, until the friend is here
 	if(HoldMode() && cmd == COMMAND_CREATE_PLAYER){
 		int8 r = s->ProcessOneCommandInner();
+		// the player's heading and its char's handle come next: without the handle another mod's script (CLEO) that waits for the player and
+		// then asks about its char got no ped, and the exe read through nil
+		static const int SET_PLAYER_HEADING = 0x171, GET_PLAYER_CHAR = 0x1F5;
+		for(int n = 0; n < 2 && !r; n++){
+			uint32 next = s->m_nIp;
+			int32 follows = (uint16)CTheScripts::Read2BytesFromScript(&next) & 0x7FFF;
+			if(follows != SET_PLAYER_HEADING && follows != GET_PLAYER_CHAR) break;
+			r = s->ProcessOneCommandInner();
+		}
 		if(HoldScript(s)){
 			s->m_nWakeTime = 0xFFFFFFFF;
 			printf("[COOP] hold: the story stops at CREATE_PLAYER until the friend is in\n");
