@@ -205,6 +205,7 @@ void SendCheatSwitches(const char *why);
 void GameEvent(const EvGame &g);	// the other side's EV_GAME (the game's own reliable event)
 void GameFrameStart(void);	// CCoop::Process, first
 void GameAfterPlacing(void);	// CCoop::PostWorld, after the avatar is placed
+extern float coopFootTurn;	// set in GameAfterPlacing: how far this player's legs are turned off its body, radians (0: as in III), sent on foot
 void GameIntroEnded(void);	// GuestEnter: the local intro was cut short (what its script would have done at its end)
 void GameResetGuestLink(void);	// GuestEnter, after guest.link: the game's own guest per-link state that guest.link.game cannot hold
 // the in-story host's wait: the exe's user pause, on while the friend has not linked, off when the wait ends

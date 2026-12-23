@@ -701,7 +701,9 @@ FillHostWanted(CoopPacket &p)
 	p.hostWanted = isHost && hp && hp->m_pWanted ? hp->m_pWanted->GetWantedLevel() : 0;
 }
 
-// guest: the mirror it sits in and its seat, the turret angles and a spraying cannon of that car
+float coopFootTurn;
+
+// guest: the mirror it sits in and its seat, the turret angles and a spraying cannon of that car; on foot, both sides: the legs' turn
 static void
 FillGuestSeat(CoopPacket &p)
 {
@@ -711,6 +713,7 @@ FillGuestSeat(CoopPacket &p)
 	p.cannonOn = 0;
 	p.pad5[0] = 0;
 	p.gunLR = p.gunUD = 0;
+	if(FindPlayerPed() && !FindPlayerPed()->InVehicle()) COOP_SET_TURRET_LR(p, coopFootTurn);
 	if(guest.guestActive){
 		p.vehModel = -1;	// the guest has no vehicles of its own, only mirrors of the host's
 		CVehicle *gv = FindPlayerVehicle();
