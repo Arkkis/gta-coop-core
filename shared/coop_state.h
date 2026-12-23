@@ -531,13 +531,18 @@ struct LinkStats {
 // coop_cutfollow.cpp: the other player walking behind a cutscene's player, a cutscene object of this game's own (never sent, never a
 // script's). Objects as pool handles; the engine frees both with the scene's data
 #define COOP_CUT_KNOWN 512
-#define COOP_CUT_SAMPLES 1200	// 2 minutes at 10 a second (a longer scene's end goes unplanned: the last shot holds)
-#define COOP_CUT_TRACKS 8
+#define COOP_CUT_SAMPLES 3700	// 6 minutes at 10 a second (a longer scene's end goes unplanned: the last shot holds)
+#define COOP_CUT_TRACKS 24	// actors (The Party's yacht has 20): one left out is walked into
 #define COOP_CUT_SHOTS 64
 struct CutShot {
 	float t0, t1;	// seconds into the scene
+	int k0, k1;	// its first and last sample
+	CVector middle;	// the lead's middle in it
+	bool closeUp;	// the frame holds a face: it is not looked for there
 	char mode;	// 's' stands at its mark, 'w' walks beside the lead (side), 'a' is out of the scene
 	CVector mark;	// standing: its floor
+	bool walkIn;	// it was at `from` in the shot before: it goes to its place on foot
+	CVector from;
 	float heading;
 	float side;	// walking: 1 the lead's left, -1 its right, 0 right behind it
 	int walkEnd;	// walking: the last sample it can keep up; it stops there for the rest of the shot
@@ -547,6 +552,8 @@ struct CutPlan {	// the whole scene, read once at its start: both games read the
 	int samples, tracks, shots;	// sample k is k*COOP_CUT_RATE s into the scene; track 0 is the lead
 	CVector at[COOP_CUT_TRACKS][COOP_CUT_SAMPLES];	// each actor's floor under its root (the height of its feet)
 	bool seated[COOP_CUT_TRACKS][COOP_CUT_SAMPLES];
+	CObject *actor[COOP_CUT_TRACKS];	// whose track it is
+	int32 actorRef[COOP_CUT_TRACKS];
 	CVector cam[COOP_CUT_SAMPLES], look[COOP_CUT_SAMPLES];	// the camera and the point it looks at
 	float fov[COOP_CUT_SAMPLES];	// its lens, degrees across
 	bool haveCam;
@@ -555,14 +562,21 @@ struct CutPlan {	// the whole scene, read once at its start: both games read the
 struct CutFollow {
 	CObject *lead;	// the scene's player (CCoop::CutsceneLead)
 	int32 leadRef;
-	bool leadByGuest, leadAttached;
+	bool leadByGuest, leadAttached, leadGone;	// gone: driven off from where the plan has it, this shot
 	CObject *follow;	// the follower, made once a scene
 	int32 followRef;
 	bool tried, planned;
 	CVector known[COOP_CUT_KNOWN];	// where the scene's actors stand at some time (their floors): ground a body is sure to stand on
 	int knownN;
 	CVector pos;	// where it is put (the step adds the anim's root motion)
-	float heading, faceHeading;	// standing, it turns to faceHeading (the actors' middle), smoothly
+	CVector join;	// on its way to its place: what is left to go, from the place to it
+	float heading, faceHeading;	// standing, it turns to faceHeading, smoothly
+	float aimOff, aimNext;	// s what it attends to has been well round it; the clock from which it may turn again
+	CVector jaw[COOP_CUT_TRACKS][2];	// each actor's jaw in its head's frame, the frame before
+	bool jawKnown[COOP_CUT_TRACKS];
+	float talk[COOP_CUT_TRACKS];	// how fast it moves, smoothed
+	int speaker;	// whoever speaks, its track + 1 (0 nobody), attended to until speakTill
+	float speakTill;
 	int gait;	// 0 stand, 1 walk, 2 run
 	float footOffset;	// the feet below its origin
 	int frames, shotNow;
@@ -575,8 +589,8 @@ struct CutFollow {
 	int heads;	// looks chosen this scene
 	bool headSaid;
 	const char *hideWhy;	// hidden, and why (logged once per hide)
-	CutPlan plan;
 };
+extern CutPlan cutPlan;	// the scene's plan: over a megabyte, so not in the link's state (reset through the stack)
 struct CoopLink {	// both sides, reset at every link start (ResetLink)
 	PacketAge stateAge;	// the state packet
 	uint8 shotsSeen; bool shotsKnown;	// AvatarShots: a new peer's count above the old one fired phantom shots

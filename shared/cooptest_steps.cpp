@@ -2481,9 +2481,44 @@ AutoPlay(void)
 	AutoActOn(me, myCar, tg);
 }
 
+// "?cut=NAME": that cutscene has been played since the step before and the picture is back, or no cutscene has run for COOP_CUT_WAIT ms (it
+// never came: said in the log, and the steps go on)
+#define COOP_CUT_WAIT 20000
+static char cutPlayed[128];	// the cutscenes ended since the last step, " NAME NAME"
+static uint32 cutLastMs;	// when one last ran
+
+static void
+WatchCuts(void)
+{
+	static char now[16];
+	if(CCutsceneMgr::IsRunning()){
+		cutLastMs = NowMs();
+		snprintf(now, sizeof(now), "%.8s", CCutsceneMgr::ms_cutsceneName);
+		for(char *c = now; *c; c++) *c = toupper(*c);
+	}else if(now[0]){
+		size_t n = strlen(cutPlayed);
+		snprintf(cutPlayed + n, sizeof(cutPlayed) - n, " %s ", now);
+		now[0] = '\0';
+	}
+}
+
+static bool
+CutDone(const char *name)
+{
+	char want[16];
+	snprintf(want, sizeof(want), " %.8s ", name);
+	uint32 since = cutLastMs && (int32)(cutLastMs - lastStepMs) > 0 ? cutLastMs : lastStepMs;
+	bool played = strstr(cutPlayed, want) != nil, late = (int32)(NowMs() - since) > COOP_CUT_WAIT;
+	if(CCutsceneMgr::IsRunning() || (!late && !(played && (int32)(NowMs() - since) > 1500 && TheCamera.GetScreenFadeStatus() == FADE_0))) return false;
+	printf("[COOP] test: cutscene %s %s\n", name, played ? "played" : "NEVER CAME");
+	cutPlayed[0] = '\0';
+	return true;
+}
+
 void
 Steps(void)
 {
+	WatchCuts();
 	GameTestWatch();
 	AutoPlay();
 	const char *s = getenv("COOP_STEPS");
@@ -2560,6 +2595,7 @@ Steps(void)
 		else if(!strcmp(step, "?ctl"))
 			due = !CCutsceneMgr::IsRunning() && TheCamera.GetScreenFadeStatus() == FADE_0 && !CPad::GetPad(0)->ArePlayerControlsDisabled()
 				&& !TheCamera.m_WideScreenOn;
+		else if(!strncmp(step, "?cut=", 5)) due = CutDone(step + 5);
 		// ?blip: a blip other than the other player's is on the radar (the mission's first objective is up)
 		else if(!strcmp(step, "?blip")){
 			due = false;

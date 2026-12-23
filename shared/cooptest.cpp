@@ -354,6 +354,7 @@ bool autoDriving;	// COOP_AUTODRIVE took the car over (the owner side leaves its
 // runs no script to watch). "$n>=v" (host) as a when: script global $n has reached v (the mission's own counters; $n as
 // tools/scmdec.py prints it). Any when may end in "&$n<v" (host): the step is skipped instead once script global $n has reached v, or
 // in "&@off" (host): skipped once the mission script is at offset off or past it, or has ended.
+// "?cut=NAME": that cutscene has been played, or none has run for 20 s.
 // "?ctl": the player can play (no cutscene, fade, widescreen or script hold); "?blip": a blip other than the other player's is up.
 // The verbs and their arguments are the rows of stepTable (cooptest_hooks.cpp; the game's rows are COOP_GAME_STEPS in cooptest_game.h): each
 // row is {verb, function, usage}, the function's comment says what it does, and an unknown verb prints every usage.

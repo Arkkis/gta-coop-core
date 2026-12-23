@@ -2,8 +2,10 @@
 // other, a cutscene object this game makes for itself once the scene runs. Nothing else sees it: no script handle, no list, no packet
 // (a cutscene object is never synced), and the engine frees it with the scene's data. The scene is planned whole at its start, as a
 // director would: every actor's path is read from its anim and the camera's from its splines, the shots are where the camera jumps, and
-// each shot gets one thing to do: stand on one mark, walk beside the lead, or stay out of it. It changes only at a cut, so no shot shows
-// it fidget, and both games read the same data and plan alike.
+// each shot gets one thing to do: stand on one mark, walk beside the lead, or stay out of it. The marks are chosen for all the shots at
+// once: a person stays where they are while the camera goes round. Where the scene leaves it, it walks to its next mark in view; put there
+// by a cut costs more than being out of a shot or two. Both games read the same data and plan alike; only the head and the turns to
+// whoever speaks are each game's own.
 #include "coop_internal.h"
 
 #define COOP_CUT_WALK 1.4f	// the walk's and the run's own pace (m/s): the anims play at the speed moved
@@ -27,15 +29,20 @@
 #define COOP_CUT_CUT_DT 0.075f	// camera keys this close in time: the engine jumps from one to the next, a cut
 #define COOP_CUT_CUT_MERGE 0.2f	// cuts this close are one
 #define COOP_CUT_ROOM 0.75f	// a mark this far from every actor at every moment of its shot
+#define COOP_CUT_ROOM_MOVING 1.0f	// from one that walks
+#define COOP_CUT_ROOM_PASS 0.6f	// walking to its mark it passes them this near
 #define COOP_CUT_REACH 1.0f	// a mark this near where an actor stood shares its floor
 #define COOP_CUT_LENS 1.2f	// from the camera at least (nearer, the size term keeps it off unless nothing else is seen)
 #define COOP_CUT_SIGHT 0.7f	// off every line from the camera to an actor
+#define COOP_CUT_COVER 0.25f	// a body's half width: it covers what stands behind it this near the line
 #define COOP_CUT_TALK 4.0f	// actors this near the lead are in its talk: kept in view, not stood between
 #define COOP_CUT_NEAR 1.2f	// from the lead's middle in the shot: liked between these, best at the third; a small room may need it
 #define COOP_CUT_FAR 2.5f	// nearer or further (to the most), at a cost
 #define COOP_CUT_LIKE 1.8f
 #define COOP_CUT_MOST 6.0f	// a ring's mark at most this far; where an actor stood, the further one
 #define COOP_CUT_KNOWN_MOST 8.0f
+#define COOP_CUT_SEEN_MOST 12.0f	// one kept from another shot, seen this much of this one
+#define COOP_CUT_SEEN_SOME 0.25f
 #define COOP_CUT_WALK_MOST 0.8f	// a walk beside the lead kept up this much of its shot will do
 #define COOP_CUT_TRAVEL 3.0f	// the lead moves this far in a shot: walked with
 #define COOP_CUT_CLOSE 1.5f	// the frame this narrow (m) where the camera looks: a close-up, nobody else in it
@@ -43,13 +50,40 @@
 #define COOP_CUT_TANGENT 5	// samples either side: the lead's way at a moment
 #define COOP_CUT_HEAD 50.0f	// deg: the head turned at most this far off the body, at most this fast
 #define COOP_CUT_HEAD_RATE 90.0f
-#define COOP_CUT_AIM 0.6f	// rad: the actors' middle moved this far round it before it turns again
+#define COOP_CUT_AIM 1.1f	// rad: what it attends to is this far round it, for COOP_CUT_AIM_WAIT s, before it turns; COOP_CUT_AIM_REST s apart
+#define COOP_CUT_AIM_WAIT 1.5f
+#define COOP_CUT_AIM_REST 4.0f
+#define COOP_CUT_JAW 0.15f	// rad/s, smoothed: a jaw moving faster speaks
+#define COOP_CUT_JAW_OVER 1.4f	// another speaker takes over when its jaw moves this many times faster
+#define COOP_CUT_JAW_HOLD 2.5f	// s it still attends to a speaker who has stopped
 #define COOP_CUT_EDGE 0.85f	// a chest inside this much of the frame (from its middle to its edge): seen whole enough
 #define COOP_CUT_THIRD 0.2f	// off the frame's middle at least: a side of the frame, the lead keeps the middle
 #define COOP_CUT_CHEST 1.1f	// a standing body's chest over its feet
-#define COOP_CUT_SEEN 8.0f	// the cost of a shot spent out of the frame: over any distance's
+// the plan's costs; a shot's own count by its length (a glance matters less than a long take)
+#define COOP_CUT_SEEN 8.0f	// a shot spent out of the frame
+#define COOP_CUT_HIDDEN 10.0f	// a shot it must be hidden in: it would be in the way where it stands
+#define COOP_CUT_GONE 11.0f	// the same: the scene has gone too far from its mark, or behind a wall
+#define COOP_CUT_HIDDEN_CLOSE 1.0f	// hidden in a close-up: nobody misses it
+#define COOP_CUT_MOVE_JUMP 28.0f	// another mark it cannot walk to: a jump, whatever was seen between
+#define COOP_CUT_MOVE_SCENE 5.0f	// another mark when the scene itself has gone on (the lead's middle over COOP_CUT_MOST away): it goes with it
+#define COOP_CUT_AWAY 4.0f	// s hidden in the shot before: it comes back where the scene is at the same cost
+#define COOP_CUT_MOVE_WALK 6.0f	// another mark it walks to at the shot's start
+#define COOP_CUT_MOVE_ALONG 2.0f	// the same when the lead has gone on over a metre too
+#define COOP_CUT_MOVE_METRE 0.5f	// and for each metre
+#define COOP_CUT_POP 2.0f	// hidden in one shot and shown in the next
+#define COOP_CUT_STROLL 0.5f	// a walk beside the lead
+#define COOP_CUT_WEIGH 4.0f	// s: a shot this long counts once
+#define COOP_CUT_SPOTS 256	// marks weighed for the whole scene, COOP_CUT_SHOT_SPOTS from each shot, COOP_CUT_APART m apart
+#define COOP_CUT_SHOT_SPOTS 10
+#define COOP_CUT_APART 0.7f
 #define COOP_CUT_ASPECT 0.75f	// the frame's height over its width
 #define COOP_CUT_RINGS 16	// marks round the lead on each ring
+
+CutPlan cutPlan;
+static CObject *cutProps[COOP_CUT_ACTORS];	// the scene's props, while it is planned
+static int cutPropsN;
+static CVector cutRoot[COOP_CUT_SAMPLES];	// the track being read
+static float cutHeights[COOP_CUT_SAMPLES];	// its heights in order
 
 static bool
 IsPedObject(CObject *o)
@@ -339,9 +373,9 @@ RootTrack(RpClump *clump, bool &packed, float &now, float &length)
 	}
 	return nil;
 }
-// a track's root at every sample (in its clump), its last key held after its end
+// a track's root at n samples from time t0 (in its clump), its last key held after its end
 static void
-SampleTrack(const CAnimBlendSequence *s, bool packed, int n, CVector *out)
+SampleTrack(const CAnimBlendSequence *s, bool packed, float t0, int n, CVector *out)
 {
 	int keys = s->numFrames, k = 1;
 	float dt, tPrev = 0.0f, tNext = 0.0f;
@@ -353,7 +387,7 @@ SampleTrack(const CAnimBlendSequence *s, bool packed, int n, CVector *out)
 		tNext = dt;
 	}
 	for(int i = 0; i < n; i++){
-		float t = i*COOP_CUT_RATE;
+		float t = t0 + i*COOP_CUT_RATE;
 		while(k < keys && tNext < t){
 			tPrev = tNext;
 			prev = next;
@@ -377,27 +411,34 @@ CompareFloat(const void *a, const void *b)
 static bool
 PlanTrack(CutPlan &p, CObject *o)
 {
-	static_assert(COOP_CUT_SAMPLES <= 1200, "the stack buffers below");
-	CVector root[COOP_CUT_SAMPLES];
-	float zs[COOP_CUT_SAMPLES];
+	CVector *root = cutRoot;
+	float *zs = cutHeights;
 	bool packed;
 	float now, length;
 	CoopBodyPose live;
 	const CAnimBlendSequence *s = RootTrack((RpClump*)o->m_rwObject, packed, now, length);
 	if(!s || p.tracks >= COOP_CUT_TRACKS || !GameBodyPose(o, &live)) return false;
-	SampleTrack(s, packed, p.samples, root);
-	int kn = Clamp((int)(now/COOP_CUT_RATE + 0.5f), 0, p.samples - 1);
-	CVector off = live.pos - o->GetMatrix()*root[kn];
+	SampleTrack(s, packed, 0.0f, p.samples, root);
+	CVector rootNow;	// at the very time of its bones: a track can jump within its first sample
+	SampleTrack(s, packed, now, 1, &rootNow);
+	CVector off = live.pos - o->GetMatrix()*rootNow;
 	float hip = live.topZ - live.feetZ > COOP_CUT_SEATED ? live.pos.z - (live.feetZ - COOP_CUT_TOE) : COOP_CUT_HIP;
 	int j = p.tracks++;
+	p.actor[j] = o;
+	p.actorRef[j] = CPools::GetObjectRef(o);
 	for(int i = 0; i < p.samples; i++){
 		root[i] = o->GetMatrix()*root[i] + off;
 		zs[i] = root[i].z;
 	}
 	qsort(zs, p.samples, sizeof(float), CompareFloat);
-	float usual = zs[p.samples/2], floor;
+	float usual = zs[p.samples/2], floor = 0.0f;
+	bool hard = false;
+	int probed = -1;
 	for(int i = 0; i < p.samples; i++){
-		bool hard = FloorAt(root[i].x, root[i].y, root[i].z, root[i].z - hip, hip, floor);
+		if(probed < 0 || (root[i] - root[probed]).Magnitude() > 0.05f){	// one standing still has the same floor
+			hard = FloorAt(root[i].x, root[i].y, root[i].z, root[i].z - hip, hip, floor);
+			probed = i;
+		}
 		p.seated[j][i] = hard ? root[i].z - floor < hip - COOP_CUT_SIT_DROP : root[i].z < usual - COOP_CUT_SIT_DROP;
 		p.at[j][i] = CVector(root[i].x, root[i].y, p.seated[j][i] ? (hard ? floor : usual - hip) : root[i].z - hip);
 	}
@@ -407,7 +448,7 @@ PlanTrack(CutPlan &p, CObject *o)
 static void
 PlanKnown(CutFollow &f)
 {
-	const CutPlan &p = f.plan;
+	const CutPlan &p = cutPlan;
 	f.knownN = 0;
 	for(int j = 0; j < p.tracks; j++)
 		for(int i = 0; i < p.samples && f.knownN < COOP_CUT_KNOWN; i++){
@@ -496,6 +537,21 @@ Blocks(const CVector &cam, const CVector &actor, const CVector &m)
 	// two bodies overlap on screen when their angles differ by less than their half widths over their distances
 	return along > 0.0f && along < len && Abs(at.x*to.y - at.y*to.x)/len < 0.5f*COOP_CUT_SIGHT*(1.0f + along/len);
 }
+// an actor's body covers the middle of one on m, seen from the camera; one looking out past its shoulder is seen
+static bool
+Covers(const CVector &cam, const CVector &m, const CVector &actor)
+{
+	CVector2D to(m.x - cam.x, m.y - cam.y), at(actor.x - cam.x, actor.y - cam.y);
+	float len = to.Magnitude();
+	if(len < 0.01f) return false;
+	return at.x*to.x + at.y*to.y > 0.0f && Abs(at.x*to.y - at.y*to.x)/len < COOP_CUT_COVER;
+}
+// an actor walks at sample k: over 0.4 m/s across half a second
+static bool
+Moving(const CutPlan &p, int j, int k)
+{
+	return Flat(p.at[j][Min(k + 3, p.samples - 1)], p.at[j][Max(k - 2, 0)]) > 0.2f;
+}
 // a mark keeps out of every actor's way, every camera line and the lens for the whole shot (from sample k0 to k1); first: the actor
 // tracks checked from this one (the lead is skipped walking beside it)
 static bool
@@ -503,7 +559,7 @@ MarkFree(const CutPlan &p, int k0, int k1, const CVector &m, int first, bool cam
 {
 	for(int k = k0; k <= k1; k++){
 		for(int j = first; j < p.tracks; j++)
-			if(Flat(m, p.at[j][k]) < COOP_CUT_ROOM) return false;
+			if(Flat(m, p.at[j][k]) < (Moving(p, j, k) ? COOP_CUT_ROOM_MOVING : COOP_CUT_ROOM)) return false;
 		if(!p.haveCam || !camLines) continue;
 		if(Flat(m, p.cam[k]) < COOP_CUT_LENS) return false;
 		for(int j = 0; j < p.tracks; j++)	// the lead and those in its talk: a guest across the deck may be covered
@@ -528,46 +584,59 @@ CutsceneInFrame(const CutPlan &p, int k, const CVector &at, float &x, float &y)
 	y = DotProduct(to, up)/(depth*half*COOP_CUT_ASPECT);
 	return true;
 }
-// how well a mark does (less is better): first seen in the frame (its chest, not behind an actor) for most of the shot, then near the
-// liked distance from the lead, at a side of the frame, no nearer the lens than the lead (bigger than it) nor far behind it (tiny), off the
-// line between the lead and those it talks to; where it stood the shot before and on the same side only break ties
+// how much of a shot a body on m is seen in (0 to 1): its chest in the frame, not behind an actor; side: how far off the frame's middle
 static float
-MarkScore(const CutPlan &p, int k0, int k1, const CVector &middle, const CVector &m, const CVector *before)
+SeenShare(const CutPlan &p, const CutShot &s, const CVector &m, float &side)
 {
-	int km = (k0 + k1)/2;
-	float d = Flat(m, middle), score = 0.5f*Abs(d - COOP_CUT_LIKE) + 2.0f*Max(0.0f, COOP_CUT_NEAR - d) + 0.5f*Max(0.0f, d - COOP_CUT_FAR);
-	if(before && Flat(*before, m) < 0.05f) score -= 0.3f;
+	int seen = 0, looks = 0;
+	side = 0.0f;
+	for(int k = s.k0; k <= s.k1; k += 3){
+		float x, y;
+		looks++;
+		if(!CutsceneInFrame(p, k, m + CVector(0.0f, 0.0f, COOP_CUT_CHEST), x, y) || Abs(x) > COOP_CUT_EDGE || Abs(y) > COOP_CUT_EDGE) continue;
+		bool hid = false;
+		float tl = Flat(m, p.cam[k]);
+		for(int a = 0; a < p.tracks && !hid; a++) hid = Flat(p.at[a][k], p.cam[k]) < tl - 0.3f && Covers(p.cam[k], m, p.at[a][k]);
+		if(hid) continue;
+		seen++;
+		side += Abs(x);
+	}
+	if(seen) side /= seen;
+	return (float)seen/Max(1, looks);
+}
+// how well a mark does in a shot (less is better): seen in it, near the liked distance from the lead, at a side of the frame, no nearer
+// the lens than the lead (bigger than it) nor far behind it (tiny), off the line between the lead and those it talks to
+static float
+MarkScore(const CutPlan &p, const CutShot &s, const CVector &m, float &seen)
+{
+	int km = (s.k0 + s.k1)/2;
+	float d = Flat(m, s.middle), score = 0.25f*Abs(d - COOP_CUT_LIKE) + 2.0f*Max(0.0f, COOP_CUT_NEAR - d) + 0.25f*Max(0.0f, d - COOP_CUT_FAR);
+	seen = 1.0f;
 	for(int a = 1; a < p.tracks; a++){
 		CVector2D ab(p.at[a][km].x - p.at[0][km].x, p.at[a][km].y - p.at[0][km].y), am(m.x - p.at[0][km].x, m.y - p.at[0][km].y);
 		float len = ab.Magnitude(), along = len > 0.01f ? (am.x*ab.x + am.y*ab.y)/len : 0.0f;
 		if(len < COOP_CUT_TALK && along > 0.0f && along < len && Abs(am.x*ab.y - am.y*ab.x)/len < 0.6f) score += 2.0f;
 	}
 	if(!p.haveCam) return score;
-	int seen = 0, looks = 0;
-	float middleX = 0.0f;
-	for(int k = k0; k <= k1; k += 3){
-		float x, y;
-		CVector chest = m + CVector(0.0f, 0.0f, COOP_CUT_CHEST);
-		looks++;
-		if(!CutsceneInFrame(p, k, chest, x, y) || Abs(x) > COOP_CUT_EDGE || Abs(y) > COOP_CUT_EDGE) continue;
-		bool hid = false;
-		float tl = Flat(m, p.cam[k]);
-		for(int a = 0; a < p.tracks && !hid; a++) hid = Flat(p.at[a][k], p.cam[k]) < tl - 0.3f && Blocks(p.cam[k], m, p.at[a][k]);
-		if(hid) continue;
-		seen++;
-		middleX += Abs(x);
-	}
-	score += COOP_CUT_SEEN*(1.0f - (float)seen/Max(1, looks));
-	if(seen && middleX/seen < COOP_CUT_THIRD) score += 0.5f;
-	float tl = Flat(m, p.cam[km]), ll = Flat(middle, p.cam[km]);
+	float side;
+	seen = SeenShare(p, s, m, side);
+	score += COOP_CUT_SEEN*(1.0f - seen);
+	if(seen > 0.0f && side < COOP_CUT_THIRD) score += 0.5f;
+	float tl = Flat(m, p.cam[km]), ll = Flat(s.middle, p.cam[km]);
 	if(tl < ll - 0.5f) score += 1.0f;
 	if(tl > 2.5f*ll && tl > ll + 4.0f) score += 1.5f;
-	if(before){
-		CVector2D lv(middle.x - p.cam[km].x, middle.y - p.cam[km].y);
-		float now = lv.x*(m.y - middle.y) - lv.y*(m.x - middle.x), then = lv.x*(before->y - middle.y) - lv.y*(before->x - middle.x);
-		if(now*then < 0.0f) score += 0.3f;
-	}
 	return score;
+}
+// in a close-up, any part of a body nearer the lens than the lead would fill the frame
+static bool
+FillsFrame(const CutPlan &p, const CutShot &s, const CVector &m)
+{
+	for(int k = s.k0; k <= s.k1; k += 3){
+		float x, y;
+		if(Flat(m, p.cam[k]) < Flat(p.at[0][k], p.cam[k]) - 0.3f && CutsceneInFrame(p, k, m + CVector(0.0f, 0.0f, COOP_CUT_CHEST), x, y)
+			&& Abs(x) < 1.5f) return true;
+	}
+	return false;
 }
 // the actors' middle at sample k, the nearer to `from` the more they count; the lead alone when it is the only one
 static CVector
@@ -582,68 +651,117 @@ ActorsMiddle(const CutPlan &p, int k, const CVector &from)
 	}
 	return sum*(1.0f/w);
 }
-static int cutNoGround, cutNoRoom, cutNoProp, cutNoWall;	// the last PlanStand's marks turned down, by why (the plan's log)
-// the best mark for a shot: rings round the lead's middle in it, then where the actors stood; false none passes
+// a mark the plan weighs, and what each shot makes of it
+struct CutSpot {
+	CVector at;
+	float cost;	// in the shot it was found for: which of them to keep
+};
+struct CutChoice {
+	float cost;
+	char mode;	// 's' shown on it, 'a' hidden
+	const char *why;	// hidden: why
+};
+static CutSpot cutSpots[COOP_CUT_SPOTS];
+static int cutSpotsN;
+static const float cutRings[] = { 1.8f, 1.4f, 2.2f, 2.5f, 1.2f, 1.0f, 3.0f, 3.6f, 4.5f, 6.0f };
+static CutSpot cutTries[ARRAY_SIZE(cutRings)*COOP_CUT_RINGS + COOP_CUT_KNOWN];
+static float cutBest[2][COOP_CUT_SPOTS + 1];	// the least a chain to each mark costs: this shot's and the one before's
+static CutChoice cutChoice[COOP_CUT_SHOTS][COOP_CUT_SPOTS + 1];	// the last: the walk beside the lead
+static int16 cutFrom[COOP_CUT_SHOTS][COOP_CUT_SPOTS + 1];	// the best way to a shot's mark: the mark in the shot before
+static uint8 cutClear[COOP_CUT_SPOTS][COOP_CUT_SPOTS];	// SpotsClear: 0 not asked, 1 clear, 2 not
+static int cutNoGround, cutNoRoom, cutNoProp, cutNoWall;	// marks turned down over the scene, by why (the plan's log)
+
 static bool
-PlanStand(CutFollow &f, CutShot &s, int k0, int k1, const CVector &middle, CObject **props, int nprops, const CVector *before)
+SpotApart(const CVector &m)
 {
-	const CutPlan &p = f.plan;
-	int km = (k0 + k1)/2;
+	for(int i = 0; i < cutSpotsN; i++) if(Flat(cutSpots[i].at, m) < COOP_CUT_APART && Abs(cutSpots[i].at.z - m.z) < COOP_CUT_STEP) return false;
+	return true;
+}
+static int
+CompareSpot(const void *a, const void *b)
+{
+	return CompareFloat(&((const CutSpot *)a)->cost, &((const CutSpot *)b)->cost);
+}
+static bool
+InProp(const CVector &m)
+{
+	for(int q = 0; q < cutPropsN; q++) if(PropGap(cutProps[q], m) < COOP_CUT_BODY) return true;
+	return false;
+}
+// a shot's best marks added to the scene's: rings round the lead's middle in it, then where the actors stood
+static void
+FindSpots(CutFollow &f, const CutShot &s)
+{
+	const CutPlan &p = cutPlan;
+	int km = (s.k0 + s.k1)/2;
 	CVector away(1.0f, 0.0f, 0.0f);
-	if(p.haveCam && Flat(middle, p.cam[km]) > 0.01f){
-		away = CVector(middle.x - p.cam[km].x, middle.y - p.cam[km].y, 0.0f);
+	if(p.haveCam && Flat(s.middle, p.cam[km]) > 0.01f){
+		away = CVector(s.middle.x - p.cam[km].x, s.middle.y - p.cam[km].y, 0.0f);
 		away.Normalise();
 		away = CVector(-away.y, away.x, 0.0f);
 	}
-	static const float rings[] = { 1.8f, 1.4f, 2.2f, 2.5f, 1.2f, 1.0f, 3.0f, 3.6f, 4.5f, 6.0f };
-	CVector tries[1 + ARRAY_SIZE(rings)*COOP_CUT_RINGS + COOP_CUT_KNOWN];
-	int n = 0;
-	if(before) tries[n++] = *before;
-	for(float r : rings)
+	CutSpot *tries = cutTries;
+	int n = 0, good = 0;
+	for(float r : cutRings)
 		for(int i = 0; i < COOP_CUT_RINGS; i++){
 			float turn = ((i + 1)/2)*(2.0f*PI/COOP_CUT_RINGS)*(i & 1 ? 1.0f : -1.0f);
-			tries[n++] = middle + CVector(away.x*Cos(turn) - away.y*Sin(turn), away.x*Sin(turn) + away.y*Cos(turn), 0.0f)*r;
+			tries[n++].at = s.middle + CVector(away.x*Cos(turn) - away.y*Sin(turn), away.x*Sin(turn) + away.y*Cos(turn), 0.0f)*r;
 		}
-	for(int k = 0; k < f.knownN; k++){
-		float d = Flat(f.known[k], middle);
-		if(d >= COOP_CUT_ROOM && d <= COOP_CUT_KNOWN_MOST) tries[n++] = f.known[k];
-	}
-	float best = 1e9f;
-	cutNoGround = cutNoRoom = cutNoProp = cutNoWall = 0;
+	for(int k = 0; k < f.knownN; k++) tries[n++].at = f.known[k];
 	for(int i = 0; i < n; i++){
-		CVector m(tries[i].x, tries[i].y, middle.z);
+		CVector m(tries[i].at.x, tries[i].at.y, s.middle.z);
 		bool solid;
-		float d = Flat(m, middle);
+		float d = Flat(m, s.middle), seen;
 		if(d < COOP_CUT_ROOM || d > COOP_CUT_KNOWN_MOST) continue;
 		if(!Ground(f, m, &solid)){
 			cutNoGround++;
 			continue;
 		}
-		if(!MarkFree(p, k0, k1, m, 0, true)){
+		if(!MarkFree(p, s.k0, s.k1, m, 0, true)){
 			cutNoRoom++;
 			continue;
 		}
-		bool prop = false;
-		for(int q = 0; q < nprops && !prop; q++) prop = PropGap(props[q], m) < COOP_CUT_BODY;
-		if(prop){
+		if(InProp(m)){
 			cutNoProp++;
 			continue;
 		}
-		if(!WayClear(middle, m)
+		if(!WayClear(s.middle, m)
 			|| (solid && CWorld::TestSphereAgainstWorld(m + CVector(0.0f, 0.0f, 0.9f), 0.3f, nil, true, true, false, true, true, false))){
 			cutNoWall++;
 			continue;
 		}
-		float score = MarkScore(p, k0, k1, middle, m, before);
-		if(score >= best) continue;
-		best = score;
-		s.mark = m;
+		tries[good].at = m;
+		tries[good++].cost = MarkScore(p, s, m, seen);
 	}
-	if(best > 1e8f) return false;
-	s.heading = HeadingTo(s.mark, ActorsMiddle(p, km, s.mark));
-	return true;
+	qsort(tries, good, sizeof(CutSpot), CompareSpot);
+	for(int i = 0, took = 0; i < good && took < COOP_CUT_SHOT_SPOTS && cutSpotsN < COOP_CUT_SPOTS; i++){
+		if(!SpotApart(tries[i].at)) continue;
+		cutSpots[cutSpotsN++] = tries[i];
+		took++;
+	}
 }
-
+// what a shot makes of a mark: shown on it at its score, or hidden where it would be in the way
+static CutChoice
+WeighSpot(const CutPlan &p, const CutShot &s, const CVector &m)
+{
+	CutChoice c = { 0.0f, 'a', nil };
+	float weight = Clamp((s.t1 - s.t0)/COOP_CUT_WEIGH, 0.3f, 3.0f), seen, side, d = Flat(m, s.middle);
+	bool far = d > COOP_CUT_SEEN_MOST || (d > COOP_CUT_KNOWN_MOST && (!p.haveCam || SeenShare(p, s, m, side) < COOP_CUT_SEEN_SOME));
+	if(far || Abs(m.z - s.middle.z) > 1.0f || !WayClear(s.middle, m)){
+		c.why = "the scene is away from its mark";
+		c.cost = weight*(s.closeUp ? COOP_CUT_HIDDEN_CLOSE : COOP_CUT_GONE);
+		return c;
+	}
+	if(!MarkFree(p, s.k0, s.k1, m, 0, true) || (s.closeUp && FillsFrame(p, s, m))){
+		c.why = "in the shot's way";
+		c.cost = weight*(s.closeUp ? COOP_CUT_HIDDEN_CLOSE : COOP_CUT_HIDDEN);
+		return c;
+	}
+	c.mode = 's';
+	c.cost = weight*MarkScore(p, s, m, seen);
+	if(s.closeUp) c.cost = 0.0f;	// it stays where it is, in the frame's corner or out of it
+	return c;
+}
 // the lead's way at sample k (flat, unit): over a second round it, else the shot's whole way, else none
 static CVector
 LeadWay(const CutPlan &p, int k, int k0, int k1)
@@ -669,84 +787,223 @@ static int
 WalkOk(CutFollow &f, int k0, int k1, float side)
 {
 	for(int k = k0; k <= k1; k++){
-		CVector w = WalkPoint(f.plan, k, k0, k1, side);
-		if(!Ground(f, w, nil) || !MarkFree(f.plan, k, k, w, 1, true)) return k - 1;
+		CVector w = WalkPoint(cutPlan, k, k0, k1, side);
+		if(!Ground(f, w, nil) || !MarkFree(cutPlan, k, k, w, 1, true)) return k - 1;
 	}
 	return k1;
 }
 
-// a shot's one thing to do: out of it (the lead sits most of it, a close-up), walk beside the lead (it goes a way), or stand on a mark
-static void
-PlanShot(CutFollow &f, int i, CObject **props, int nprops)
+// its place in a shot at sample k: its mark, or beside the lead
+static CVector
+PlaceAt(const CutPlan &p, const CutShot &s, bool walks, const CVector &mark, int k)
 {
-	CutPlan &p = f.plan;
-	CutShot &s = p.shot[i];
+	return walks ? WalkPoint(p, Min(k, s.walkEnd), s.k0, s.k1, s.side) : mark;
+}
+// it can go on foot from where the shot before left it to its place in this one: on ground, past the props and the actors, clear of the
+// lens, there before the shot ends. The walls are left to the caller (slow)
+static bool
+WalkInOk(const CutFollow &f, const CutShot &s, bool walks, const CVector &mark, const CVector &from)
+{
+	const CutPlan &p = cutPlan;
+	CVector off = from - PlaceAt(p, s, walks, mark, s.k0);
+	off.z = 0.0f;
+	float d = off.Magnitude();
+	int steps = (int)(d/(COOP_CUT_WALK*COOP_CUT_RATE)) + 1;
+	if(s.k0 + steps > s.k1 || Abs(from.z - PlaceAt(p, s, walks, mark, s.k0).z) > 1.0f) return false;
+	for(int i = 0; i <= steps; i++){
+		int k = s.k0 + i;
+		CVector at = PlaceAt(p, s, walks, mark, k) + off*(1.0f - (float)i/steps);
+		for(int j = 0; j < p.tracks; j++) if(Flat(at, p.at[j][k]) < COOP_CUT_ROOM_PASS) return false;
+		if(p.haveCam && Flat(at, p.cam[k]) < COOP_CUT_LENS) return false;
+		if(i % 3 == 0 && (!Ground(f, at, nil) || InProp(at))) return false;
+	}
+	return true;
+}
+
+// what a shot asks for before any mark is chosen: nothing (the lead rides through it), a walk beside the lead (it goes a way), or a mark
+static void
+ReadShot(CutFollow &f, CutShot &s)
+{
+	const CutPlan &p = cutPlan;
 	int k0 = Clamp((int)(s.t0/COOP_CUT_RATE + 0.5f), 0, p.samples - 1), k1 = Clamp((int)(s.t1/COOP_CUT_RATE), k0, p.samples - 1);
 	int seated = 0;
 	float close = 0.0f, travel = 0.0f;
-	CVector middle(0.0f, 0.0f, 0.0f);
+	s.middle = CVector(0.0f, 0.0f, 0.0f);
 	for(int k = k0; k <= k1; k++){
 		seated += p.seated[0][k];
-		middle += p.at[0][k];
+		s.middle += p.at[0][k];
 		travel = Max(travel, Flat(p.at[0][k], p.at[0][k0]));
 		if(p.haveCam) close += 2.0f*(p.look[k] - p.cam[k]).Magnitude()*tanf(DEGTORAD(p.fov[k])*0.5f);
 	}
-	middle = middle*(1.0f/(k1 - k0 + 1));
-	const CVector *before = i && p.shot[i - 1].mode == 's' ? &p.shot[i - 1].mark : nil;
-	s.mode = 'a';
+	s.middle = s.middle*(1.0f/(k1 - k0 + 1));
+	s.k0 = k0;
+	s.k1 = s.walkEnd = k1;
+	s.mode = 's';
 	s.why = nil;
-	s.walkEnd = k1;
-	cutNoGround = cutNoRoom = cutNoProp = cutNoWall = 0;
-	if(2*seated > k1 - k0 + 1 && travel > COOP_CUT_TRAVEL) s.why = "the lead rides";	// sat at a desk or on a seat it is stood beside
-	else if(p.haveCam && close/(k1 - k0 + 1) < COOP_CUT_CLOSE) s.why = "a close-up";
-	else if(travel > COOP_CUT_TRAVEL){
-		float far = p.haveCam ? 1.0f : 0.0f;	// the side away from the camera first: the lead stays in front
-		if(p.haveCam){
-			CVector l = WalkPoint(p, k0, k0, k1, 1.0f), r = WalkPoint(p, k0, k0, k1, -1.0f);
-			far = (l - p.cam[k0]).Magnitude() >= (r - p.cam[k0]).Magnitude() ? 1.0f : -1.0f;
+	s.closeUp = p.haveCam && close/(k1 - k0 + 1) < COOP_CUT_CLOSE;
+	if(2*seated > k1 - k0 + 1 && travel > COOP_CUT_TRAVEL){	// sat at a desk or on a seat it is stood beside
+		s.mode = 'a';
+		s.why = "the lead rides";
+		return;
+	}
+	if(s.closeUp || travel <= COOP_CUT_TRAVEL) return;
+	float far = 1.0f;	// the side away from the camera first: the lead stays in front
+	if(p.haveCam){
+		CVector l = WalkPoint(p, k0, k0, k1, 1.0f), r = WalkPoint(p, k0, k0, k1, -1.0f);
+		far = (l - p.cam[k0]).Magnitude() >= (r - p.cam[k0]).Magnitude() ? 1.0f : -1.0f;
+	}
+	int most = k0 + (int)(COOP_CUT_WALK_MOST*(k1 - k0));	// stopping for the shot's end tail is fine (the lead has stopped too)
+	for(float side : { far, -far, 0.0f }){
+		int end = WalkOk(f, k0, k1, side);
+		if(end < most || (s.mode == 'w' && end <= s.walkEnd)) continue;
+		s.mode = 'w';
+		s.side = side;
+		s.walkEnd = end;
+	}
+}
+// between two marks no wall stands (asked once a pair)
+static bool
+SpotsClear(int a, int b)
+{
+	uint8 &k = cutClear[Min(a, b)][Max(a, b)];
+	if(!k) k = WayClear(cutSpots[a].at, cutSpots[b].at) ? 1 : 2;
+	return k == 1;
+}
+// from place q of shot i - 1 to place j of shot i (cutSpotsN: the walk beside the lead): what the cut costs, asked only as far as it can
+// stay under `most`; walks: it goes there on foot
+static float
+MoveCost(const CutFollow &f, int i, int q, int j, float most, bool &walks)
+{
+	const CutPlan &p = cutPlan;
+	const CutShot &a = p.shot[i - 1], &b = p.shot[i];
+	const CutChoice &ca = cutChoice[i - 1][q], &cb = cutChoice[i][j];
+	CVector from = PlaceAt(p, a, q == cutSpotsN, cutSpots[Min(q, COOP_CUT_SPOTS - 1)].at, a.k1);
+	const CVector &mark = cutSpots[Min(j, COOP_CUT_SPOTS - 1)].at;
+	CVector to = PlaceAt(p, b, j == cutSpotsN, mark, b.k0);
+	float d = Flat(from, to), pop = ca.mode == 'a' && cb.mode != 'a' ? COOP_CUT_POP : 0.0f;
+	float walk = (Flat(a.middle, b.middle) > 1.0f ? COOP_CUT_MOVE_ALONG : COOP_CUT_MOVE_WALK) + COOP_CUT_MOVE_METRE*d;
+	bool gone = ca.mode == 'a' && a.t1 - a.t0 > COOP_CUT_AWAY;	// out of sight that long: it may have gone anywhere meanwhile
+	float jump = gone || Flat(a.middle, b.middle) > COOP_CUT_MOST ? COOP_CUT_MOVE_SCENE : COOP_CUT_MOVE_JUMP;
+	walks = false;
+	if(d < 0.05f) return pop;
+	if(cb.mode == 'a' || walk >= jump || pop + walk >= most) return pop + jump;
+	walks = WalkInOk(f, b, j == cutSpotsN, mark, from) && (q < cutSpotsN && j < cutSpotsN ? SpotsClear(q, j) : WayClear(from, to));
+	return pop + (walks ? walk : jump);
+}
+// the scene's marks: the chain of them over its shots that costs the least, the shots' own costs and the moves between them together
+static void
+ChooseMarks(CutFollow &f)
+{
+	CutPlan &p = cutPlan;
+	auto first = [&](int i){	// a ride has the one place, a shot the lead walks through has every mark and the walk
+		return p.shot[i].mode == 'a' ? cutSpotsN : 0;
+	};
+	auto end = [&](int i){
+		return p.shot[i].mode == 's' ? cutSpotsN : cutSpotsN + 1;
+	};
+	bool walks;
+	memset(cutClear, 0, sizeof(cutClear));
+	for(int i = 0; i < p.shots; i++){
+		const CutShot &s = p.shot[i];
+		for(int j = first(i); j < end(i); j++){
+			CutChoice &c = cutChoice[i][j];
+			if(j < cutSpotsN) c = WeighSpot(p, s, cutSpots[j].at);
+			else c = { s.mode == 'w' ? COOP_CUT_STROLL : 0.0f, s.mode, s.why };
+			cutBest[i & 1][j] = c.cost;
+			if(!i) continue;
+			bool apart = s.mode == 'a' || p.shot[i - 1].mode == 'a';	// a ride between: it may be anywhere after it
+			float least = 1e9f;
+			for(int pass = 0; pass < 2; pass++)	// staying on its mark first: most moves then need no look
+				for(int q = first(i - 1); q < end(i - 1); q++){
+					if((q == j) == (pass == 1)) continue;
+					float cost = cutBest[(i - 1) & 1][q];
+					if(cost >= least) continue;
+					if(!apart) cost += MoveCost(f, i, q, j, least - cost, walks);
+					if(cost >= least) continue;
+					least = cost;
+					cutFrom[i][j] = (int16)q;
+				}
+			cutBest[i & 1][j] += least;
 		}
-		int most = k0 + (int)(COOP_CUT_WALK_MOST*(k1 - k0));	// stopping for the shot's end tail is fine (the lead has stopped too)
-		for(float side : { far ? far : 1.0f, far ? -far : -1.0f, 0.0f }){
-			int end = WalkOk(f, k0, k1, side);
-			if(end < most) continue;
-			if(s.mode == 'w' && end <= s.walkEnd) continue;
-			s.mode = 'w';
-			s.side = side;
-			s.walkEnd = end;
+	}
+	int last = p.shots - 1, j = first(last);
+	for(int q = j + 1; q < end(last); q++) if(cutBest[last & 1][q] < cutBest[last & 1][j]) j = q;
+	for(int i = last; i >= 0; i--){
+		CutShot &s = p.shot[i];
+		int from = i ? cutFrom[i][j] : 0;
+		s.walkIn = false;
+		if(i && s.mode != 'a' && p.shot[i - 1].mode != 'a'){
+			const CutShot &b = p.shot[i - 1];
+			MoveCost(f, i, from, j, 1e9f, s.walkIn);
+			s.from = PlaceAt(p, b, from == cutSpotsN, cutSpots[Min(from, COOP_CUT_SPOTS - 1)].at, b.k1);
+		}
+		if(j < cutSpotsN){
+			s.mode = cutChoice[i][j].mode;
+			s.why = cutChoice[i][j].why;
+			s.mark = cutSpots[j].at;
+			s.heading = HeadingTo(s.mark, ActorsMiddle(p, (s.k0 + s.k1)/2, s.mark));
+		}
+		j = from;
+	}
+}
+static void
+PlanShots(CutFollow &f)
+{
+	CutPlan &p = cutPlan;
+	const char *scene = CCutsceneMgr::ms_cutsceneName;
+	cutSpotsN = cutNoGround = cutNoRoom = cutNoProp = cutNoWall = 0;
+	for(int i = 0; i < p.shots; i++) ReadShot(f, p.shot[i]);
+	for(int i = 0; i < p.shots; i++){
+		const CutShot &s = p.shot[i];
+		if(s.mode == 's' && !s.closeUp) FindSpots(f, s);
+		if(s.mode != 'w') continue;
+		for(int k : { s.k0, s.walkEnd }){	// it can stay where a walk leaves it, or wait where one starts
+			CVector w = WalkPoint(p, k, s.k0, s.k1, s.side);
+			if(cutSpotsN < COOP_CUT_SPOTS && Ground(f, w, nil)) cutSpots[cutSpotsN++].at = w;
 		}
 	}
-	if(s.mode == 'a' && !s.why){
-		if(PlanStand(f, s, k0, k1, middle, props, nprops, before)) s.mode = 's';
-		else s.why = travel > COOP_CUT_TRAVEL ? "no way beside the lead, no mark out of the shot's way" : "no mark out of the shot's way";
+	if(cutSpotsN) ChooseMarks(f);
+	else for(int i = 0; i < p.shots; i++){
+		if(p.shot[i].mode != 's') continue;
+		p.shot[i].mode = 'a';
+		p.shot[i].why = "no mark in the scene";
 	}
-	for(const CoopCutOverride *o = gameCutOverrides; o->scene; o++){
-		if(strcmp(o->scene, CCutsceneMgr::ms_cutsceneName) || o->shot != i) continue;
-		s.mode = o->mode;
-		s.mark = CVector(o->x, o->y, o->z);
-		s.heading = o->heading;
-		s.why = "planned by hand";
+	printf("[COOP] cutscene follower plan %.8s: %d marks weighed; turned down: off the ground %d, in the way %d, in a prop %d,"
+		" behind a wall %d\n", scene, cutSpotsN, cutNoGround, cutNoRoom, cutNoProp, cutNoWall);
+	for(int i = 0; i < p.shots; i++){
+		CutShot &s = p.shot[i];
+		for(const CoopCutOverride *o = gameCutOverrides; o->scene; o++){
+			if(strcmp(o->scene, scene) || o->shot != i) continue;
+			s.mode = o->mode;
+			s.mark = CVector(o->x, o->y, o->z);
+			s.heading = o->heading;
+			s.why = "planned by hand";
+			s.walkIn = false;
+		}
+		char what[96], in[40] = "";
+		if(s.walkIn && s.mode != 'a') snprintf(in, sizeof(in), ", on foot from %.1f %.1f", s.from.x, s.from.y);
+		if(s.mode == 's') snprintf(what, sizeof(what), "stand %.1f %.1f %.1f %.0f", s.mark.x, s.mark.y, s.mark.z, RADTODEG(s.heading));
+		else if(s.mode == 'w')
+			snprintf(what, sizeof(what), "walk side %s to %.1f", s.side > 0.0f ? "L" : s.side < 0.0f ? "R" : "behind", s.walkEnd*COOP_CUT_RATE);
+		else snprintf(what, sizeof(what), "absent (%s)", s.why);
+		float side, best = 0.0f, seen = s.mode == 's' ? SeenShare(p, s, s.mark, side) : 0.0f;
+		for(int q = 0; q < cutSpotsN; q++) if(WeighSpot(p, s, cutSpots[q].at).mode == 's') best = Max(best, SeenShare(p, s, cutSpots[q].at, side));
+		printf("[COOP] cutscene follower plan %.8s shot %d %.1f-%.1f: %s%s; seen %.2f of %.2f%s\n", scene, i, s.t0, s.t1, what, in, seen, best,
+			s.closeUp ? ", a close-up" : "");
 	}
-	if(s.mode == 's')
-		printf("[COOP] cutscene follower plan %.8s shot %d %.1f-%.1f: stand %.1f %.1f %.1f %.0f\n", CCutsceneMgr::ms_cutsceneName, i, s.t0,
-			s.t1, s.mark.x, s.mark.y, s.mark.z, RADTODEG(s.heading));
-	else if(s.mode == 'w')
-		printf("[COOP] cutscene follower plan %.8s shot %d %.1f-%.1f: walk side %s to %.1f\n", CCutsceneMgr::ms_cutsceneName, i, s.t0,
-			s.t1, s.side > 0.0f ? "L" : s.side < 0.0f ? "R" : "behind", s.walkEnd*COOP_CUT_RATE);
-	else printf("[COOP] cutscene follower plan %.8s shot %d %.1f-%.1f: absent (%s; marks off the ground %d, in the way %d, in a prop %d,"
-		" behind a wall %d)\n", CCutsceneMgr::ms_cutsceneName, i, s.t0, s.t1, s.why, cutNoGround, cutNoRoom, cutNoProp, cutNoWall);
 }
 
 // the scene read whole: its actors' paths, its camera and shots, then each shot's plan. No track for the lead: nothing planned
 static void
 Plan(CutFollow &f)
 {
-	CutPlan &p = f.plan;
-	CObject *props[COOP_CUT_ACTORS];
-	int nprops = 0;
+	CutPlan &p = cutPlan;
+	cutPropsN = 0;
 	bool packed;
 	float now, length = 0.0f;
 	f.planned = true;
 	p.samples = p.tracks = p.shots = 0;
+	GameNeedCollision(f.leadSeen);	// both games must find the same floors and walls: the host's were not in yet
 	if(!RootTrack((RpClump*)f.lead->m_rwObject, packed, now, length)) return;
 	int ks = PathKeys(COOP_CAM_PATH(2));
 	if(ks) length = Max(length, COOP_CAM_PATH(2)[1 + 10*(ks - 1)]);
@@ -762,14 +1019,14 @@ Plan(CutFollow &f)
 		CObject *o = CCutsceneMgr::ms_pCutsceneObjects[i];
 		if(!o || o == f.lead || o == f.follow || !o->m_rwObject || !o->m_entryInfoList.first) continue;
 		if(IsPedObject(o)) PlanTrack(p, o);
-		else if(nprops < COOP_CUT_ACTORS && o->bIsVisible && o->GetColModel() && o->GetBoundRadius() <= COOP_CUT_PROP
-			&& PropGap(o, CVector(lp.pos.x, lp.pos.y, lp.feetZ)) > 0.0f) props[nprops++] = o;
+		else if(cutPropsN < COOP_CUT_ACTORS && o->bIsVisible && o->GetColModel() && o->GetBoundRadius() <= COOP_CUT_PROP
+			&& PropGap(o, CVector(lp.pos.x, lp.pos.y, lp.feetZ)) > 0.0f) cutProps[cutPropsN++] = o;
 	}
 	PlanKnown(f);
 	PlanCamera(p, length);
 	printf("[COOP] cutscene follower plan %.8s: %.1f s, %d actors, %d shots%s, %d floor points\n", CCutsceneMgr::ms_cutsceneName, length,
 		p.tracks, p.shots, p.haveCam ? "" : " (no camera path: one shot)", f.knownN);
-	for(int i = 0; i < p.shots; i++) PlanShot(f, i, props, nprops);
+	PlanShots(f);
 }
 
 static int
@@ -779,41 +1036,119 @@ ShotAt(const CutPlan &p, float t)
 	while(i + 1 < p.shots && t >= p.shot[i].t1) i++;
 	return i;
 }
-// standing: put on its mark at the cut, then turned to the actors' middle when that has gone well round
+// who speaks: the actor whose jaw moves the most, kept a while after its line (pauses, a short answer)
+static void
+Listen(CutFollow &f, float dt)
+{
+	const CutPlan &p = cutPlan;
+	int most = -1;
+	for(int j = 0; j < p.tracks; j++){
+		CVector jaw[2];
+		if(!InScene(p.actor[j], p.actorRef[j]) || !GameJaw(p.actor[j], jaw)){
+			f.jawKnown[j] = false;
+			f.talk[j] = 0.0f;
+			continue;
+		}
+		float rate = f.jawKnown[j] ? ((jaw[0] - f.jaw[j][0]).Magnitude() + (jaw[1] - f.jaw[j][1]).Magnitude())/dt : 0.0f;
+		f.talk[j] += (Min(rate, 5.0f) - f.talk[j])*Min(1.0f, 4.0f*dt);
+		f.jaw[j][0] = jaw[0];
+		f.jaw[j][1] = jaw[1];
+		f.jawKnown[j] = true;
+		if(f.talk[j] > COOP_CUT_JAW && (most < 0 || f.talk[j] > f.talk[most])) most = j;
+	}
+	int now = f.speaker - 1;
+	if(now >= 0 && f.talk[now] > COOP_CUT_JAW) f.speakTill = f.clock + COOP_CUT_JAW_HOLD;
+	if(most >= 0 && most != now && (now < 0 || f.talk[most] > COOP_CUT_JAW_OVER*f.talk[now])){
+		f.speaker = most + 1;
+		f.speakTill = f.clock + COOP_CUT_JAW_HOLD;
+		printf("[COOP] cutscene follower at %.1f: actor %d speaks (jaw %.2f)\n", CCutsceneMgr::GetCutsceneTimeInMilleseconds()/1000.0f, most,
+			f.talk[most]);
+	}else if(now >= 0 && f.clock > f.speakTill) f.speaker = 0;
+}
+// what it attends to from `from`: whoever speaks, else the actors' middle
+static CVector
+Attention(const CutFollow &f, int k, const CVector &from)
+{
+	return f.speaker ? cutPlan.at[f.speaker - 1][k] : ActorsMiddle(cutPlan, k, from);
+}
+// at a cut: what it has to walk to its place (`at`), none where the plan puts it there
+static void
+StartShot(CutFollow &f, const CutShot &s, const CVector &at)
+{
+	f.join = s.walkIn ? s.from - at : CVector(0.0f, 0.0f, 0.0f);
+	f.join.z = 0.0f;
+}
+// that way walked on for a step
+static void
+WalkOn(CutFollow &f, float dt)
+{
+	float d = f.join.Magnitude();
+	f.join = d > COOP_CUT_WALK*dt ? f.join*(1.0f - COOP_CUT_WALK*dt/d) : CVector(0.0f, 0.0f, 0.0f);
+}
+// standing: walked to its mark or put on it where the plan moves it, else it stands on through the cut; it turns only when what it
+// attends to has been well round it for a while (the head does the rest)
 static void
 StandFrame(CutFollow &f, const CutShot &s, int k, bool cut, float dt)
 {
-	if(cut || f.hidden){
-		f.pos = CVector(s.mark.x, s.mark.y, s.mark.z + f.footOffset);
+	if(cut) StartShot(f, s, s.mark);
+	if(f.join.Magnitude() > 0.01f){
+		if(f.hidden) f.heading = HeadingTo(f.join, CVector(0.0f, 0.0f, 0.0f));
+		Turn(f, HeadingTo(f.join, CVector(0.0f, 0.0f, 0.0f)), COOP_CUT_TURN_WALK, dt);
+		WalkOn(f, dt);
+		CVector at = s.mark + f.join;
+		if(!Ground(f, at, nil)) at.z = s.mark.z;
+		f.pos = CVector(at.x, at.y, at.z + f.footOffset);
+		f.aimOff = 0.0f;
+		SetGait(f, 1, COOP_CUT_WALK);
+		return;
+	}
+	bool put = f.hidden || Flat(f.pos, s.mark) > 0.05f;
+	f.pos = CVector(s.mark.x, s.mark.y, s.mark.z + f.footOffset);
+	if(put){
 		f.heading = f.faceHeading = s.heading;
+		f.aimOff = 0.0f;
 		SetGait(f, 0, 0.0f);
 		return;
 	}
-	float want = HeadingTo(s.mark, ActorsMiddle(f.plan, k, s.mark));
-	if(Abs(CGeneral::LimitRadianAngle(want - f.faceHeading)) > COOP_CUT_AIM) f.faceHeading = want;
+	if(f.gait){	// a walk ended on this mark
+		SetGait(f, 0, 0.0f);
+		f.faceHeading = s.heading;
+	}
+	float want = HeadingTo(s.mark, Attention(f, k, s.mark));
+	f.aimOff = Abs(CGeneral::LimitRadianAngle(want - f.faceHeading)) > COOP_CUT_AIM ? f.aimOff + dt : 0.0f;
+	if(f.aimOff > COOP_CUT_AIM_WAIT && f.clock >= f.aimNext){
+		f.faceHeading = want;
+		f.aimOff = 0.0f;
+		f.aimNext = f.clock + COOP_CUT_AIM_REST;
+	}
 	Turn(f, f.faceHeading, COOP_CUT_TURN_STAND, dt);
 }
 // walking: where the plan has it beside the lead at this moment, turned along its way, the walk or the run played at its pace
 static void
 WalkFrame(CutFollow &f, const CutShot &s, float t, bool cut, float dt)
 {
-	const CutPlan &p = f.plan;
+	const CutPlan &p = cutPlan;
 	int k0 = Clamp((int)(s.t0/COOP_CUT_RATE + 0.5f), 0, p.samples - 1), k1 = Clamp((int)(s.t1/COOP_CUT_RATE), k0, p.samples - 1);
 	float u = t/COOP_CUT_RATE;
 	int k = Clamp((int)u, k0, s.walkEnd), kn = Min(k + 1, s.walkEnd);
 	u = Clamp(u - k, 0.0f, 1.0f);
 	CVector w = WalkPoint(p, k, k0, k1, s.side)*(1.0f - u) + WalkPoint(p, kn, k0, k1, s.side)*u;
+	if(cut) StartShot(f, s, w);
+	WalkOn(f, dt);
+	w += f.join;
 	if(!Ground(f, w, nil)) w.z = p.at[0][k].z;
 	CVector way = WalkPoint(p, Min(k + 3, s.walkEnd), k0, k1, s.side) - WalkPoint(p, k, k0, k1, s.side);
-	float speed = cut || f.hidden ? 0.0f : Flat(w, f.pos)/dt;
-	if(cut || f.hidden) f.heading = HeadingTo(p.at[0][k], p.at[0][kn]);
+	if(f.join.Magnitude() > 0.01f) way -= f.join*(3.0f*COOP_CUT_WALK*COOP_CUT_RATE/f.join.Magnitude());	// and to its place there
+	bool put = f.hidden || (cut && !s.walkIn);
+	float speed = put ? 0.0f : Flat(w, f.pos)/dt;
+	if(put) f.heading = HeadingTo(p.at[0][k], p.at[0][kn]);
 	if(Flat(way, CVector(0.0f, 0.0f, 0.0f)) > 0.05f) Turn(f, Atan2(-way.x, way.y), COOP_CUT_TURN_WALK, dt);
 	f.pos = CVector(w.x, w.y, w.z + f.footOffset);
 	SetGait(f, speed < 0.3f ? 0 : speed > 3.0f ? 2 : 1, speed);
 }
 
-// standing, the head looks about as a person's does: at the actors' middle mostly, now and then off to one side, each look held 2-5 s
-// and reached at about 90 deg/s, eased; within 50 deg of the body. The same looks at the same times on both games (no randomness)
+// standing, the head follows whoever speaks; in a silence it looks at the actors' middle mostly, now and then off to one side, each look
+// held 2-5 s. Reached at about 90 deg/s, eased; within 50 deg of the body
 static void
 Head(CutFollow &f, const CutShot &s, int k, float dt)
 {
@@ -827,8 +1162,8 @@ Head(CutFollow &f, const CutShot &s, int k, float dt)
 			f.headWant = aside[f.heads % 6];
 		}
 		CVector body = CVector(f.pos.x, f.pos.y, f.pos.z - f.footOffset);
-		float middle = RADTODEG(CGeneral::LimitRadianAngle(HeadingTo(body, ActorsMiddle(f.plan, k, body)) - f.heading));
-		want = Clamp(f.headWant ? f.headWant : middle, -COOP_CUT_HEAD, COOP_CUT_HEAD);
+		float at = RADTODEG(CGeneral::LimitRadianAngle(HeadingTo(body, Attention(f, k, body)) - f.heading));
+		want = Clamp(f.headWant && !f.speaker ? f.headWant : at, -COOP_CUT_HEAD, COOP_CUT_HEAD);
 	}else
 		f.headTill = 0.0f;
 	float d = want - f.headDeg;
@@ -877,22 +1212,29 @@ CutsceneFollowerFrame(void)
 		Hide(f, "the lead rides a vehicle");
 		return;
 	}
-	if(!f.plan.samples){
+	if(!cutPlan.samples){
 		Hide(f, "the scene's anims could not be read");
 		return;
 	}
 	float t = CCutsceneMgr::GetCutsceneTimeInMilleseconds()/1000.0f;
-	int i = ShotAt(f.plan, t);
-	const CutShot &s = f.plan.shot[i];
+	int i = ShotAt(cutPlan, t);
+	const CutShot &s = cutPlan.shot[i];
 	bool cut = i != f.shotNow;
 	f.shotNow = i;
+	Listen(f, dt);
 	if(s.mode == 'a'){
 		Hide(f, s.why);
 		return;
 	}
-	if(s.mode == 's') StandFrame(f, s, Clamp((int)(t/COOP_CUT_RATE), 0, f.plan.samples - 1), cut, dt);
+	// a car the lead was put in drives by its own anim, which the plan does not see: at a cut the lead is far from its planned place
+	if(cut) f.leadGone = Flat(lp.pos, cutPlan.at[0][Clamp((int)(t/COOP_CUT_RATE), 0, cutPlan.samples - 1)]) > COOP_CUT_TRAVEL;
+	if(f.leadGone){
+		Hide(f, "the lead rode off");
+		return;
+	}
+	if(s.mode == 's') StandFrame(f, s, Clamp((int)(t/COOP_CUT_RATE), 0, cutPlan.samples - 1), cut, dt);
 	else WalkFrame(f, s, t, cut, dt);
 	Idles(f);
 	Apply(f);
-	Head(f, s, Clamp((int)(t/COOP_CUT_RATE), 0, f.plan.samples - 1), dt);
+	Head(f, s, Clamp((int)(t/COOP_CUT_RATE), 0, cutPlan.samples - 1), dt);
 }

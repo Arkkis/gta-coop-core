@@ -1148,7 +1148,7 @@ Hook_COOP_CUTSHOTS(void)
 	// it); core/tools/cutfollow-review.sh takes the screen off this game's Xvfb then (the plugin cannot read the D3D back buffer)
 	static char scene[16];
 	static uint8 done[COOP_CUT_SHOTS];
-	const CutPlan &p = coopLink.cutFollow.plan;
+	const CutPlan &p = cutPlan;
 	if(!CCutsceneMgr::IsRunning() || !coopLink.cutFollow.planned || p.shots < 1) return false;
 	char now[16] = {};
 	for(int i = 0; i < 15 && CCutsceneMgr::ms_cutsceneName[i]; i++) now[i] = toupper(CCutsceneMgr::ms_cutsceneName[i]);	// the guest's: lower case

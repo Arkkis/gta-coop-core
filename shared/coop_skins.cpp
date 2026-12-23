@@ -20,7 +20,9 @@ struct SkinModel {
 };
 static SkinModel models[MAX_SKIN_MODELS];
 static int numModels;
-static bool skinsLoaded;
+static uint32 filePos[MAX_SKIN_MODELS][2];	// each model's .dff and .txd in the stream image: its sector, its sectors (-1: not there)
+static int32 fileSize[MAX_SKIN_MODELS][2];
+static bool skinsLoaded, imageWritten;
 static char gaveUp[MODEL_NAME];	// the model the player last failed to put on (tried once)
 static bool skinWaiting;
 static const char *const imagePath = "players/coopskins.img";	// every skin file, one stream image (the game has 8)
@@ -192,11 +194,92 @@ SavePick(void)
 	else printf("[COOP] skin: %s could not be written: the pick lasts until the game closes\n", path);
 }
 
-// CStreaming::Init, after its directory is read and before it sizes the streaming buffer to the largest file (the game's hook)
+// every skin file into one stream image, rewritten at each start of the program (the folders may have changed)
+static bool
+WriteImage(void)
+{
+	FILE *img = gNumImages < MAX_CDIMAGES ? fopen(imagePath, "wb") : nil;
+	if(!img){
+		printf("[COOP] skins not loaded: %s\n",
+			gNumImages >= MAX_CDIMAGES ? "no stream image left (the game has 8)" : "players/coopskins.img could not be written");
+		return false;
+	}
+	uint32 at = 0;
+	for(int i = 0; i < numModels; i++)
+		for(int k = 0; k < 2; k++){
+			filePos[i][k] = at;
+			fileSize[i][k] = CopyFile(img, models[i].files[k]);
+			if(fileSize[i][k] > 0) at += fileSize[i][k];
+			else{
+				// a failed copy can leave part of the file: the image is cut back to its sector
+				fseek(img, (long)at * CDSTREAM_SECTOR_SIZE, SEEK_SET);
+				printf("[COOP] skin model %s: %s did not copy\n", models[i].name, models[i].files[k]);
+			}
+		}
+	fclose(img);
+	return true;
+}
+
+// the image opened, its models in the special models' directory and their texture slots: the models loaded, -1 when it did not open
+static int
+EnterModels(void)
+{
+	int image = CdStreamAddImage(imagePath) ? gNumImages - 1 : -1;
+	if(image < 0){
+		printf("[COOP] skins not loaded: %s did not open\n", imagePath);
+		return -1;
+	}
+	// the game's own player model as a special model too, "player": the avatar of a player without a skin wears it while this player
+	// wears a skin (player.dff is matched to the player's model at load, so it is not in the special models' directory)
+	CStreamingInfo &pi = CStreaming::ms_aInfoForModel[COOP_MODEL_PLAYER];
+	if(!HaveSpecial("player") && pi.cdSize && CTxdStore::FindTxdSlot("player") != -1) AddSpecial("player", pi.cdPosn, pi.cdSize);
+	CDirectory *dir = CStreaming::ms_pExtraObjectsDir;
+	int loaded = 0;
+	for(int i = 0; i < numModels; i++){
+		SkinModel &m = models[i];
+		const int32 *size = fileSize[i];
+		m.loaded = false;
+		if(size[0] <= 0 || size[1] <= 0 || HaveSpecial(m.name)) continue;
+		if(dir->numEntries >= dir->maxEntries){
+			printf("[COOP] skin model %s not loaded: no special model entry left\n", m.name);
+			continue;
+		}
+		if(CTxdStore::FindTxdSlot(m.name) == -1 && CTxdStore::ms_pTxdPool->GetNoOfFreeSpaces() <= SKIN_TXD_SLOTS_KEPT){
+			printf("[COOP] skin model %s not loaded: no texture dictionary slot left (%d kept for the game)\n", m.name, SKIN_TXD_SLOTS_KEPT);
+			continue;
+		}
+		AddSpecial(m.name, (uint32)image << 24 | filePos[i][0], size[0]);
+		int txd = CTxdStore::FindTxdSlot(m.name);
+		if(txd == -1) txd = CTxdStore::AddTxdSlot(m.name);
+		CStreamingInfo &ti = CStreaming::ms_aInfoForModel[txd + STREAM_OFFSET_TXD];
+		ti.cdPosn = (uint32)image << 24 | filePos[i][1];
+		ti.cdSize = size[1];
+		for(int k = 0; k < 2; k++) if((uint32)size[k] > CStreaming::ms_streamingBufferSize) CStreaming::ms_streamingBufferSize = size[k];
+		m.loaded = true;
+		loaded++;
+	}
+	return loaded;
+}
+
+static bool
+SkinsInDirectory(void)
+{
+	for(int i = 0; i < numModels; i++) if(models[i].loaded && HaveSpecial(models[i].name)) return true;
+	return false;
+}
+
+// CStreaming::Init, after its directory is read and before it sizes the streaming buffer to the largest file (the game's hook). A
+// restart (a new game or a save picked while playing) closes the stream images and makes the directory and the texture slots anew: the
+// models are entered again, or every skin showed as the game's own player from then on
 void
 CCoop::LoadSkins(void)
 {
-	if(skinsLoaded) return;	// a second start of the streaming: the skins are in
+	if(skinsLoaded){
+		if(!imageWritten || SkinsInDirectory()) return;
+		gaveUp[0] = '\0';
+		printf("[COOP] skins entered again after a restart: %d models loaded\n", EnterModels());
+		return;
+	}
 	skinsLoaded = true;
 	ScanSkins();
 	char want[SKIN_NAME];
@@ -208,62 +291,13 @@ CCoop::LoadSkins(void)
 		if(strcmp(want, "player")) printf("[COOP] skin %s is not here (players/%s/): the game's own model\n", want, want);
 		return;
 	}
-	// every file into one stream image, rewritten at each start (the folders may have changed)
-	CDirectory *dir = CStreaming::ms_pExtraObjectsDir;
-	FILE *img = gNumImages < MAX_CDIMAGES ? fopen(imagePath, "wb") : nil;
-	if(!img){
-		printf("[COOP] skins not loaded: %s\n",
-			gNumImages >= MAX_CDIMAGES ? "no stream image left (the game has 8)" : "players/coopskins.img could not be written");
+	imageWritten = WriteImage();
+	int loaded = imageWritten ? EnterModels() : -1;
+	if(loaded < 0){
+		imageWritten = false;
 		numSkins = 1;
 		mySkin = 0;
 		return;
-	}
-	uint32 at = 0, pos[MAX_SKIN_MODELS][2];
-	int32 size[MAX_SKIN_MODELS][2];
-	for(int i = 0; i < numModels; i++)
-		for(int k = 0; k < 2; k++){
-			pos[i][k] = at;
-			size[i][k] = CopyFile(img, models[i].files[k]);
-			if(size[i][k] > 0) at += size[i][k];
-			else{
-				// a failed copy can leave part of the file: the image is cut back to its sector
-				fseek(img, (long)at * CDSTREAM_SECTOR_SIZE, SEEK_SET);
-				printf("[COOP] skin model %s: %s did not copy\n", models[i].name, models[i].files[k]);
-			}
-		}
-	fclose(img);
-	int image = CdStreamAddImage(imagePath) ? gNumImages - 1 : -1;
-	if(image < 0){
-		printf("[COOP] skins not loaded: %s did not open\n", imagePath);
-		numSkins = 1;
-		mySkin = 0;
-		return;
-	}
-	// the game's own player model as a special model too, "player": the avatar of a player without a skin wears it while this player
-	// wears a skin (player.dff is matched to the player's model at load, so it is not in the special models' directory)
-	CStreamingInfo &pi = CStreaming::ms_aInfoForModel[COOP_MODEL_PLAYER];
-	if(!HaveSpecial("player") && pi.cdSize && CTxdStore::FindTxdSlot("player") != -1) AddSpecial("player", pi.cdPosn, pi.cdSize);
-	int loaded = 0;
-	for(int i = 0; i < numModels; i++){
-		SkinModel &m = models[i];
-		if(size[i][0] <= 0 || size[i][1] <= 0 || HaveSpecial(m.name)) continue;
-		if(dir->numEntries >= dir->maxEntries){
-			printf("[COOP] skin model %s not loaded: no special model entry left\n", m.name);
-			continue;
-		}
-		if(CTxdStore::FindTxdSlot(m.name) == -1 && CTxdStore::ms_pTxdPool->GetNoOfFreeSpaces() <= SKIN_TXD_SLOTS_KEPT){
-			printf("[COOP] skin model %s not loaded: no texture dictionary slot left (%d kept for the game)\n", m.name, SKIN_TXD_SLOTS_KEPT);
-			continue;
-		}
-		AddSpecial(m.name, (uint32)image << 24 | pos[i][0], size[i][0]);
-		int txd = CTxdStore::FindTxdSlot(m.name);
-		if(txd == -1) txd = CTxdStore::AddTxdSlot(m.name);
-		CStreamingInfo &ti = CStreaming::ms_aInfoForModel[txd + STREAM_OFFSET_TXD];
-		ti.cdPosn = (uint32)image << 24 | pos[i][1];
-		ti.cdSize = size[i][1];
-		for(int k = 0; k < 2; k++) if((uint32)size[i][k] > CStreaming::ms_streamingBufferSize) CStreaming::ms_streamingBufferSize = size[i][k];
-		m.loaded = true;
-		loaded++;
 	}
 	if(TestEnv("COOP_SKIN") && strcmp(want, skinNames[mySkin])) printf("[COOP] skin %s is not here (players/%s/): the game's own model\n", want, want);
 	printf("[COOP] skin \"%s\", %d skin folders, %d models loaded\n", skinNames[mySkin], numSkins - 1, loaded);

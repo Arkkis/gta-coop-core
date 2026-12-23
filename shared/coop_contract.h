@@ -241,6 +241,9 @@ struct CoopBodyPose {
 bool GameBodyPose(CEntity *e, CoopBodyPose *p);
 // a cutscene follower's head turned deg (left positive) about the world's up, over the pose its anim gave it this frame; false: not here
 bool GameTurnHead(CEntity *e, float deg);
+// a cutscene actor's jaw as its head has it (two of its axes in the head's frame): it moves when the actor speaks; false: no jaw to read
+bool GameJaw(CEntity *e, CVector axes[2]);
+void GameNeedCollision(const CVector &at);	// the floors and walls at a place in memory now, nothing let go for it
 // a cutscene's follower planned by hand for one shot (coop_cutfollow.cpp): mode 's' stands at x y z turned to heading, 'a' is absent;
 // the list ends with a nil scene. Empty to start: a shot the planner gets wrong is put right here
 struct CoopCutOverride {
