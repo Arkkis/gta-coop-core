@@ -99,7 +99,7 @@ elif cmd in ('op', 'who', 'site'):
 		for l in open(AG.asi + '/addr/' + t):
 			x = l.split('\t')
 			if len(x) > 2 and x[0] == 'fn' and x[2].startswith('0x') and int(x[2], 16): known.setdefault(int(x[2], 16), x[1].split(' ')[0] + ('' if t == 'addr.tsv' else ' [%s]' % t))
-	po = next(a for a, n in known.items() if n == 'CRunningScript::ProcessOneCommand')
+	po = next(a for a, n in known.items() if n.split(' ')[0] == 'CRunningScript::ProcessOneCommand')	# a row of ours carries its table's name
 	def ranges():	# (lo, hi, ProcessCommands function) from ProcessOneCommand's compare chain: cmp dx,imm ... call rel32
 		b = tab(po, 0x200); lo = 0; out = []
 		for i in range(len(b) - 6):

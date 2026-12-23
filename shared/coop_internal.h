@@ -243,6 +243,7 @@ extern int menuPending, menuMode;
 extern bool hostWait;	// coop.cpp: the in-story host waits for the friend (the world paused)
 extern bool holdReleased, menuTried;
 extern CRunningScript *heldScript;
+extern CRunningScript *guestStoryAsleep;
 extern int friendBlip;
 bool IsProxyEntity(CEntity *e);
 bool BothInWorld(void);	// coop.cpp: linked, and the other player is in this world too
@@ -624,6 +625,7 @@ void GuestMiscFrame(void);
 void HandleCutPacket(const uint8 *buf, int n);
 void HandleMiscPacket(const uint8 *buf, int n);
 void HandleTextPacket(const uint8 *buf, int n);
+void UndoMissionStart(void);	// host: a start that came to nothing: camera, letterbox, fade and controls back on both screens
 void MissionStartFrame(void);	// each frame: a mission picked in the pause menu starts once the menu is closed
 void MissionApartFrame(void);	// coop_standin.cpp, each frame outside the scripts: says why a mission start was refused (both screens)
 // the guest draws at the host's draw distance (coop_script.cpp); coop.cpp gives it its own back after the link

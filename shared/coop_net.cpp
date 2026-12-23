@@ -47,6 +47,9 @@ static_assert(offsetof(CoopPacket, shake) == sizeof(CoopWireHead), "the handshak
 
 // what must be the same in both games for any link: the game, its data files and the session key. The protocol and the features are
 // agreed in the handshake (Receive), not hashed: a build that only adds optional data still links with the one before
+#ifndef COOP_SCM_FILE
+#define COOP_SCM_FILE "data/main.scm"	// the main script (SA: data/script/main.scm, its coop_game.h says so)
+#endif
 static uint32
 VersionWithKey(const char *key)
 {
@@ -54,7 +57,7 @@ VersionWithKey(const char *key)
 	static uint32 base;
 	if(!base){
 		// the rest of the data warns only (SendContent): a data mod must not lock the players out
-		static const char *files[] = { COOP_DAT_FILE, "data/main.scm" };
+		static const char *files[] = { COOP_DAT_FILE, COOP_SCM_FILE };
 		long sizes[2];
 		for(int i = 0; i < 2; i++){
 			struct stat st;

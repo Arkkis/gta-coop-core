@@ -1919,13 +1919,13 @@ void
 ApplyDamageRecord(CAutomobile *a, uint8 engine, const uint8 *wheelsIn, const uint8 *doorsIn, uint32 lights, uint32 panelsIn)
 {
 	CDamageManager &dm = a->Damage;
-	// the other side's statuses, kept inside the engine's enums (tyre 0-2, door 0-3, panel 0-3): past them they reach the door and
+	// the other side's statuses, kept inside the engine's enums (tyre 0-2, door 0 to missing, panel 0-3): past them they reach the door and
 	// panel damage switches. A light is 2 bits, always in range
 	uint8 wheels[4], doors[6];
 	uint32 panels = 0;
 	bool clamped = false;
 	for(int i = 0; i < 4; i++){ wheels[i] = wheelsIn[i] > 2 ? 2 : wheelsIn[i]; clamped |= wheels[i] != wheelsIn[i]; }
-	for(int i = 0; i < 6; i++){ doors[i] = doorsIn[i] > 3 ? 3 : doorsIn[i]; clamped |= doors[i] != doorsIn[i]; }
+	for(int i = 0; i < 6; i++){ doors[i] = doorsIn[i] > DOOR_STATUS_MISSING ? DOOR_STATUS_MISSING : doorsIn[i]; clamped |= doors[i] != doorsIn[i]; }
 	for(int i = 0; i < 7; i++){
 		uint32 p = (panelsIn >> (i*4)) & 0xF;
 		if(p > 3){ p = 3; clamped = true; }

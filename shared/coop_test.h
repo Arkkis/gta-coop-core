@@ -10,7 +10,7 @@
 #ifdef COOP_TESTHOOKS
 namespace CoopTest {
 extern bool autoDriving;	// COOP_AUTODRIVE took the car over (the owner side leaves its status alone)
-void Frame(void);	// CCoop::Process: after the frame count and the guest fps cap, before the wanted level is zeroed and the state machine runs
+void Frame(void);	// CCoop::Process: after the frame count, before the wanted level is zeroed and the state machine runs
 void BeforeReceive(void);	// linked or hosting, right before Receive()
 void BothPlaced(void);	// after Receive: starts the "+N" timing once both players are linked, in the world and placed
 void HostLinked(void);	// host, linked: after UpdateSensor(), before the adrenaline and the packet senders

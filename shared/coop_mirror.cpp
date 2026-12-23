@@ -1911,7 +1911,8 @@ GuestOwnCar(void)
 		bool want = v && (v->IsCar() || v->IsBike() || v->IsBoat()) && v->pDriver == FindPlayerPed() && FindMirrorVeh(v)
 			&& v->GetStatus() != STATUS_WRECKED;
 		if(predVeh && (!want || v != predVeh) && FindMirrorVeh(predVeh)){	// back to a plain mirror
-			predVeh->SetStatus(STATUS_ABANDONED);
+			// (a wreck stays one: un-wrecked, the host's record put its health back and it burnt out and blew up again)
+			if(predVeh->GetStatus() != STATUS_WRECKED) predVeh->SetStatus(STATUS_ABANDONED);
 			predVeh->bAffectedByGravity = false;
 			predVeh->bCanBeDamaged = false;
 		}

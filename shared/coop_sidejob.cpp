@@ -148,18 +148,25 @@ CCoop::MissionLaunchAllowed(void *script)
 	if(!IsHostLinked()) return true;
 	bool ok = !CTheScripts::bAlreadyRunningAMissionScript
 		&& !(startClaim && startClaim != script && startClaimAt && (int32)(NowMs() - startClaimAt) < 5000);
-	// always on
-	if(!ok)
-		printf("[COOP] %.8s: mission launch refused: %s\n",
-			((CRunningScript*)script)->m_abScriptName,
-			CTheScripts::bAlreadyRunningAMissionScript ? "a mission script runs" : "another contact's start is under way");
 	// always on (2: faded out, as the trigger's DO_FADE leaves it)
-	else{
+	if(ok){
 		startClaim = nil;
 		printf("[COOP] %.8s: mission launch, screen fade status %d\n",
 			((CRunningScript*)script)->m_abScriptName, TheCamera.GetScreenFadeStatus());
+		return true;
 	}
-	return ok;
+	printf("[COOP] %.8s: mission launch refused: %s\n",
+		((CRunningScript*)script)->m_abScriptName,
+		CTheScripts::bAlreadyRunningAMissionScript ? "a mission script runs" : "another contact's start is under way");
+	// the trigger faded out, held the player and set its camera for a mission that now never comes: nothing else would undo it (a cutscene
+	// that plays has its own screen, and another contact's mission undoes both starts)
+	if(CTheScripts::bAlreadyRunningAMissionScript && !CCutsceneMgr::IsRunning() && !CCutsceneMgr::HasLoaded()){
+		if(startClaim == script) startClaim = nil;
+		((CRunningScript*)script)->m_coop.sceneStart = false;
+		UndoMissionStart();
+		printf("[COOP] the refused start is undone: the screen fades in\n");
+	}
+	return false;
 }
 
 void

@@ -972,7 +972,7 @@ GuestLeftVehicle(CVehicle *cur, int want, int seat)
 	}
 	// placed on until the shown moment passes the exit (PlaceGuestCar)
 	if(cur && host.guestCurSeat == 0){
-		cur->SetStatus(STATUS_ABANDONED);
+		if(cur->GetStatus() != STATUS_WRECKED) cur->SetStatus(STATUS_ABANDONED);
 		if(exitAnim) host.link.exitCarRef = CPools::GetVehicleRef(cur);
 	}
 	printf("[COOP] guest left vehicle %d (now %d; seat %d was %d, exiting %d, avatar state %d inVeh %d, exit anim %d, car %p proxy %p) at wall %u\n",
@@ -1044,7 +1044,9 @@ SeatGuestAvatar(CVehicle *v, int want, int seat)
 		printf("[COOP] the guest set off the alarm of vehicle %d\n", want);
 	}
 	proxy->bIsVisible = true;	// (the door: the guest's own, from its packets, closes it)
-	if(seat == 0){
+	// (a wreck stays one: the dead guest claiming its wreck again made the copy whole, and it was blown up once more)
+	if(oldStatus == STATUS_WRECKED) v->SetStatus(STATUS_WRECKED);
+	else if(seat == 0){
 		v->SetStatus(STATUS_PLAYER);
 		v->AutoPilot.m_nCarMission = MISSION_NONE;
 		v->AutoPilot.m_nTempAction = TEMPACT_NONE;

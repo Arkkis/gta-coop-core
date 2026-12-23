@@ -41,6 +41,7 @@ public:
 	static bool IsAvatarHarmless(class CEntity *attacker);
 	static bool IsQuiet(void);	// test runs: no pedestrian or traffic spawning, no police
 	static void DrawHud(void);	// setup hint text, called from the 2D render pass
+	static void HostLoadedGame(int mode);	// the save being loaded is to be hosted: 1 host, 2 host online
 	static void MenuStart(int mode);	// main menu: 1 host, 2 host online, 3 join; starts a new game that waits for the link
 	// host, join, host online, paste (with Ctrl): 1-12 an F key, else the character of a letter or digit key. The ASI reads them from its
 	// ini
@@ -73,9 +74,13 @@ public:
 	static void ReviveAfterHit(class CPed *ped, float lent);	// the lent health back; the player at 0 goes down
 	static void ReviveFrame(void);	// each frame, both sides: the down player's timer, the other one's CPR
 	static void ReviveFill(uint8 &bits, uint8 &downLeft, uint8 &seq);	// the state packet's revive fields
-	static int frameCap;	// the framerate co-op holds this game at (the host's setting while linked), 0 = this game's own limiter and cap
+	static int frameCap;	// the framerate co-op holds this game at (the setting; a linked guest: the host's), 0 = this game's own limiter and cap
 	static int FrameCap(void) { return frameCap; }
-	static void ApplyFrameCap(int8 &limiter);	// each frame, the plugin: FrameCap() into the exe's limiter flag and cap
+	static void FramerateLock(void);	// each frame: FrameCap() from the setting (Process does it; a plugin that caps the main menu calls it there)
+	// the plugin: FrameCap() into the exe's limiter flag and cap; hold false puts the player's own back. Called once a frame (the default:
+	// an unlinked game's menu has the player's own), or with true after the exe's frame and false before it: only the limiter sees ours
+	static void ApplyFrameCap(int8 &limiter) { ApplyFrameCap(limiter, IsLinked() || !FrontEndMenuManager.m_bMenuActive); }
+	static void ApplyFrameCap(int8 &limiter, bool hold);
 	static const char *StatusText(void);	// pause menu status line
 	static bool HoldMode(void);	// a co-op new game is waiting for the other player (story script paused after the player exists)
 	static bool HoldScript(void *script);

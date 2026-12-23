@@ -78,6 +78,7 @@ static char shownLine[160];	// the address line last drawn (LogShownLine)
 #define COOP_BESIDE_MIN_M 5.0f
 // main-menu co-op start: a new game that holds the story right after the player exists until the friend has linked
 int menuPending, menuMode;	// 1 host, 2 host online, 3 join
+static int hostLoaded;	// 1 host, 2 host online: the save picked in the menu, hosted from its first ready frame
 static int menuKey;	// a pause-menu choice standing in for an F key this frame
 uint8 CCoop::keys[4] = { 9, 10, 11, 'V' };
 bool CCoop::off;
@@ -208,9 +209,9 @@ FriendIn(void)
 	return coopState == COOP_LINKED && (isHost ? haveRemote && (remote.act & COOP_ACT_INWORLD) : guest.guestActive);
 }
 
-// guest: its co-op new game's story, held at CREATE_PLAYER and left asleep while linked (the guest never runs the story); woken at link loss,
-// so a guest that plays on alone has its story, missions and saves (WakeGuestStory)
-static CRunningScript *guestStoryAsleep;
+// guest: its co-op new game's story, held at CREATE_PLAYER and left asleep while linked (the guest never runs the story) and after a lost
+// link: the player stays where they are and joins again, or picks a new game or a save from the pause menu. Woken only when they host
+CRunningScript *guestStoryAsleep;
 static void
 WakeGuestStory(void)
 {
@@ -221,12 +222,12 @@ WakeGuestStory(void)
 		if(a == s && a->m_nWakeTime == 0xFFFFFFFF){	// still the held one (a load since made a new list)
 			// the host's garages came from ApplyGarages; clear them before main wakes and adds its own, or aGarages[32] overflows
 			if(CGarages::NumGarages){
-				printf("[COOP] link lost: clearing %u host garages before held story wakes\n",
+				printf("[COOP] clearing %u host garages before the held story wakes\n",
 					(unsigned)CGarages::NumGarages);
 				CGarages::NumGarages = 0;
 				memset(CGarages::aGarages, 0, sizeof(CGarages::aGarages));
 			}
-			printf("[COOP] link lost: the guest's held story %s wakes\n", a->m_abScriptName);
+			printf("[COOP] hosting: the held story %s wakes\n", a->m_abScriptName);
 			a->m_nWakeTime = 0;
 			return;
 		}
@@ -330,6 +331,13 @@ CCoop::IsAvatarHarmless(CEntity *attacker)
 	// the host's copy of a ped the guest owns: its shots are shown (ShowPedShots), the guest's game decides them
 	if(isHost && attacker && FindOwnedPed(attacker)) return true;
 	return IsProxy(attacker) && !host.applyingHit;
+}
+
+void
+CCoop::HostLoadedGame(int mode)
+{
+	if(off) SetOff(false);
+	hostLoaded = mode;
 }
 
 void
@@ -1510,31 +1518,54 @@ FramePrelude(void)
 	}
 }
 
-// both: one framerate for both: the host's setting (30 or 60), the guest follows while linked (the engine's physics and animation differ
-// between rates). The main loop takes it from FrameCap(): the menu's own frame limiter and the engine's cap are left as the player set them
-// (forcing them would write the forced limiter into the settings file and undo a change made in the menu each frame)
+// the .ini's co-op settings, once: at the main menu's first frame where the plugin calls FramerateLock there, else at the first game frame
 static void
-FramerateLock(void)
+ReadSettings(void)
 {
+	static bool once;
+	if(once) return;
+	once = true;
+	char v[8];
+	CoopIniString("ui", "coop", "on", v, sizeof(v));
+	CCoop::off = !strcmp(v, "off") || !strcmp(v, "OFF") || !strcmp(v, "0");
+	CoopIniString("coop", "fps", "30", v, sizeof(v));
+	CCoop::fpsSetting = !strcmp(v, "60");
+	CoopIniString("coop", "revive", "off", v, sizeof(v));
+	CCoop::reviveSetting = !strcmp(v, "on") || !strcmp(v, "ON") || !strcmp(v, "1");
+}
+
+// both: the FRAME RATE setting (30 or 60) holds from the first frame, linked or not; a linked guest runs at the host's instead (the engine's
+// physics and animation differ between rates). Co-op switched off leaves an unlinked game its own rate
+void
+CCoop::FramerateLock(void)
+{
+	ReadSettings();
+	bool linked = coopState == COOP_LINKED;
 	int want = 0;
 	if(!setFps){
-		if(isHost && (coopState == COOP_HOSTING || coopState == COOP_LINKED)) want = CCoop::CoopFps();
-		else if(!isHost && guest.guestActive && coopState == COOP_LINKED && remote.hostFps >= COOP_FPS_LOW) want = remote.hostFps;
+		if(FpsIsHosts() && guest.guestActive && remote.hostFps >= COOP_FPS_LOW) want = remote.hostFps;
+		else if(linked || !CCoop::off) want = CCoop::CoopFps();
 	}
-	if(want != CCoop::frameCap)
-		printf("[COOP] framerate %s\n",
-			want ? (want == COOP_FPS_HIGH ? "60 fps while linked" : "30 fps while linked") : "back to this game's own setting");
+	static int saidFps;
+	static bool saidLinked;
+	if(want != saidFps || (want && linked != saidLinked)){
+		if(want) printf("[COOP] framerate %d fps%s\n", want, linked ? " while linked" : "");
+		else printf("[COOP] framerate back to this game's own setting\n");
+	}
+	saidFps = want;
+	saidLinked = linked;
 	CCoop::frameCap = want;
 }
 
-// the co-op framerate while linked: the exe's own limiter (WinMain: a frame when 1000/maxFPS ms have passed) set to it. What was
-// there at link time (the player's setting, or another mod's frame limiter's) is put back after, not the vanilla value. The limiter
-// flag is the game's (a static of the menu manager in one game, a member of its instance in the other)
+// the exe's own limiter (WinMain: a frame when 1000/maxFPS ms have passed) set to the co-op framerate. What was there before (the
+// player's setting, or another mod's frame limiter's) is put back when the cap ends or hold is false, so the menu shows, changes and saves
+// the player's own limiter setting, not ours. The limiter flag is the game's (a static of the menu manager in one
+// game, a member of its instance in the other)
 void
-CCoop::ApplyFrameCap(int8 &limiter)
+CCoop::ApplyFrameCap(int8 &limiter, bool hold)
 {
 	static int ownFps, ownLimiter = -1;
-	int cap = CCoop::IsLinked() ? CCoop::FrameCap() : 0;	// a host still waiting for its friend keeps its own rate
+	int cap = hold ? CCoop::FrameCap() : 0;
 	if(cap){
 		if(ownLimiter < 0){
 			ownLimiter = limiter;
@@ -1673,17 +1704,20 @@ ReadyFrame(CPad *pad, uint32 now)
 		}
 	}
 	int mm = CCoop::HoldMode() ? menuMode : 0;
-	bool wantOnline = FJust(pad, COOP_KEY_ONLINE) || mm == 2 || (autoMode && !strcmp(autoMode, "hostonline"));
+	int loaded = hostLoaded;
+	hostLoaded = 0;
+	bool wantOnline = FJust(pad, COOP_KEY_ONLINE) || mm == 2 || loaded == 2 || (autoMode && !strcmp(autoMode, "hostonline"));
 	bool rehostWait = rehostAt && (int32)(now - rehostAt) < 0;
 	if(rehostAt && !rehostWait){
 		rehostAt = 0;
 		autoRehost = true;
 	}
-	bool wantHost = FJust(pad, COOP_KEY_HOST) || wantOnline || mm == 1 || (autoMode && !strcmp(autoMode, "host") && CoopTest::AutoReady() && !rehostWait)
-		|| autoRehost;
+	bool wantHost = FJust(pad, COOP_KEY_HOST) || wantOnline || mm == 1 || loaded == 1 || autoRehost
+		|| (autoMode && !strcmp(autoMode, "host") && CoopTest::AutoReady() && !rehostWait);
 	bool wantJoin = FJust(pad, COOP_KEY_JOIN) || (mm == 3 && !menuTried)
 		|| (autoMode && (!strcmp(autoMode, "join") || !strcmp(autoMode, "joinentry")) && CoopTest::AutoReady()) || autoRejoin;
 	// an automatic rejoin goes to the remembered address, no box
+	bool afterLoss = autoRejoin && guestWorldIsHosts;
 	if(autoRejoin){
 		autoMode = "join";
 		autoRejoin = false;
@@ -1701,7 +1735,8 @@ ReadyFrame(CPad *pad, uint32 now)
 	if(hosted){
 		coopState = COOP_HOSTING;
 		isHost = true;
-		if((FJust(pad, COOP_KEY_HOST) || FJust(pad, COOP_KEY_ONLINE)) && !CCoop::HoldMode())
+		WakeGuestStory();	// a host's world needs its story
+		if((FJust(pad, COOP_KEY_HOST) || FJust(pad, COOP_KEY_ONLINE) || loaded) && !CCoop::HoldMode())
 			hostWait = true;	// the in-story host waits for the friend; the co-op new game holds on its own
 		Say("HOSTING CO-OP. WAITING FOR FRIEND.");
 		printf("[COOP] hosting\n");
@@ -1723,8 +1758,12 @@ ReadyFrame(CPad *pad, uint32 now)
 			entryHidden = !typedAddress && savedAddress[0];
 			coopState = COOP_ENTERING;
 			printf("[COOP] address box opened\n");
-		}else
+		}else{
 			StartJoin(savedAddress[0] ? savedAddress : "127.0.0.1", now);
+			// in place of its own word: what happens now, and the way out
+			if(afterLoss && coopState == COOP_JOINING)
+				Say("CO-OP PLAYER LEFT. JOINING AGAIN WHEN THEY ARE BACK. TO PLAY ALONE, LOAD A SAVE OR START A NEW GAME FROM THE PAUSE MENU.");
+		}
 	}
 }
 
@@ -1762,7 +1801,8 @@ HoldFrame(void)
 			// paused only until the link: the paused exe skips CWorld::Process, and with it PostWorld's state sends, so the guest
 			// never heard the host, never entered and never set INWORLD (both waited for ever). Linked, the world runs behind the
 			// waiting screen for the guest's landing. Every frame: the exe lifts its pause when the player closes the pause menu
-			GameUserPause(coopState == COOP_HOSTING);
+			// A loaded save starts faded out: paused, the fade in never ran and the waiting screen was plain black
+			GameUserPause(coopState == COOP_HOSTING && TheCamera.GetScreenFadeStatus() == FADE_0);
 			if(!FrontEndMenuManager.m_bMenuActive && CPad::NewKeyState.ENTER && !CPad::OldKeyState.ENTER){
 				hostWait = false;
 				GameUserPause(false);
@@ -1876,7 +1916,7 @@ LinkLostFrame(uint32 now)
 		// the host's cutscene replayed here would be left loaded: the own story's next load would overflow the two animation blocks
 		if(guest.guestActive) DropReplayedCutscene();
 		if(!isHost) GuestScriptLinkLost(false);
-		if(!isHost) WakeGuestStory();
+		if(!isHost && guestStoryAsleep) printf("[COOP] link lost: the own new game stays asleep\n");
 		RemoveProxy();
 		ClearMirrors();
 		guest.guestActive = false;
@@ -1927,7 +1967,8 @@ LinkLostFrame(uint32 now)
 		}
 		coopState = COOP_READY;
 		UpdateFriendBlip();
-		Say(left ? "DISCONNECTED." : "CO-OP PLAYER LEFT.");
+		if(left && wasGuest) Say("DISCONNECTED. TO PLAY ALONE, LOAD A SAVE OR START A NEW GAME FROM THE PAUSE MENU.");
+		else Say(left ? "DISCONNECTED." : "CO-OP PLAYER LEFT.");
 		return true;
 	}
 	return false;
@@ -1985,7 +2026,6 @@ CCoop::Process(void)
 	CoopPluginsStart();	// the extras register before co-op's first frame can host or join
 	AfterReceivePoint point;
 	FramePrelude();
-	FramerateLock();
 	CoopTest::Frame();
 	BugReportFrame(CPad::GetPad(0));
 	if(IsQuiet() && !keepWanted && FindPlayerPed() && FindPlayerPed()->m_pWanted && FindPlayerPed()->m_pWanted->GetWantedLevel() > 0)
@@ -1993,15 +2033,10 @@ CCoop::Process(void)
 	static bool once;
 	if(!once){
 		once = true;
-		char v[8];
-		CoopIniString("ui", "coop", "on", v, sizeof(v));
-		off = !strcmp(v, "off") || !strcmp(v, "OFF") || !strcmp(v, "0");
-		CoopIniString("coop", "fps", "30", v, sizeof(v));
-		fpsSetting = !strcmp(v, "60");
-		CoopIniString("coop", "revive", "off", v, sizeof(v));
-		reviveSetting = !strcmp(v, "on") || !strcmp(v, "ON") || !strcmp(v, "1");
+		ReadSettings();
 		printf("[COOP] process running, state %d%s\n", coopState, off ? ", co-op switched off ([ui] coop=off)" : "");
 	}
+	FramerateLock();	// after the setting is read: it holds from the first frame
 	WearSkin();	// solo too (while the menu's waits return early)
 	CCoop::ReviveFrame();	// before the early returns below: a link lost while down ends in death
 	CPad *pad = CPad::GetPad(0);

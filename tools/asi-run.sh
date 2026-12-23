@@ -4,6 +4,8 @@
 # gameasivc/; made on first use: the exe from EXE/ASI_EXE, models and data copied from the Steam install STEAM because the game writes
 # there, the rest linked; the Steam original is never written). The game runs in <SANDBOX>/run/<name>/ (default `one`), a directory of
 # links with its own coop-asi.log; stops after -t seconds (default 60).
+# HIDDEN_GPU=1 (local.env): a hidden run draws on the GPU inside `gamescope --backend headless` instead of on Xvfb (software drawing);
+# nothing is shown, and the game is started only on the X display gamescope made for it. Without gamescope: Xvfb.
 # ASI_VISIBLE=1 runs on the desktop instead. The game is in a Wine virtual desktop: an X display alone offers no 640x480 mode and
 # the game stops at start-up with "Cannot find 640x480 video mode".
 # ASI_SIZE=WxH (default 1280x720): the Wine desktop's size and the game's resolution (COOP_RES).
@@ -13,7 +15,7 @@
 # ASI_BASE=<name>: the game files are <SANDBOX>/<name>/ instead of <SANDBOX>/base/ (a modded copy: real directories where the mods put
 # files, never a link into the Steam install), its scripts/ files go in too, and its d3d8.dll/ddraw.dll are used if there.
 # ASI_SKIP="a.asi b.asi": those files of the base's scripts/ are left out (bisecting a mod pack).
-# -t 0: no time limit. Without ASI_SOUND the game gets COOP_NOSOUND=1 (mission samples "finish", or the prologue script waits for good). ASI_SOUND=1: the name's Wine prefix keeps its sound driver (decided when the prefix is made; PULSE_SINK picks the sink).
+# -t 0: no time limit. NEEDS_AUDIO=1 in game.env: always a sound driver, into a null sink without ASI_SOUND. Without ASI_SOUND the game gets COOP_NOSOUND=1 (mission samples "finish", or the prologue script waits for good). ASI_SOUND=1: the name's Wine prefix keeps its sound driver (decided when the prefix is made; PULSE_SINK picks the sink).
 # ASI_PLUGIN=<file>: run that plugin instead of the build's (a frozen copy for a long batch, so a rebuild meanwhile does not mix binaries).
 # ASI_STEAM, ASI_EXE: another Steam install or exe than game.env's.
 set -e
@@ -26,7 +28,9 @@ while [ $# -gt 0 ]; do case "$1" in
 	*=*) env+=("$1"); shift;; *) echo "unknown argument $1" >&2; exit 2;; esac; done
 if [ ! -f "$g/base/$xe" ]; then
 	mkdir -p "$g/base/scripts"
-	cp "$exe" "$g/base/$xe"; cp "$loader" "$steam/Mss32.dll" "$g/base/"
+	# the install's own DLLs beside the exe (III/VC: Mss32.dll; SA: eax, ogg, vorbis*), then the loader over any of theirs
+	for f in "$steam"/*.dll "$steam"/*.DLL; do [ ! -f "$f" ] || cp "$f" "$g/base/"; done
+	cp "$exe" "$g/base/$xe"; cp "$loader" "$g/base/"
 	for d in $copy; do cp -r "$steam/$d" "$g/base/"; done
 	for d in $link; do [ ! -e "$steam/$d" ] || ln -s "$steam/$d" "$g/base/$d"; done
 fi
@@ -48,10 +52,16 @@ for f in $ASI_EXTRA; do
 	[ -e "$r/$to" ] && { echo "ASI_EXTRA: $to is already in the sandbox" >&2; exit 2; }
 	cp "$f" "$r/$to"; echo "$to" >> "$r/extra.txt"
 done
+# game.env NEEDS_AUDIO=1 (SA: no audio device stops it at start-up): the prefix keeps its sound driver, and without ASI_SOUND the game
+# plays into a null sink (made once per login, `pactl unload-module module-null-sink` takes it away)
+if [ -n "$NEEDS_AUDIO" ] && [ -z "$ASI_SOUND" ]; then
+	pactl list short sinks 2>/dev/null | grep -q coop-null || pactl load-module module-null-sink sink_name=coop-null > /dev/null 2>&1
+	export PULSE_SINK=coop-null
+fi
 export WINEPREFIX="$g/wine-$name" WINEDEBUG="${WINEDEBUG:--all}" WINEDLLOVERRIDES="dinput8=n,b;winemenubuilder.exe=d${ASI_BASE:+;d3d8=n,b;ddraw=n,b}"
 if [ ! -d "$WINEPREFIX" ]; then
 	wineboot -i > /dev/null 2>&1
-	[ -n "$ASI_SOUND" ] || wine reg add 'HKCU\Software\Wine\Drivers' /v Audio /d '' /f > /dev/null 2>&1	# no sound
+	[ -n "$ASI_SOUND$NEEDS_AUDIO" ] || wine reg add 'HKCU\Software\Wine\Drivers' /v Audio /d '' /f > /dev/null 2>&1	# no sound
 	wineserver -w
 fi
 # saves and the co-op profile: Wine links the prefix's Documents to ~/Documents, so every game shared the user's own folder (test saves
@@ -67,14 +77,28 @@ case $name in hand-*) ;; *)
 	[ -z "$SET_MODE_AT" ] || for f in "$ufd"/*.set; do [ -f "$f" ] && printf '\0' | dd of="$f" bs=1 seek=$((SET_MODE_AT)) conv=notrunc 2> /dev/null; done;;	# the video mode (game.env)
 esac
 [ -z "$ASI_VISIBLE" ] || { wine reg add 'HKCU\Software\Wine\X11 Driver' /v GrabFullscreen /d Y /f > /dev/null 2>&1; wineserver -w; }	# on the desktop the game's mouse capture holds the pointer in its window (a Wine desktop does not grab it otherwise)
-xp=
-if [ -z "$ASI_VISIBLE" ]; then
+xp= gs=
+[ -z "$HIDDEN_GPU" ] || [ -n "$ASI_VISIBLE" ] || ! command -v gamescope > /dev/null 2>&1 || gs=1
+if [ -z "$ASI_VISIBLE$gs" ]; then
 	Xvfb "$disp" -screen 0 ${size}x24 +extension GLX -nolisten tcp > /dev/null 2>&1 & xp=$!
 	export DISPLAY=$disp; unset WAYLAND_DISPLAY
 	for ((w = 0; w < 40; w++)); do [ -S "/tmp/.X11-unix/X${disp#:}" ] && break; sleep 0.05; done	# up when its socket is (a fixed second once)
 fi
 cd "$r"
-env COOP_BACKGROUND=1 COOP_NOLOGFILE=1 COOP_RES=$size $([ -n "$ASI_SOUND" ] || echo COOP_NOSOUND=1) "${env[@]}" LP_NUM_THREADS=2 $([ "$t" = 0 ] || echo "timeout $t") wine explorer /desktop=asi-$name,$size ./$xe > wine.log 2>&1 || true
+cmd=(env COOP_BACKGROUND=1 COOP_NOLOGFILE=1 COOP_RES=$size $([ -n "$ASI_SOUND" ] || echo COOP_NOSOUND=1) "${env[@]}" LP_NUM_THREADS=2 $([ "$t" = 0 ] || echo "timeout $t") wine explorer /desktop=asi-$name,$size ./$xe)
+if [ -z "$gs" ]; then
+	"${cmd[@]}" > wine.log 2>&1 || true
+else
+	# gamescope gets neither of the caller's displays, and inside it the game starts only on a display that is not the caller's: it can
+	# never open on the desktop. The prefix's processes end inside, so gamescope and its Xwayland end with the script
+	env -u DISPLAY -u WAYLAND_DISPLAY gamescope --backend headless -W ${size%x*} -H ${size#*x} -w ${size%x*} -h ${size#*x} -- bash -c '
+		unset WAYLAND_DISPLAY
+		if [ -z "$DISPLAY" ] || [ "$DISPLAY" = "$1" ]; then echo "asi-run: no display of its own in gamescope (DISPLAY=$DISPLAY): not started"; exit 1; fi
+		echo "asi-run: gamescope display $DISPLAY"; shift
+		"$@" || true
+		case " $* " in *" COOP_CRASHREPORT="*) timeout 300 wineserver -w 2> /dev/null || true;; esac	# its window, as below
+		wineserver -k 2> /dev/null || true' asi-run "${DISPLAY:-}" "${cmd[@]}" > wine.log 2>&1 || true
+fi
 # COOP_CRASHREPORT=...: the crash report window runs on in this prefix after the game ends (a rundll32 of the plugin): wait for it (5 min at most)
 case " ${env[*]} " in *" COOP_CRASHREPORT="*) timeout 300 wineserver -w 2> /dev/null || true;; esac
 wineserver -k 2> /dev/null || true

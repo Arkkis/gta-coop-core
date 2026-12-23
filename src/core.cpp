@@ -461,9 +461,9 @@ CoreMenuFrame(void)
 const unsigned short *
 CoreMenuText(const char *key)
 {
-	static const char *keys[] = { "CO_MENU", "CO_HOST", "CO_ONLN", "CO_JOIN", "CO_DISC", "CO_BUG", "CO_RACE", "CO_RACE1", "CO_5TH" },
+	static const char *keys[] = { "CO_MENU", "CO_HOST", "CO_ONLN", "CO_JOIN", "CO_DISC", "CO_BUG", "CO_RACE", "CO_RACE1", "CO_5TH", "CO_NEW" },
 		*texts[] = { "CO-OP", "HOST", "HOST ONLINE", "JOIN", "DISCONNECT", "REPORT BUG", "~g~Both players must stop in a starting marker each.",
-			"~g~Both players must stop in the marker, each in a vehicle.", "~g~5th" };
+			"~g~Both players must stop in the marker, each in a vehicle.", "~g~5th", "NEW GAME" };
 	static unsigned short wide[sizeof(keys) / sizeof(keys[0])][64];
 	if(!key || key[0] != 'C' || key[1] != 'O' || key[2] != '_') return 0;
 	for(int i = 0; i < (int)(sizeof(keys) / sizeof(keys[0])); i++)

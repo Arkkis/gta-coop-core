@@ -31,7 +31,7 @@ import asi_game as AG
 
 K = ci.CursorKind; T = ci.TypeKind
 RECS = (K.CLASS_DECL, K.STRUCT_DECL, K.UNION_DECL)
-OWN_SIDE = {('tMessage', 'm_nCoopFor'): 'AsiMessageFor'}	# tMessage: the exe moves a message between slots (the queue shifts), so its owner goes by its text
+OWN_SIDE = {('tMessage', 'm_nCoopFor'): 'AsiMessageFor', ('CPlayerPed', 'm_pWanted'): 'AsiPlayerWanted'}	# tMessage: the exe moves a message between slots (the queue shifts), so its owner goes by its text; CPlayerPed (SA): the wanted record hangs off the ped's player data
 
 class Skip(Exception):	# a type that cannot be written in our names (an unnamed struct): the row is skipped and listed
 	pass
@@ -442,7 +442,13 @@ class Emitter:
 				own = OWN_SIDE.get((short, fname))
 				if own: self.thunks.append('%s &%s(const void *);' % (ty, own)); self.thunks.append('inline %s { return %s(this); }' % (acc('%s::Asi_%s' % (cname, fname)), own))
 				else: self.thunks.append('inline %s { return AsiSide<%s, %d>(this); }' % (acc('%s::Asi_%s' % (cname, fname)), ty, len(self.thunks)))
-				self.defines.append('#define %s Asi_%s()' % (fname, fname)); continue
+				# an MSVC property, not a macro: a macro of the name broke every other class's (and the core's) member of that name
+				if isarr: body.append('__declspec(property(get = Asi_%s)) %s (&%s)%s;' % (fname, ty[:isarr.start()], fname, isarr.group()))
+				else:
+					body.append('%s Asi_set_%s(%s const &) const;' % (ty, fname, ty))	# the value back, for a = b = c
+					self.thunks.append('inline %s %s::Asi_set_%s(%s const &v) const { return Asi_%s() = v; }' % (ty, cname, fname, ty, fname))
+					body.append('__declspec(property(get = Asi_%s, put = Asi_set_%s)) %s %s;' % (fname, fname, ty, fname))
+				continue
 			sdktype = None; tsize = None; sdkname = None
 			if f['src'] == '-':	# ours, from the exe: type and offset
 				mo = re.match(r'0x([0-9A-Fa-f]+)(?:\.(\d+):(\d+))?$', f['extra'])

@@ -32,7 +32,7 @@
 1	gta-coop-core/shared/coop.h	function-static	static bool playerHidden;
 1	gta-coop-core/shared/coop.h	function-static	static bool scriptHoldsPlayer;
 1	gta-coop-core/shared/coop.h	function-static	static char key[32];
-1	gta-coop-core/shared/coop.h	function-static	static int frameCap;	// the framerate co-op holds this game at (the host's setting while linked), 0 = this game's own limiter and cap
+1	gta-coop-core/shared/coop.h	function-static	static int frameCap;	// the framerate co-op holds this game at (the setting; a linked guest: the host's), 0 = this game's own limiter and cap
 1	gta-coop-core/shared/coop.h	function-static	static int numMissionKeys;
 1	gta-coop-core/shared/coop.h	function-static	static int scriptCmd, lastLaunch; static unsigned scriptCmdIp;
 1	gta-coop-core/shared/coop.h	function-static	static int8 fpsSetting;

@@ -1767,6 +1767,21 @@ DropMissionScripts(void)
 	}
 }
 
+// host: what a mission's start did to both screens is undone: camera, letterbox, fade, controls
+void
+UndoMissionStart(void)
+{
+	TheCamera.SetWideScreenOff();
+	TheCamera.RestoreWithJumpCut();
+	TheCamera.Fade(0.5f, FADE_IN);
+	CCoop::CutEvent(CUT_WIDESCREEN, 0);
+	CCoop::CutEvent(CUT_RESTORE_CAMERA_JUMPCUT);
+	CPlayerInfo &local = CWorld::Players[CWorld::PlayerInFocus];
+	local.MakePlayerSafe(false);
+	CCoop::CutEvent(CUT_CLEAR_CUTSCENE);	// the guest's replayed "safe for cutscene" (event 9) is undone by the clear: the start never sent one
+	CCoop::scriptHoldsPlayer = false;
+}
+
 // host: what the dropped mission's ending would have undone: its cutscene, camera, letterbox, fade, controls, the on-a-mission flag
 static void
 UndoDroppedMission(void)
@@ -1779,15 +1794,7 @@ UndoDroppedMission(void)
 		if(CCutsceneMgr::IsRunning()) CCutsceneMgr::ForceStop();
 		printf("[COOP] the dropped mission's cutscene cleared\n");
 	}
-	TheCamera.SetWideScreenOff();	// and what its ending would have undone: camera, letterbox, fade, controls
-	TheCamera.RestoreWithJumpCut();
-	TheCamera.Fade(0.5f, FADE_IN);
-	CCoop::CutEvent(CUT_WIDESCREEN, 0);
-	CCoop::CutEvent(CUT_RESTORE_CAMERA_JUMPCUT);
-	CPlayerInfo &local = CWorld::Players[CWorld::PlayerInFocus];
-	local.MakePlayerSafe(false);
-	CCoop::CutEvent(CUT_CLEAR_CUTSCENE);	// the guest's replayed "safe for cutscene" (event 9) is undone by the clear: the dropped mission never sent one
-	CCoop::scriptHoldsPlayer = false;
+	UndoMissionStart();
 	if(CTheScripts::OnAMissionFlag) *(int32*)&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag] = 0;
 }
 
@@ -1818,13 +1825,16 @@ DressPlayerForMission(void)
 	}
 }
 
+#ifndef COOP_SCM_FILE_BS
+#define COOP_SCM_FILE_BS "data\\main.scm"	// the main script for CFileMgr (SA: data\\script\\main.scm, its coop_game.h says so)
+#endif
 // host: mission n's code read from main.scm into the mission space and started
 static CRunningScript *
 StartMissionScript(int n)
 {
 	CTimer::Suspend();
 	CFileMgr::ChangeDir("\\");
-	int h = CFileMgr::OpenFile("data\\main.scm", "rb");
+	int h = CFileMgr::OpenFile(COOP_SCM_FILE_BS, "rb");
 	CFileMgr::Seek(h, CTheScripts::MultiScriptArray[n], 0);
 	CFileMgr::Read(h, (const char*)&CTheScripts::ScriptSpace[SIZE_MAIN_SCRIPT], SIZE_MISSION_SCRIPT);
 	CFileMgr::CloseFile(h);

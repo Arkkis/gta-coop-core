@@ -1959,6 +1959,8 @@ RestartLinkWithGame(void)
 	// a load or new game while linked: carry on by itself (the other side drops the link at once, not after the timeout)
 	SendBye();
 	bool wasHost = isHost && coopState >= COOP_HOSTING, wasGuest = !isHost && coopState >= COOP_JOINING;
+	// the host is gone and the player picked a game of their own: not pulled out of it when the host is back
+	if(coopState == COOP_JOINING && guestWorldIsHosts) wasGuest = false;
 	menuMode = menuPending;
 	menuPending = 0;
 	holdReleased = false;
@@ -1970,6 +1972,7 @@ RestartLinkWithGame(void)
 	// the co-op new game's story held already: its first commands ran before this init (VC's first frame runs the scripts
 	// before the co-op hook), and the first frame's init must not erase that hold
 	if(!menuMode) heldScript = nil;
+	guestStoryAsleep = nil;	// the old game's
 	coopState = COOP_READY;
 	autoRehost = wasHost;
 	autoRejoin = wasGuest;

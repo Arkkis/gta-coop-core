@@ -666,7 +666,10 @@ Hook_DriveTo(void)
 				left = 0;
 			}
 		}
-		if(left > 0) CPad::GetPad(0)->NewState.Cross = driveGas;
+		if(left > 0){
+			CPad::GetPad(0)->NewState.Cross = driveGas;
+			if(int pitch = TestPitch()) CPad::GetPad(0)->NewState.LeftStickY = pitch;	// an aircraft's (COOP_DRIVEPITCH)
+		}
 		// brake, never into reverse; then the handbrake
 		else if(left > -800){
 			if(DotProduct(FindPlayerVehicle()->GetMoveSpeed(), FindPlayerVehicle()->GetForward()) > 0.005f)
