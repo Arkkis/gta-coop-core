@@ -1492,7 +1492,7 @@ PlaceHostCar(void)
 	if(!m || Predicting(m->veh) || m->veh->GetStatus() == STATUS_WRECKED) return;
 	CVector pos(remote.x, remote.y, remote.z), sp = WireVec(remote.vehSpeed),
 		tn = WireVec(remote.vehTurn);
-	if((pos - m->veh->GetPosition()).Magnitude() > 30.0f) return;	// not this car after all (the list's position wins)
+	if((pos - m->veh->GetPosition()).Magnitude() > COOP_HOST_CAR_LOST_M) return;	// not this car after all (the list's position wins)
 	int32 age = Min(300, Max(0, (int32)(NowMs() - remoteAtMs)));
 	CMatrix shown;
 	CVector ssp, stn;

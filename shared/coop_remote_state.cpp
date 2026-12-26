@@ -8,7 +8,7 @@ static const bool noPastRide = TestEnv("COOP_NOPASTRIDE") != nil;	// a passenger
 // ---------------------------------------------------------------- the avatar drawn a moment in the past, between two received states
 // Extrapolating to "now" (position + velocity x age) would overshoot every stop and turn and snap back. Each state packet's ped position,
 // heading and animation set is kept with the time it was valid (remoteAtMs); the avatar shows the time a little behind the newest
-// (how late states arrive, plus their spread and half the packet interval: 60-300 ms): position and
+// (how late states arrive, plus their spread and half the packet interval: 25-300 ms): position and
 // heading interpolated, the animations those of the earlier state carried forward by the time since it. Through a car's entry and exit
 // (and seated) the newest state is used: the car itself is placed at "now".
 // The car the guest drives (and the cars it pushed) is drawn on the host the same way, at the same moment (CarShown): carried forward to "now"
@@ -18,7 +18,7 @@ static const bool noPastRide = TestEnv("COOP_NOPASTRIDE") != nil;	// a passenger
 #define COOP_AV_EMA 0.05f
 #define COOP_AV_DELAY_DEV_W 0.5f
 #define COOP_AV_DELAY_INT_W 0.25f
-#define COOP_AV_DELAY_MIN_MS 40.0f
+#define COOP_AV_DELAY_MIN_MS 25.0f
 #define COOP_AV_DELAY_MAX_MS 300.0f
 // two states of the avatar or its car further apart than WARP_M are a warp (no blending across); a forward vector shorter than NO_MATRIX
 // (squared length) is no matrix; a state is carried forward at its velocity for at most CARRY_MS

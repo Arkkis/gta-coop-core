@@ -1,4 +1,6 @@
 #pragma once
+
+extern bool coopCopsOwned;	// the guest takes the police that are after it (coop_ownership.cpp); a game may switch it off
 #include "coop_channel.h"	// CutKind, for the inline calls of CutEvent below
 
 // Co-op link: unlocked after the first story mission, then one player hosts (F9)
@@ -7,8 +9,9 @@ class CWanted;
 // the two frame rates the link runs at (the host's setting, CoopFps) and the ms between NPC lists at each
 #define COOP_FPS_LOW 30
 #define COOP_FPS_HIGH 60
-#define COOP_LIST_MS_LOW 33u
-#define COOP_LIST_MS_HIGH 16u
+// the NPC list goes every frame: three quarters of a frame at either rate (a whole one skipped the list of a frame that came a little early)
+#define COOP_LIST_MS_LOW 25u
+#define COOP_LIST_MS_HIGH 12u
 // CCoop::SensorWanted(what, value): the wanted-level command a script gave the guest's stand-in. Anything not listed (4) sets
 // IgnoredByEveryone, the final branch.
 enum {
@@ -21,6 +24,9 @@ enum {
 	SENSOR_FBI_REQUIRED = 6,
 	SENSOR_ARMY_REQUIRED = 7
 };
+// a CutType number kept out of coop_channel.h's wire region (CutEv is unchanged; only San Andreas sends it): one of the host's script
+// commands run again on the guest (GameRcEvent)
+static const int CUT_SCRIPT_COMMAND = 203;
 class CCoop
 {
 public:
@@ -113,7 +119,8 @@ public:
 	// always-on log: the player is sent into/out of a car (objective; -1 = SetExitCar) with the caller's offset for addr2line -f -e <binary>
 	static void LogPlayerObjective(int objective, void *from);
 	// the command RunScriptCommand runs now (opcode, ip) and the last mission script launched (a decode fault names them)
-	static int scriptCmd, lastLaunch; static unsigned missionLaunches; static unsigned scriptCmdIp;
+	static int scriptCmd, lastLaunch;	// style-ok: function-static, class members
+	static unsigned missionLaunches, scriptCmdIp;	// style-ok: function-static, class members
 	static void *runningScript;	// host: the script whose command runs now (CRunningScript::ProcessOneCommand)
 	// host: a main-space script the guest's own check started (the safehouse's save) holds the guest's controls, not the host's
 	static bool guestOnlyHold;
@@ -458,6 +465,9 @@ public:
 	static bool SideTimerPrivate(void);	// host: the side mission running is one whose clock and counters only its owner sees (the taxi)
 	// host: this script command is the host's own side job's or shop visit's (its holds are the host's alone)
 	static bool HostSideCommand(void);
+	static bool HostAloneCommand(void);	// host: this script command shows, sounds and holds on the host's side only
+	static bool GuestTaxiCommand(void);	// host: this script command is the guest's own taxi job's
+	static void ScriptBars(bool on);	// host: SWITCH_WIDESCREEN ran: whose letterbox it is
 	static bool CleanupIsGuests(void);	// host: the mission cleanup running now ends the guest's side job: the host's camera is not touched
 	// host: REGISTER_MONEY_MADE_TAXI of a shift two taxi jobs share: the part not registered yet
 	static int32 TaxiMoneyToRegister(int32 shiftTotal);
@@ -576,6 +586,9 @@ public:
 	// host: the running command belongs to a main-space script whose last player check the guest alone passed: its player is the guest
 	// (moves, holds, camera, fade)
 	static bool GuestScript(void);
+	// host: script s asked for its pickup or place; passed by the host (not the guest) at a save point, the sequence is the host's alone
+	static void SavePointCheck(void *script, bool byHost);
+	static bool HostSaving(void);	// host: the running command belongs to the save point the host is in
 	// host, linked, a command of the unique stunt jump script (USJ): 1 the host jumps, 2 the guest, 3 both ride the jump car, 0 not that
 	// script
 	static int StuntJumper(void);

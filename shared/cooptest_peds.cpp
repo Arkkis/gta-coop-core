@@ -103,9 +103,11 @@ Hook_COOP_VITALS(void)
 		static uint32 lastV;
 		if(CoopEvery(lastV, getenv("COOP_VITALSFAST") ? 100 : 1000)){
 			CPlayerPed *vp = FindPlayerPed();
-			printf("[COOP] vitals %s: health %.0f wb %d state %d pos %.0f %.0f %.0f\n",
+			printf("[COOP] vitals %s: health %.0f wb %d state %d pos %.0f %.0f %.0f money %d\n",
 				MyName(), vp->m_fHealth, (int)CWorld::Players[0].m_WBState, vp->m_nPedState, vp->GetPosition().x,
-				vp->GetPosition().y, vp->GetPosition().z);
+				vp->GetPosition().y, vp->GetPosition().z, CWorld::Players[0].m_nMoney);
+			if(FindPlayerVehicle()) printf("[COOP] vitals %s: car colours %d %d\n", MyName(), FindPlayerVehicle()->m_currentColour1,
+				FindPlayerVehicle()->m_currentColour2);
 			if(getenv("COOP_VITALSFAST")){
 				CVehiclePool *vpool = CPools::GetVehiclePool();
 				for(int vi = 0; vi < vpool->GetSize(); vi++){
@@ -1616,12 +1618,21 @@ Hook_COOP_TESTFLAME(void)
 	// test only: the guest's flamethrower fire sweeps the nearest mirrored ped
 	if(getenv("COOP_TESTFLAME") && !isHost && frames >= EnvFrame("COOP_TESTFLAME") && frames < EnvFrame("COOP_TESTFLAME") + 20
 		&& FindPlayerPed()){
-		for(int i = 0; i < COOP_MIRROR_PEDS; i++)
-			if(guest.mirrorPeds[i].ped && PedAlive(guest.mirrorPeds[i].ped)){
-				CVector at = guest.mirrorPeds[i].ped->GetPosition();
-				CShotInfo::AddShot(FindPlayerPed(), COOP_WEAPON_FLAMETHROWER, at - CVector(0.0f, 0.5f, 0.0f), at);
-				break;
+		CPed *near = nil;
+		float best = 1e9f;
+		for(int i = 0; i < COOP_MIRROR_PEDS; i++){
+			CPed *p = guest.mirrorPeds[i].ped;
+			if(!p || !PedAlive(p)) continue;
+			float d = (p->GetPosition() - FindPlayerPed()->GetPosition()).MagnitudeSqr();
+			if(d < best){
+				best = d;
+				near = p;
 			}
+		}
+		if(near){
+			CVector at = near->GetPosition();
+			CShotInfo::AddShot(FindPlayerPed(), COOP_WEAPON_FLAMETHROWER, at - CVector(0.0f, 0.5f, 0.0f), at);
+		}
 	}
 	return false;
 }

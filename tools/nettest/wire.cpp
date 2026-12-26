@@ -88,7 +88,7 @@ TestBlocks(void)
 	uint8 buf[COOP_MAX_PACKET + 16];
 	memset(buf, 0xAA, sizeof(buf));
 	int len = 0;
-	uint8 a[4] = { 1, 2, 3, 4 }, big[300] = { 0 };
+	uint8 a[6] = { 1, 2, 3, 4 }, big[300] = { 0 };
 	CHECK(CoopBlockAdd(buf, 64, &len, 1, a, 4) && len == 6, "a 4-byte block: length %d", len);
 	CHECK(CoopBlockAdd(buf, 64, &len, 200, a, 3) && len == 11, "an unknown tag's block: length %d", len);	// a newer build's
 	CHECK(CoopBlockAdd(buf, 64, &len, 2, a, 0) && len == 13, "an empty block: length %d", len);

@@ -105,11 +105,21 @@ CannonIdOf(CVehicle *v)
 	return (int32)(uintptr)v;
 }
 
+// a vehicle with a water cannon
+static bool
+HasCannon(CVehicle *v)
+{
+#ifdef COOP_MODEL_SWATTANK
+	if(v->GetModelIndex() == COOP_MODEL_SWATTANK) return true;
+#endif
+	return v->GetModelIndex() == COOP_MODEL_FIRETRUCK;
+}
+
 // a fire truck whose cannon has live segments: it sprays now (the state, not the button)
 bool
 FireTruckSprays(CVehicle *v)
 {
-	if(v->GetModelIndex() != COOP_MODEL_FIRETRUCK) return false;
+	if(!HasCannon(v)) return false;
 	for(int k = 0; k < NUM_WATERCANNONS; k++)
 		if(CWaterCannons::aCannons[k].m_nId == CannonIdOf(v))
 			for(int q = 0; q < CWaterCannon::NUM_SEGMENTPOINTS; q++) if(CWaterCannons::aCannons[k].m_abUsed[q]) return true;
@@ -118,5 +128,5 @@ FireTruckSprays(CVehicle *v)
 
 // its gunLR/gunUD are turret or cannon angles
 bool CarHasGun(CVehicle *v) {
-	return v->GetModelIndex() == COOP_MODEL_RHINO || v->GetModelIndex() == COOP_MODEL_FIRETRUCK;
+	return v->GetModelIndex() == COOP_MODEL_RHINO || HasCannon(v);
 }

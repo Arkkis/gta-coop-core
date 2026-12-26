@@ -87,6 +87,7 @@ struct MirrorVeh {
 	uint32 seen;
 	uint8 seenSeq, staleSeq;
 	CPed *occ[COOP_VEH_SEATS];
+	uint16 occLine[COOP_VEH_SEATS];	// the line each seat's ped had in the last list, plus one (0 none): said once however many lists carry it
 	CVector pos, speed, turn;
 	float mat[9];
 	uint32 posTime;
@@ -114,6 +115,18 @@ struct WorldSent {
 	int16 model, flags;
 	float mat[9], pos[3];
 	uint32 at;
+};
+// a car's look (SendDamage, SendOwnedDamage) and a breakable (SendBreakables), by pool slot, as last sent: the partial lists carry only what
+// differs. again: one more send is due, in case that one was lost; at 0: not sent, or out of the list since
+struct DmgSent {
+	NpcDmg d;
+	uint32 at;
+	bool again;
+};
+struct BrkSent {
+	BrkEntry e;
+	uint32 at;
+	bool again;
 };
 // guest, HandlePickPacket: a pickup this game's player collected (not put back while the host still lists it, until then)
 // host, SeatShot: a seated ped (handle) whose shots go as one event at most every 150 ms: the last one's time, the shots since
@@ -290,6 +303,8 @@ struct CoopHost {
 	int numContacts;
 	struct {	// reset at every link start and when the guest restarts (ResetLink): what was compared with the last guest's state
 		bool joinerEventsSent;	// SendCut: GameJoinerEvents ran for this guest
+		uint32 cutSentSeq;	// SendCut: the last script event sent to this guest (between two full sends only later ones go)
+		bool listsWait;	// HostLinkedFrame: the periodic lists of the last frame have not gone (it had no world step)
 		PacketAge ownAge;	// HandleOwnPacket
 		// the newest owned-state packet's send time: an older one (reordered) would pair the wrong samples in the ring
 		uint32 ownSentLast; bool ownSentKnown;
@@ -324,6 +339,8 @@ struct CoopHost {
 		// (a key held when the second job ended must not start another)
 		bool side2Key[2];
 		void *shopVisit;	// RunShopCommand: the shop script the guest is in (stepped on its marker), nil none
+		bool ownBars;	// ScriptBars: the letterbox on now is the host's alone (its shop visit, its stunt jump)
+		void *saveVisit;	// SavePointCheck: the save point's script the host is in, till that script asks for its pickup again; nil none
 		// RunPlayerCheck: the player checks that passed for the guest alone lately (their audit line once each)
 		struct { void *s; uint32 ip; } guestCheck[16]; int guestCheckNext;
 		// RunPlayerCheck: the script whose player check passed last, the frame, and whether the guest passed it (RunKindCheck asks that
@@ -367,6 +384,15 @@ struct CoopHost {
 		SeatClaimSeen guestClaimSeen;	// HostGuestVehicle: the guest's seat claim as last logged ("guest says")
 		// SendWorld: each object as last sent to this guest, the fires' key and when they last went (its partial lists send what differs)
 		WorldSent worldSent[COOP_POOL_SLOTS];
+		DmgSent dmgSent[COOP_POOL_SLOTS];
+		BrkSent brkSent[COOP_POOL_SLOTS];
+		CoopListGate textHeaderGate;	// SendText: the counters and the clock
+		CoopClockWatch textClock;
+		uint32 dmgListAt, brkListAt;	// when either list last went, full or partial
+		CoopListGate pickGate, fxGate, editGate;	// the lists that go whole on a change
+		// each pickup and effect (by array entry) as last looked at, and the changes near a player so far (the gates' keys)
+		uint32 pickSig[NUMPICKUPS], fxSig[MAX_PARTICLEOBJECTS];
+		uint32 pickChanges, fxChanges;
 		uint32 worldKeyFires, worldFiresAt;
 		bool worldFiresKnown;
 		uint32 pedSig[COOP_POOL_SLOTS];	// SendNpcs: each ped (by pool slot) as last sent (anims, state, gait): a change goes out at once
@@ -461,12 +487,12 @@ struct CoopGuest {
 		int pickGoneHead;	// the ring's next entry
 		// HandleFxPacket: this game's own lasting effects (gPObjectArray slot) the host's list does not have, since when (0: listed, not judged)
 		uint32 fxMissSince[MAX_PARTICLEOBJECTS];
-		// ApplyBlipChunk: the host's blip list as each of its three chunks last said (a new host's world starts with none)
+		// ApplyBlipChunk: the host's blip list as each of its chunks last said (a new host's world starts with none)
 		// HandleMiscPacket: the host's game timer less mine (the script timers read the host's), and whether a packet has said it yet
 		int32 clockOffset;
 		bool clockOffsetKnown;
-		MiscBlip blipStage[3][COOP_MISC_BLIPS];
-		int blipStageN[3];	// and how many each holds
+		MiscBlip blipStage[6][COOP_MISC_BLIPS];
+		int blipStageN[6];	// and how many each holds
 		// Reconcile: where my own car was at the last list and when, and when it last jumped by itself (a host warp in flight is then ignored)
 		CVector ownCarSeen;
 		uint32 ownCarSeenAt, ownCarJumpAt;
@@ -485,10 +511,12 @@ struct CoopGuest {
 		float worldClockOff; bool worldClockKnown;
 		// HandleMiscPacket/HandleWorldPacket: the newest seq of each misc part  and of the world lists; clockAt: the last clock-offset
 		// step; ownFadeUntil: the guest's own fade (VC: its walk through an interior door) runs till then, the host's fade waits
-		uint32 miscSeq[MISCPART_LAST + 1], miscHdrSeq, worldSeq, clockAt;
+		uint32 miscSeq[COOP_MISCPART_MAX + 1], miscHdrSeq, worldSeq, clockAt;
 		int fadeDirSeen;
 		uint32 fadeStartAt, ownFadeUntil;
-		bool miscSeqKnown[MISCPART_LAST + 1], miscHdrKnown, worldSeqKnown;
+		bool miscSeqKnown[COOP_MISCPART_MAX + 1], miscHdrKnown, worldSeqKnown;
+		DmgSent dmgSent[COOP_POOL_SLOTS];	// SendOwnedDamage: the cars it owns as last sent, and when a list and a full one last went
+		uint32 dmgListAt, dmgFullAt;
 	} link;
 };
 

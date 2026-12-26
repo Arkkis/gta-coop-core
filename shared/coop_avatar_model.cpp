@@ -108,6 +108,10 @@ static char heldOutfit[24];	// the outfit a seated avatar waits to put on (logge
 int
 AvatarModel(void)
 {
+#ifdef COOP_GAME_AVATAR_MODEL
+	int built = GameAvatarModel();
+	if(built >= 0) return built;
+#endif
 	const char *want = RemoteOutfit();
 	// the other player's skin, in its outfit, when this game has that folder too
 	if(!extraModel[0] && SkinHere(remote.skin)) want = SkinDressed(SkinHere(remote.skin), want);
@@ -191,7 +195,8 @@ DropAvatarLookalikes(void)
 static bool
 ModelReady(int m)	// loaded now (a special model the streaming may have dropped is asked for and waited for)
 {
-	if(m != COOP_MODEL_PLAYER && !CStreaming::HasModelLoaded(m)){
+	// a model the game built itself (SA's clothes) has its clump without the streaming
+	if(m != COOP_MODEL_PLAYER && !CStreaming::HasModelLoaded(m) && !CModelInfo::GetModelInfo(m)->GetRwObject()){
 		CStreaming::RequestModel(m, STREAMFLAGS_DONT_REMOVE | STREAMFLAGS_DEPENDENCY);
 		CTimer::Stop();
 		CStreaming::LoadAllRequestedModels(false);

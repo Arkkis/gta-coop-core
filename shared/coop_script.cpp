@@ -1,4 +1,5 @@
 // What the host's script did, replayed on the guest: cutscenes, on-screen text, garages, blips, stats and saves.
+#include <algorithm>
 #include "coop_internal.h"
 #include "Restart.h"
 #include "Cranes.h"
@@ -12,6 +13,9 @@
 
 static uint32 TextId(uint32 start, const wchar *t);
 static void ApplyCut(const CutEv &e);
+#ifdef COOP_SCRIPTMOVE_SCENE_M
+uint32 sceneFallUntil;	// guest: until then this player is stood on the ground once it has streamed in (ScriptMovesHost's scene move)
+#endif
 static bool ScriptBlur(int t);
 static uint8 hostChecklist[32];	// the guest's copy of the host's checklist (MiscGame.checklist)
 static void GuestGameState(const MiscGame &gm);
@@ -180,7 +184,25 @@ FillTextHeader(TextHeader &h)
 	if(guestJob) CCoop::SwapSideContexts();
 }
 
-// full false (each frame between the full sends): only when a text came or went, so a title shown for a moment (the contact's, cleared by
+static uint32
+Fnv(const void *p, int n)
+{
+	uint32 h = 2166136261u;
+	for(int i = 0; i < n; i++) h = (h ^ ((const uint8*)p)[i])*16777619u;
+	return h;
+}
+
+// host: what of the header is sent on a change: the counters, which clock shows, and that clock starting, stopping or jumping (it ticks on
+// the guest by itself)
+static uint32
+TextHeaderKey(const TextHeader &h)
+{
+	uint32 key = Fnv(&h.timerOff, offsetof(TextHeader, timerVal) - offsetof(TextHeader, timerOff));
+	key = CoopFnv(key, Fnv(&h.counterVal, sizeof(h) - offsetof(TextHeader, counterVal)));
+	return CoopFnv(key, CoopClockKey(host.link.textClock, h.timerOff ? h.timerVal : 0, CTimer::GetTimeInMilliseconds()));
+}
+
+// full false (each frame between the full sends): only when a text came or went or a counter changed, so a title shown for a moment (the contact's, cleared by
 // the mission's opening cutscene within the period) still reaches the guest, and its clearing at the same time
 void
 SendText(bool full)
@@ -196,12 +218,13 @@ SendText(bool full)
 	n = AddGarageText(ent, n, now);
 	uint32 key = (uint32)n;
 	for(int i = 0; i < n; i++) key = key*31u + ent[i].id + ent[i].kind;
-	if(!full && key == host.link.textKeyOut) return;
+	TextHeader h;
+	FillTextHeader(h);
+	bool textChanged = key != host.link.textKeyOut;
+	if(!CoopListGoes(host.link.textHeaderGate, TextHeaderKey(h), full || textChanged, NowMs(), COOP_LIST_GAP_MS)) return;
 	host.link.textKeyOut = key;
 	// four entries are 1468 bytes: a 1400-byte buffer would overrun into the statics after it
 	static uint8 out[sizeof(TextHeader) + COOP_TEXT_MAX*sizeof(TextEntry)];
-	TextHeader h;
-	FillTextHeader(h);
 	// the parts: as many entries each as fit one datagram of the wire limit, at most COOP_TEXT_MAX, at least one; all counted before the first
 	// goes (each part's tag names how many there are)
 	int partFirst[COOP_TEXT_CHANNELS + 1];
@@ -589,16 +612,34 @@ GuestScriptLinkLost(bool restart)
 	CUserDisplay::OnscnTimer.m_bDisabled = false;
 }
 
+// host: what a script does to the host's player alone: its camera, hold, scene loads, purchases and gifts. The model loads and the sounds
+// with a place are the world's
+static bool
+HostKeepsEvent(int type, const CVector *v)
+{
+	if(CCoop::StuntJumper() == 1) return true;
+	bool model = type >= CUT_LOAD_SPECIAL_CHARACTER && type <= CUT_UNLOAD_SPECIAL_CHARACTER;
+	bool placed = type == CUT_CONTINUOUS_SOUND || type == CUT_REMOVE_SOUND
+		|| (type == CUT_ONE_OFF_SOUND && v && (v->x != 0.0f || v->y != 0.0f || v->z != 0.0f));	// 0 0 0: a front-end sound
+	if(CCoop::HostAloneCommand()){
+		if(model || placed) return false;
+		// the doors' script plays a story cutscene too (the strip club's): both see it and hear that it counts
+		return !(CCoop::DoorScript() && (type <= CUT_FINISH_CUTSCENE || type == CUT_MISSION_PASSED_TUNE));
+	}
+	// a main script's gift or price in health and weapons (VC's food stands) is the player's who set it off; a mission's, a rampage's and the
+	// 100% reward (MAIN) are both players'
+	bool gift = type == CUT_GIVE_WEAPON || type == CUT_PLAYER_AMMO || type == CUT_ADD_AMMO || type == CUT_REMOVE_WEAPONS
+		|| type == CUT_PLAYER_HEALTH || type == CUT_PLAYER_ARMOUR || type == CUT_CURRENT_WEAPON;
+	if(!gift || !CCoop::IsHostLinked() || !CCoop::runningScript || CCoop::textFor != 1) return false;
+	const CRunningScript *s = (const CRunningScript*)CCoop::runningScript;
+	return s->m_nIp < SIZE_MAIN_SCRIPT && CGeneral::faststricmp(s->m_abScriptName, "main") != 0;
+}
+
 void
 CCoop::CutEvent(int type, int a, int id, int id2, const CVector *v, const char *name, const CVector *v2, int col)
 {
 	if(guest.guestActive) return;	// recorded before hosting too: a friend who joins mid-cutscene needs its setup
-	if(CCoop::StuntJumper() == 1) return;	// the host's stunt jump camera is the host's screen only
-	// the host's shop visit is the host's alone: its camera, hold and purchases (the keeper's model loads and the counter's sounds are the
-	// world's)
-	if(runningScript && runningScript != host.link.shopVisit && ShopScript(runningScript) && !(type >= 10 && type <= 12)
-		&& !(type >= 24 && type <= 26))
-		return;
+	if(HostKeepsEvent(type, v)) return;
 	if(!cutSession) cutSession = (NowMs() & 0xFFFF) | 1;
 	CutEv &e = cutRing[cutSeq % COOP_CUT_RING];
 	memset(&e, 0, sizeof(e));
@@ -661,8 +702,10 @@ SendCutPart(uint8 *out, CutHeader &h, int n)
 	return n - k;
 }
 
+// host: the script events the guest has not applied. full (each COOP_CUT_MS): all of them again; else, each frame, only those made since the
+// last send, so a camera cut or a sound goes in the frame the script made it. A lost one comes with the next full send
 void
-SendCut(void)
+SendCut(bool full)
 {
 	if(!HavePeer() || !cutSeq) return;
 	static uint8 out[COOP_MAX_PACKET];
@@ -676,6 +719,7 @@ SendCut(void)
 	// resend until the guest says it applied it (a stalled frame or a lost packet must not lose a model request);
 	// a guest that has applied nothing yet is just joining: it only gets the live cutscene and the recent effects
 	bool joining = host.peerCutSession != cutSession || host.peerCutAck == 0;
+	if(joining && !full) return;	// a joiner gets its setup whole
 	if(joining && !host.link.joinerEventsSent){
 		host.link.joinerEventsSent = true;
 		GameJoinerEvents();
@@ -690,10 +734,13 @@ SendCut(void)
 		printf("[COOP] cut events %u-%u were overwritten before the guest applied them: it takes the rest from %u\n", ack + 1, oldest - 1,
 			oldest);
 	}
-	h.base = wrapped ? 0 : ack;
+	// between: from the last one sent on (base tells a guest that missed it to wait for the full send)
+	uint32 from = !full && host.link.cutSentSeq > ack ? host.link.cutSentSeq : ack;
+	if(!full && (from >= cutSeq || from + 1 < oldest)) return;	// nothing new, or more than the ring holds: the full send's
+	h.base = wrapped && full ? 0 : from;
 	for(uint32 q = oldest; q <= cutSeq; q++){	// oldest first
 		int i = (q - 1) % COOP_CUT_RING;
-		if(q <= ack) continue;
+		if(q <= from) continue;
 		int ty = cutRing[i].type;
 		// 130: a police scanner report, 131: projectiles destroyed, 180/181: a lightning burst
 		// 30-32: script textures, kept
@@ -710,6 +757,7 @@ SendCut(void)
 		if(n == COOP_CUT_PER_PACKET) n = SendCutPart(out, h, n);
 	}
 	while(n) n = SendCutPart(out, h, n);
+	if(h.base > host.link.cutSentSeq) host.link.cutSentSeq = h.base;	// SendCutPart: the last one sent
 }
 
 CObject*
@@ -1061,6 +1109,11 @@ CutPlayerEvent(const CutEv &e, char *name)
 			WarpPlayerOutOfCar(me);
 		}
 		pos.z += me->GetDistanceFromCentreOfMassToBaseOfModel();
+#ifdef COOP_SCRIPTMOVE_SCENE_M
+		if(e.a == 1){	// ScriptMovesHost's scene move: the host may be held in the air (a jump from a plane), this player falls from there
+			sceneFallUntil = NowMs() + 15000;
+		}
+#endif
 		me->Teleport(pos);
 		printf("[COOP] warped by the script to %.0f %.0f %.0f\n", pos.x, pos.y, pos.z);
 		break; }
@@ -1127,6 +1180,10 @@ SetMyCarFlag(const CutEv &e)
 {
 	CVehicle *v = FindPlayerVehicle();
 	if(!v) return;
+	if(e.id2 && HandleOfVehicle(v) != e.id2){	// 0: an older host names no car
+		printf("[COOP] script car state for car %d: I drive another one now, dropped\n", e.id2);
+		return;
+	}
 	if(e.type == CUT_CAR_PROOFS){
 		SetCarProofs(v, e.a);
 	}
@@ -1188,7 +1245,7 @@ FixMyCar(void)
 			v->GetUp() = -v->GetUp();
 			v->GetRight() = -v->GetRight();
 		}
-		printf("[COOP] my car repaired in the host's garage\n");
+		printf("[COOP] my car repaired in the host's garage (colours %d %d)\n", v->m_currentColour1, v->m_currentColour2);
 	}else if(v && Predicting(v) && v->IsBike()){
 		v->m_fHealth = 1000.0f;
 		GameFixBike(v);
@@ -1246,6 +1303,7 @@ CutCarEvent(const CutEv &e)
 	// in, 89 Hotring laps and place
 	case CUT_RC_GIVEN: case CUT_RC_ENDED: case CUT_RC_HIT: case CUT_LOAD_MISSION_TEXT: case CUT_CELLPHONE: case CUT_MISSION_CONTACT:
 	case CUT_ATTACH_CHAR_TO_OBJECT: case CUT_DETACH_CHAR_FROM_CAR: case CUT_ARENA_CAR: case CUT_HOTRING_RESULT:
+	case CUT_SCRIPT_COMMAND:
 		GameRcEvent(e);
 		break;
 	// the other game's bike threw its avatar rider: this game's player falls from its copy of the bike
@@ -1728,7 +1786,7 @@ CCoop::MissionCleanupDone(void)
 {
 	if(!isHost || coopState != COOP_LINKED) return;
 	SensorScriptFlagsReset();
-	CutEvent(CUT_CLEAR_MISSION_AUDIO, 0);
+	for(int i = 0; i < ARRAY_SIZE(missionAudioPlayAt); i++) CutEvent(CUT_CLEAR_MISSION_AUDIO, i);	// every slot, as the cleanup does
 	for(int i = 1; i <= COOP_SPECIAL_SLOTS; i++) CutEvent(CUT_UNLOAD_SPECIAL_CHARACTER, i);
 }
 
@@ -1904,6 +1962,9 @@ MissionStartFrame(void)
 MiscDraw drawNow[COOP_MAX_DRAWS], drawSent[COOP_MAX_DRAWS], drawGuest[COOP_MAX_DRAWS];
 int numDrawNow, numDrawSent, numDrawGuest;
 static uint32 drawGuestTime;
+// guest: how long a list of the script's draws or lines stands without a newer one: two floors (4 Hz) lost and it is still there. One that
+// went is told at once (MiscPartKey)
+enum { SCRIPT_DRAW_FRESH_MS = 700 };
 static MiscText textGuest[COOP_MISC_TEXTS];
 static int numTextGuest;
 static uint32 textGuestTime;
@@ -1976,34 +2037,40 @@ static bool miscFloor;	// this call is the 4 Hz one: every part goes
 // relink, and a restarted count would be dropped there as old
 static uint32 miscSeqOut;
 #define MISC_GAME_A ((int)sizeof(MiscGame)/2)	// MiscGame's first half, part 5's bytes
-static uint32 miscKey[MISCPART_LAST + 1], miscSentAt[MISCPART_LAST + 1], hdrKey;
-static bool miscKeyKnown[MISCPART_LAST + 1];
-// the chunks of the host's radar blips (COOP_MISC_BLIPS each: III's 32 go in one, VC's 75 in three)
-static const uint8 blipParts[3] = { MISCPART_BLIPS0, MISCPART_BLIPS1, MISCPART_BLIPS2 };
+static uint32 miscKey[COOP_MISCPART_MAX + 1], miscSentAt[COOP_MISCPART_MAX + 1], hdrKey;
+static bool miscKeyKnown[COOP_MISCPART_MAX + 1];
+// the chunks of the host's radar blips (COOP_MISC_BLIPS each: III's 32 go in one, VC's 75 in three, SA's 175 in six)
+static const uint8 blipParts[6] = { MISCPART_BLIPS0, MISCPART_BLIPS1, MISCPART_BLIPS2, COOP_MISCPART_BLIPS3, COOP_MISCPART_BLIPS4, COOP_MISCPART_BLIPS5 };
 static_assert(NUMRADARBLIPS <= ARRAY_SIZE(blipParts)*COOP_MISC_BLIPS, "the blip chunks cannot carry every radar blip");
 // the guest writes the host's lines into its own IntroTextLines, one per slot
 static_assert(COOP_MISC_TEXTS <= MAX_NUM_INTRO_TEXT_LINES, "more DISPLAY_TEXT lines on the wire than the game has slots");
 #define COOP_MISC_MINGAP 50	// ms between on-change sends of one part
-
-static uint32
-Fnv(const void *p, int n)
-{
-	uint32 h = 2166136261u;
-	for(int i = 0; i < n; i++) h = (h ^ ((const uint8*)p)[i])*16777619u;
-	return h;
-}
 
 // the key of a part's entries with the continuous fields zeroed; false = the part is never sent on change (the 4 Hz floor alone)
 static bool
 MiscPartKey(int part, const uint8 *body, int n, int entrySize, uint32 &key)
 {
 	static uint8 tmp[COOP_MAX_PACKET];
-	if(part == MISCPART_CRANES || part == MISCPART_DRAWS) return false;	// cranes and the script's draws move every frame
+	if(part == MISCPART_CRANES) return false;	// they move every frame
+	// the script's draws: one more, one less or one at another place; not a colour that pulses or a drift
+	if(part == MISCPART_DRAWS){
+		key = 2166136261u;
+		for(int i = 0; i < n; i++){
+			const MiscDraw &d = ((const MiscDraw*)body)[i];
+			key = CoopFnv(CoopFnv(CoopFnv(key, d.type), (uint32)(int32)(d.x*0.25f)), (uint32)(int32)(d.y*0.25f));
+		}
+		return true;
+	}
 	memcpy(tmp, body, n*entrySize);
-	if(part == MISCPART_GARAGES || part == MISCPART_GARAGES2 || part == MISCPART_GARAGES3) for(int i = 0; i < n; i++) ((MiscGarage*)tmp)[i].door = 0.0f;	// the door's position runs at 4 Hz; its state is the change
-	if(part == MISCPART_BLIPS0 || part == MISCPART_BLIPS1 || part == MISCPART_BLIPS2) for(int i = 0; i < n; i++){	// an entity blip follows its entity: the position is not a change
-		MiscBlip &e = ((MiscBlip*)tmp)[i];
-		if(e.type == BLIP_CAR || e.type == BLIP_CHAR || e.type == BLIP_OBJECT) e.x = e.y = e.z = 0.0f;
+	if(part == MISCPART_GARAGES || part == MISCPART_GARAGES2 || part == MISCPART_GARAGES3){
+		// the door's position runs at 4 Hz; its state is the change
+		for(int i = 0; i < n; i++) ((MiscGarage*)tmp)[i].door = 0.0f;
+	}
+	if(std::find(std::begin(blipParts), std::end(blipParts), part) != std::end(blipParts)){
+		for(int i = 0; i < n; i++){	// an entity blip's position is no change
+			MiscBlip &e = ((MiscBlip*)tmp)[i];
+			if(e.type == BLIP_CAR || e.type == BLIP_CHAR || e.type == BLIP_OBJECT) e.x = e.y = e.z = 0.0f;
+		}
 	}
 	if(part == MISCPART_GAME){
 		MiscGame &g = *(MiscGame*)tmp;
@@ -2028,7 +2095,7 @@ SendMiscPart(MiscHeader &h, uint8 *out, int part, int n, int entrySize)	// the e
 	}
 	miscSentAt[part] = now;
 	if(part == MISCPART_GAME){	// in two halves (MISCPART_GAME2 the second): whole it did not fit a 576-byte [net] mtu and never arrived
-		static uint8 half[sizeof(MiscHeader) + sizeof(MiscGame)];
+		static uint8 half[sizeof(MiscHeader) + sizeof(MiscGame)];	// style-ok: function-static, scratch, written before each send
 		const int a = MISC_GAME_A, b = (int)sizeof(MiscGame) - MISC_GAME_A;
 		h.n = 1;
 		h.part = MISCPART_GAME;
@@ -2067,14 +2134,7 @@ FillMiscHeader(MiscHeader &h)
 	h.fadeB = CDraw::FadeBlue;
 	// the host wasted or busted: its fade out and back in is its own, the guest plays on
 	if(CWorld::Players[0].m_WBState != WBSTATE_PLAYING) CCoop::HostOwnFade();
-	// the host's own side job (taxi, paramedic...): the job's script fades are the owner's screen's alone, the other player plays on
-	// (its fare's pickup and delivery fade the owner in single player; the other player's view follows only the job's texts and camera)
-	if(host.inSide && !host.sideAsGuest){
-		h.fade = 0.0f;
-		h.fadeTime = 0.0f;
-		h.fadeDir = 0;
-	}
-	else if(host.ownFade){	// the host's own outfit change: out and back in on the host's screen only
+	if(host.ownFade){	// the host's own (HostAloneCommand at the script's DO_FADE): out and back in on the host's screen only
 		if(!TheCamera.m_bFading && TheCamera.m_fFLOATingFade <= 0.0f && CWorld::Players[0].m_WBState == WBSTATE_PLAYING){
 			host.ownFade = false;
 			if(coopAudit) printf("[COOP] the host's own fade is over\n");
@@ -2107,11 +2167,16 @@ MiscHeaderKey(const MiscHeader &h)
 static void
 SendMiscGarages(MiscHeader &h, uint8 *out)
 {
-	MiscGarage *g = (MiscGarage*)(out + sizeof(h));
+	// (all of them may be more than one packet holds: built aside, sent a part at a time)
+	static MiscGarage all[NUM_GARAGES];	// style-ok: function-static, scratch, rebuilt every call
+	MiscGarage *g = all;
 	int n = 0;
 	for(int i = 0; i < (int)CGarages::NumGarages && i < NUM_GARAGES; i++){
 		CGarage &o = CGarages::aGarages[i];
 		if(!o.IsUsed()) continue;
+#ifdef COOP_GAME_MAP_GARAGES	// more garages than the three parts hold: those near either player
+		if(!GameGarageSent(o) || n >= 3*COOP_MISC_GARAGES) continue;
+#endif
 		MiscGarage &e = g[n++];
 		e.idx = i;
 		e.type = o.m_eGarageType;
@@ -2123,9 +2188,10 @@ SendMiscGarages(MiscHeader &h, uint8 *out)
 	}
 	// in chunks of COOP_MISC_GARAGES, each its own part (a chunk with none is not sent: the guest applies each garage by its index)
 	static const int parts[] = { MISCPART_GARAGES, MISCPART_GARAGES2, MISCPART_GARAGES3 };
+#ifndef COOP_GAME_MAP_GARAGES
 	static_assert(3*COOP_MISC_GARAGES >= NUM_GARAGES, "three garage parts hold them all");
-	static MiscGarage all[NUM_GARAGES];
-	memcpy(all, g, n*sizeof(MiscGarage));
+#endif
+	g = (MiscGarage*)(out + sizeof(h));
 	for(int c = 0; c < 3 && (c == 0 || c*COOP_MISC_GARAGES < n); c++){
 		int k = Min(n - c*COOP_MISC_GARAGES, COOP_MISC_GARAGES);
 		if(k < 0) k = 0;
@@ -2141,7 +2207,7 @@ SendMiscBlips(MiscHeader &h, uint8 *out)
 	// chunks of COOP_MISC_BLIPS go as parts 2, 8 and 9 (VC has 75 slots, too many for one packet). A chunk holds the blips of its own
 	// slots (chunk c: slots c*COOP_MISC_BLIPS on), not a share of one packed list: the guest joins each chunk's last copy, and a packed list
 	// that shifted between two sends showed a blip twice or not at all, and rebuilt every blip (their arrows restarting)
-	static MiscBlip b[NUMRADARBLIPS];
+	static MiscBlip b[NUMRADARBLIPS];	// style-ok: function-static, scratch, rebuilt every call
 	int chunkN[(NUMRADARBLIPS + COOP_MISC_BLIPS - 1) / COOP_MISC_BLIPS] = {};
 	for(int i = 0; i < NUMRADARBLIPS; i++){
 		sRadarTrace &t = CRadar::ms_RadarTrace[i];
@@ -2638,9 +2704,9 @@ ApplyBlipChunk(const uint8 *body, int n)	// chunk c of the host's blips; the who
 	int *stageN = guest.link.blipStageN;
 	memcpy(stage[c], body, n*sizeof(MiscBlip));
 	stageN[c] = n;
-	static MiscBlip all[3*COOP_MISC_BLIPS];
+	static MiscBlip all[ARRAY_SIZE(blipParts)*COOP_MISC_BLIPS];	// style-ok: function-static, scratch, rebuilt every call
 	int total = 0;
-	for(int k = 0; k < 3; k++){
+	for(int k = 0; k < (int)ARRAY_SIZE(blipParts); k++){
 		memcpy(all + total, stage[k], stageN[k]*sizeof(MiscBlip));
 		total += stageN[k];
 	}
@@ -2805,7 +2871,7 @@ WatchLocateMarker(void)
 {
 	CVector me = FindPlayerCoors();
 	uint32 now = NowMs();
-	bool fresh = CoopWithin(now, drawGuestTime, 400);
+	bool fresh = CoopWithin(now, drawGuestTime, SCRIPT_DRAW_FRESH_MS);
 	for(int i = 0; fresh && i < numDrawGuest; i++){
 		MiscDraw &d = drawGuest[i];
 		CVector pos(d.x, d.y, d.z);
@@ -2842,17 +2908,21 @@ ApplyText(const uint8 *body, int n)	// part 6: DISPLAY_TEXT lines
 static void
 ApplyGameHalf(int k, const uint8 *body)
 {
-	if(k == 0) memcpy(gameJoin, body, MISC_GAME_A); else memcpy(gameJoin + MISC_GAME_A, body, sizeof(MiscGame) - MISC_GAME_A);
+	if(k == 0) memcpy(gameJoin, body, MISC_GAME_A);
+	else memcpy(gameJoin + MISC_GAME_A, body, sizeof(MiscGame) - MISC_GAME_A);
 	gameHalf[k] = true;
 	if(!gameHalf[0] || !gameHalf[1]) return;
 	MiscGame gm;
 	memcpy(&gm, gameJoin, sizeof(gm));
 	static bool said;
-	if(!said){ said = true; printf("[COOP] game state from the host (missions passed %d, saves %u)\n", gm.missionsPassed, gm.saveSeq); }
+	if(!said){
+		said = true;
+		printf("[COOP] game state from the host (missions passed %d, saves %u)\n", gm.missionsPassed, gm.saveSeq);
+	}
 	GuestGameState(gm);
 }
-static void ApplyGameA(const uint8 *body, int n) { (void)n; ApplyGameHalf(0, body); }
-static void ApplyGameB(const uint8 *body, int n) { (void)n; ApplyGameHalf(1, body); }
+static void ApplyGameA(const uint8 *body, int) { ApplyGameHalf(0, body); }
+static void ApplyGameB(const uint8 *body, int) { ApplyGameHalf(1, body); }
 
 // The misc packet's parts, each sent as its own packet under the shared header: the entry struct (a packet must hold exactly
 // h.n of them), the most entries a part may carry, and what applies it on the guest.
@@ -2863,6 +2933,9 @@ static const struct { int part; int entrySize; int maxN; void (*apply)(const uin
 	{ MISCPART_BLIPS0, sizeof(MiscBlip), COOP_MISC_BLIPS, ApplyBlipChunk<0> },
 	{ MISCPART_BLIPS1, sizeof(MiscBlip), COOP_MISC_BLIPS, ApplyBlipChunk<1> },
 	{ MISCPART_BLIPS2, sizeof(MiscBlip), COOP_MISC_BLIPS, ApplyBlipChunk<2> },
+	{ COOP_MISCPART_BLIPS3, sizeof(MiscBlip), COOP_MISC_BLIPS, ApplyBlipChunk<3> },
+	{ COOP_MISCPART_BLIPS4, sizeof(MiscBlip), COOP_MISC_BLIPS, ApplyBlipChunk<4> },
+	{ COOP_MISCPART_BLIPS5, sizeof(MiscBlip), COOP_MISC_BLIPS, ApplyBlipChunk<5> },
 	{ MISCPART_SPHERES, sizeof(MiscSphere), MAX_NUM_SCRIPT_SPHERES, ApplySpheres },
 	{ MISCPART_DRAWS, sizeof(MiscDraw), COOP_MAX_DRAWS, ApplyDraws },
 	{ MISCPART_GAME, MISC_GAME_A, 1, ApplyGameA },
@@ -2888,7 +2961,7 @@ HandleMiscPacket(const uint8 *buf, int n)
 	// a reordered older packet would undo a newer fade or door
 	auto fresh = [&](uint32 &last,
 		bool &known){ if(known && !CoopNewer(h.seq, last)) return false; last = h.seq; known = true; return true; };
-	if(h.part != MISCPART_HEADER && h.part > MISCPART_LAST) return;
+	if(h.part != MISCPART_HEADER && h.part > COOP_MISCPART_MAX) return;
 	// every packet carries the host's current header (fade, tint, time scale): it applies as it comes, not at part 0's 4 Hz
 	if(fresh(guest.link.miscHdrSeq, guest.link.miscHdrKnown)) ApplyMiscHeader(h);
 	if(h.part == MISCPART_HEADER) return;
@@ -3013,7 +3086,7 @@ ApplyHostTexts(void)
 {
 	for(int i = 0; i < MAX_NUM_INTRO_TEXT_LINES; i++)
 		CTheScripts::IntroTextLines[i].Reset();
-	if(CoopWithin(NowMs(), textGuestTime, 400))
+	if(CoopWithin(NowMs(), textGuestTime, SCRIPT_DRAW_FRESH_MS))
 		for(int i = 0; i < numTextGuest; i++){
 			MiscText &e = textGuest[i];
 			intro_text_line &t = CTheScripts::IntroTextLines[i];
@@ -3059,11 +3132,11 @@ AuditLocateMarker(uint32 id, const CVector &pos)
 		}
 }
 
-// guest: what the host's script drew last frame (markers, coronas, lights, shadows, rectangles), fresh for 400 ms
+// guest: what the host's script drew last frame (markers, coronas, lights, shadows, rectangles), fresh for SCRIPT_DRAW_FRESH_MS
 static void
 DrawHostScriptDraws(void)
 {
-	if(CoopWithin(NowMs(), drawGuestTime, 400))
+	if(CoopWithin(NowMs(), drawGuestTime, SCRIPT_DRAW_FRESH_MS))
 		for(int i = 0; i < numDrawGuest; i++){
 			MiscDraw &d = drawGuest[i];
 			CVector pos(d.x, d.y, d.z);
@@ -3118,8 +3191,13 @@ MoveGarageDoors(void)
 	for(int i = 0; i < (int)CGarages::NumGarages && i < NUM_GARAGES; i++){
 		CGarage &o = CGarages::aGarages[i];
 		if(!o.IsUsed()) continue;
-		// Garages.cpp's door speeds per time step
+		// CGarage::Update's door speeds per time step
+#ifdef COOP_GAME_DOOR_SPEEDS
+		float openSp, closeSp;
+		GameGarageDoorSpeeds(o, openSp, closeSp);
+#else
 		float openSp = o.m_bRotatedDoor ? 0.015f : 0.035f, closeSp = o.m_bRotatedDoor ? 0.02f : 0.04f;
+#endif
 		float dir = o.m_eGarageState == GS_OPENING ? 1.0f : o.m_eGarageState == GS_CLOSING ? -1.0f : 0.0f;
 		float age = garageDoorGoalAt[i] ? Min(600.0f, (float)(int32)(NowMs() - garageDoorGoalAt[i])) : 0.0f;
 		float top = Max(o.m_fDoorHeight, garageDoorGoal[i]);

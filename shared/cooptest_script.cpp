@@ -726,7 +726,7 @@ Hook_COOP_TESTDESTROYPROJ(void)
 	if(getenv("COOP_TESTDESTROYPROJ") && isHost && host.sensor && !done && frames >= EnvFrame("COOP_TESTDESTROYPROJ")
 		&& frames < EnvFrame("COOP_TESTDESTROYPROJ") + 300){
 		CVector g = host.sensor->GetPosition(), inf = g - CVector(40.0f, 40.0f, 20.0f), sup = g + CVector(40.0f, 40.0f, 20.0f);
-		if(CCoop::GuestProjectileIn(inf.x, sup.x, inf.y, sup.y, inf.z, sup.z)){	// as the command does (control/Script3.cpp)
+		if(CCoop::GuestProjectileIn(inf.x, sup.x, inf.y, sup.y, inf.z, sup.z)){	// as DESTROY_PROJECTILES_IN_AREA does
 			done = true;
 			CProjectileInfo::IsProjectileInRange(inf.x, sup.x, inf.y, sup.y, inf.z, sup.z, true);
 			CCoop::CutEvent(CUT_DESTROY_PROJECTILES, 0, 0, 0, &inf, nil, &sup);
@@ -912,6 +912,7 @@ Hook_COOP_SCRIPTGIVE(void)
 {
 	// test only: GIVE_WEAPON_TO_PLAYER + SET_CURRENT_PLAYER_WEAPON as a mission runs them (a sniper rifle)
 	if(getenv("COOP_SCRIPTGIVE") && frames == EnvFrame("COOP_SCRIPTGIVE")){
+		NoTestScript noScript;
 		CStreaming::RequestModel(CWeaponInfo::GetWeaponInfo(COOP_WEAPON_SNIPERRIFLE)->m_nModelId, STREAMFLAGS_DONT_REMOVE);
 		CStreaming::LoadAllRequestedModels(false);
 		FindPlayerPed()->m_nSelectedWepSlot = TestGiveWeapon(FindPlayerPed(), COOP_WEAPON_SNIPERRIFLE, 20);
@@ -927,6 +928,7 @@ Hook_COOP_SCRIPTPLAYER(void)
 {
 	// test only: the script's weapon/health/armour/ammo/wanted commands for the player, as the commands run them
 	if(getenv("COOP_SCRIPTPLAYER") && frames == EnvFrame("COOP_SCRIPTPLAYER")){
+		NoTestScript noScript;
 		TestGiveWeapon(FindPlayerPed(), COOP_WEAPON_COLT45, 10);
 		CCoop::CutEvent(CUT_GIVE_WEAPON, COOP_WEAPON_COLT45, 10);
 		CCoop::CutEvent(CUT_ADD_AMMO, COOP_WEAPON_COLT45, 25);
@@ -1543,6 +1545,9 @@ Hook_COOP_TESTDEADCHECK(void)
 	return false;
 }
 
+#ifndef COOP_BLIP_ARROW_TYPE
+#define COOP_BLIP_ARROW_TYPE MARKERTYPE_ARROW	// the 3D marker CRadar puts over a blip's entity (SA: its own, coop_game.h)
+#endif
 void
 ListBlips(void)	// test only: this side's radar blips (entity blips with what their handle names now) and the arrows drawn
 {
@@ -1551,7 +1556,7 @@ ListBlips(void)	// test only: this side's radar blips (entity blips with what th
 		printf("[COOP] test: %d blips in use\n", used);
 		{
 			int arrows = 0;
-			for(int i = 0; i < NUM3DMARKERS; i++) arrows += C3dMarkers::m_aMarkerArray[i].m_nType == MARKERTYPE_ARROW;
+			for(int i = 0; i < NUM3DMARKERS; i++) arrows += C3dMarkers::m_aMarkerArray[i].m_nType == COOP_BLIP_ARROW_TYPE;
 			printf("[COOP] test: %d arrow markers drawn\n", arrows);
 		}
 		printf("[COOP] test: friend blip index %d (slot %d)\n",

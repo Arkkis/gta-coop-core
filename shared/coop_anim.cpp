@@ -105,10 +105,13 @@ ReadAnimSet(CPed *p, CoopPacket &out)
 	for(CAnimBlendAssociation *a = RpAnimBlendClumpGetFirstAssociation(p->GetClump()); a
 		&& out.numAnims < COOP_MAX_ANIMS; a = RpAnimBlendGetNextAssociation(a)){
 		if(a->blendAmount < 0.01f && a->blendDelta <= 0.0f) continue;	// on its way out
-		int g = GroupOf(a);
+		int g = GroupOf(a), id = a->animId;
+#ifdef COOP_LOOSE_ANIMS	// SA: a script's anims by block and name (the parachute's), of no group
+		if(g < 0 && (id = GameLooseAnimId(a)) >= 0) g = COOP_ANIM_LOOSE;
+#endif
 		if(g < 0) continue;	// not a ped group's (a cutscene's): nothing the other side could name
 		CoopAnim &e = out.anims[out.numAnims++];
-		e.id = a->animId;
+		e.id = id;
 		e.group = g;
 		e.flags = (a->IsRunning() ? ANIMF_RUNNING : 0) | (a->IsRepeating() ? ANIMF_REPEAT : 0);
 		e.timeMs = (uint16)Clamp(a->currentTime*1000.0f, 0.0f, 65535.0f);
@@ -156,6 +159,9 @@ FirstPersonAim(CPed *p)
 bool
 CrosshairAim(CPed *p)
 {
+#ifdef COOP_GAME_FEEDS_AIM	// San Andreas: GameFeedAim sets bIsAimingGun itself, off while the gun arm is blocked
+	return false;
+#endif
 	if(p->InVehicle() || !CPad::GetPad(0)->GetTarget() || !TheCamera.Cams[TheCamera.ActiveCam].Using3rdPersonMouseCam()) return false;
 	CWeapon *w = p->GetWeapon();
 	return w && w->m_eWeaponType != COOP_WEAPON_UNARMED && !w->IsTypeMelee() && w->m_nAmmoTotal > 0;
@@ -176,6 +182,12 @@ ApplyAnims(CPed *ped, int numAnims, const CoopAnim *anims, int32 ageMs)
 	for(int i = 0; i < n; i++){
 		const CoopAnim &e = anims[i];
 		wanted[i] = nil;
+		CAnimBlendAssociation *a = nil;
+#ifdef COOP_LOOSE_ANIMS
+		if(e.group == COOP_ANIM_LOOSE){
+			if(!(a = GameLooseAnim(ped->GetClump(), e.id))) continue;
+		}else{
+#endif
 		if(e.group >= NUM_ANIM_ASSOC_GROUPS) continue;
 		CAnimBlendAssocGroup *grp = CAnimManager::GetAssocGroup(e.group);
 		// VC: a group streamed with its block, asked for here (the other player's first-person aim holds a rifle's)
@@ -186,7 +198,6 @@ ApplyAnims(CPed *ped, int numAnims, const CoopAnim *anims, int32 ageMs)
 		int idx = GroupIndex(*grp, e.id);	// the group's list starts at its first anim id (bike groups)
 		if(idx < 0) continue;
 		CAnimBlendHierarchy *h = grp->assocList[idx].hierarchy;
-		CAnimBlendAssociation *a = nil;
 		for(CAnimBlendAssociation *c = RpAnimBlendClumpGetFirstAssociation(ped->GetClump()); c && !a; c = RpAnimBlendGetNextAssociation(c))
 			if(c->hierarchy == h && c->blendDelta >= 0.0f) a = c;
 		if(!a){
@@ -195,6 +206,9 @@ ApplyAnims(CPed *ped, int numAnims, const CoopAnim *anims, int32 ageMs)
 			a->callbackType = CAnimBlendAssociation::CB_NONE;	// ours: no engine callback ends it
 			a->callback = nil;
 		}
+#ifdef COOP_LOOSE_ANIMS
+		}
+#endif
 		wanted[i] = a;
 		a->flags = (a->flags & ~(ASSOC_RUNNING | ASSOC_REPEAT | ASSOC_DELETEFADEDOUT | ASSOC_FADEOUTWHENDONE))
 			| ((e.flags & ANIMF_RUNNING) ? ASSOC_RUNNING : 0) | ((e.flags & ANIMF_REPEAT) ? ASSOC_REPEAT : 0);

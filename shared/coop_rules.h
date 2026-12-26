@@ -243,3 +243,52 @@ CoopEveryAt(uint32 now, uint32 &last, int32 ms)
 	last = now;
 	return true;
 }
+
+// ---------------------------------------------------------------- 18. lists sent on change (coop_world.cpp)
+// a list that goes whole when something in it changed and at its own period (full): when it last went, what it was then (a hash or a count of
+// changes), and whether it goes once more, so that one lost packet costs one gap and not a period
+struct CoopListGate {
+	uint32 at, key;
+	bool again;
+};
+inline bool
+CoopListGoes(CoopListGate &g, uint32 key, bool full, uint32 now, int32 gapMs)
+{
+	bool changed = key != g.key;
+	if(!full && (CoopWithin(now, g.at, gapMs) || (!changed && !g.again))) return false;
+	g.again = changed;
+	g.key = key;
+	g.at = now;
+	return true;
+}
+// one entry of a list whose partial form carries only what changed: never sent (at 0) or another look: now; moved, or due its second
+// send: entryMs after its last
+inline bool
+CoopEntryGoes(uint32 now, uint32 at, bool look, bool motion, bool again, int32 entryMs)
+{
+	return !at || look || ((motion || again) && CoopElapsed(now, at) >= entryMs);
+}
+// a mission clock as the text packet's sender watches it, each frame: the key changes when it starts, stops (CLOCK_STILL_MS of game time without
+// a tick) or jumps (further than twice the time passed), not as it ticks
+struct CoopClockWatch {
+	int32 val;
+	uint32 at, tickAt, turns;
+	bool runs;
+};
+enum { CLOCK_STILL_MS = 150, CLOCK_JUMP_MS = 100 };
+inline uint32
+CoopClockKey(CoopClockWatch &w, int32 val, uint32 now)
+{
+	int32 moved = val - w.val, passed = CoopElapsed(now, w.at);
+	if(moved){
+		if(!w.runs || moved > 2*passed + CLOCK_JUMP_MS || moved < -2*passed - CLOCK_JUMP_MS) w.turns++;
+		w.runs = true;
+		w.tickAt = now;
+	}else if(w.runs && CoopElapsed(now, w.tickAt) >= CLOCK_STILL_MS){
+		w.runs = false;
+		w.turns++;
+	}
+	w.val = val;
+	w.at = now;
+	return w.turns;
+}

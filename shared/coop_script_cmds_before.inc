@@ -8,6 +8,9 @@
 		CCoop::CutEvent(CUT_PLAYER_HEADING, (int)(F(1) * 10.0f));
 		s->m_nIp = ip;
 		return 0;
+	case OP_ADD_ONE_OFF_SOUND:	// a front-end sound (at 0 0 0) of the guest's own taxi job: the guest's alone
+		skip = CCoop::GuestTaxiCommand() && F(0) == 0.0f && F(1) == 0.0f && F(2) == 0.0f;
+		break;
 	case OP_REMOVE_SOUND:
 		if(!CPools::GetAudioScriptObjectPool()->GetAt(P[0])) return run(s);
 		break;
@@ -83,7 +86,7 @@
 		farePos = FindPlayerCoors();
 		fareNear = CCoop::SideFareCentre(&farePos);
 		break;
-	// never a second mission over a running one (Script6.cpp); logs the fade status
+	// never a second mission over a running one; logs the fade status
 	case OP_LOAD_AND_LAUNCH_MISSION_INTERNAL:
 		if(!CCoop::MissionLaunchAllowed(s)) skip = true;
 		else CCoop::missionLaunches++;

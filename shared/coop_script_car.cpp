@@ -357,6 +357,13 @@ CCoop::GuestBusted(void)
 	return r;
 }
 
+// GuestFailsMission: the guest's fail held till the mission's cutscene ends: the script, the launch count then, its name, how, when
+static CRunningScript *heldFor;
+static unsigned heldLaunch;
+static char heldName[8];
+static bool heldWasted;
+static uint32 heldAt;
+
 // the plugin's DoDeatharrestCheck stub: the guest wasted or busted fails the mission too
 bool __cdecl
 GuestFailsMission(CRunningScript *s)
@@ -365,11 +372,6 @@ GuestFailsMission(CRunningScript *s)
 	// long as an intro cutscene can (it respawns), so the fail is kept here and fires once the cutscene is over
 	// (another script's check leaves it alone; one held longer than any cutscene runs is stale: its mission ended some other way, and a
 	// mission launched since is a new run, even in the same slot under the same name)
-	static CRunningScript *heldFor;
-	static unsigned heldLaunch;
-	static char heldName[8];
-	static bool heldWasted;
-	static uint32 heldAt;
 	if(heldFor && (!CCoop::IsHostLinked() || (int32)(NowMs() - heldAt) > 300000 || heldLaunch != CCoop::missionLaunches)){
 		printf("[COOP] mission %.8s: the guest's held fail dropped (%s)\n", heldName,
 			heldLaunch != CCoop::missionLaunches ? "a mission was launched since" : "stale");

@@ -220,6 +220,7 @@ WakeGuestStory(void)
 	if(!s) return;
 	for(CRunningScript *a = CTheScripts::pActiveScripts; a; a = a->GetNext())
 		if(a == s && a->m_nWakeTime == 0xFFFFFFFF){	// still the held one (a load since made a new list)
+#ifndef COOP_GAME_MAP_GARAGES	// garages the map files make (SA) stay: the story adds none
 			// the host's garages came from ApplyGarages; clear them before main wakes and adds its own, or aGarages[32] overflows
 			if(CGarages::NumGarages){
 				printf("[COOP] clearing %u host garages before the held story wakes\n",
@@ -227,6 +228,7 @@ WakeGuestStory(void)
 				CGarages::NumGarages = 0;
 				memset(CGarages::aGarages, 0, sizeof(CGarages::aGarages));
 			}
+#endif
 			printf("[COOP] hosting: the held story %s wakes\n", a->m_abScriptName);
 			a->m_nWakeTime = 0;
 			return;
@@ -1351,21 +1353,42 @@ struct TimedSend {
 	void (*send)(bool full);
 };
 
+// host: what the script drew since the last call is what the guest is sent
+static void
+TakeScriptDraws(void)
+{
+	if(!isHost) return;
+	if(drawLog){
+		static int framesWith, framesAll;
+		static uint32 said;
+		framesAll++;
+		if(numDrawNow) framesWith++;
+		if(CoopEvery(said, 1000)){
+			printf("[COOP] draw log: %d of %d frames had script draws (last frame %d)\n", framesWith, framesAll, numDrawNow);
+			framesWith = framesAll = 0;
+		}
+	}
+	memcpy(drawSent, drawNow, numDrawNow*sizeof(MiscDraw));
+	numDrawSent = numDrawNow;
+	numDrawNow = 0;
+}
+
 // host, linked: the periodic lists in this order, each a full send at its own period from its last one
 static void
 HostTimedSends(uint32 now)
 {
 	const TimedSend sends[] = {
-		{&host.link.lastCutSend, COOP_CUT_MS, false, [](bool){ SendCut(); }},
+		{&host.link.lastCutSend, COOP_CUT_MS, true, SendCut},	// in between: the events made since the last send
 		{&host.link.lastMiscSend, COOP_MISC_MS, true, SendMisc},	// in between: the parts whose key changed
 		{&host.link.lastTextSend, COOP_TEXT_MS, true, SendText},	// in between: a text that came or went
-		{&host.link.lastPickSend, COOP_PICK_MS, false, [](bool){ SendPickups(); }},
-		{&host.link.lastFxSend, COOP_FX_MS, false, [](bool){ SendFx(); }},
-		{&host.link.lastEditSend, COOP_EDIT_MS, false, [](bool){ SendEdits(); }},
-		{&host.link.lastDmgSend, COOP_DMG_MS, false, [](bool){ SendDamage(); }},
+		{&host.link.lastPickSend, COOP_PICK_MS, true, SendPickups},
+		{&host.link.lastFxSend, COOP_FX_MS, true, SendFx},
+		{&host.link.lastEditSend, COOP_EDIT_MS, true, SendEdits},
+		{&host.link.lastDmgSend, COOP_DMG_MS, true, SendDamage},
 		{&host.link.lastWorldSend, COOP_WORLD_MS, true, SendWorld},	// in between: the objects and fires that changed
-		{&host.link.lastBrkSend, COOP_BRK_MS, false, [](bool){ SendBreakables(); }},
+		{&host.link.lastBrkSend, COOP_BRK_MS, true, SendBreakables},
 	};
+	TakeScriptDraws();
 	for(const TimedSend &s : sends){
 		bool due = !*s.clock || CoopElapsed(now, *s.clock) >= s.periodMs;
 		if(due) *s.clock = now;
@@ -1373,7 +1396,7 @@ HostTimedSends(uint32 now)
 	}
 }
 
-// host, linked, each frame: the guest's car and stand-in, then the periodic lists (the state packet and the NPC list go out in PostWorld)
+// host, linked, each frame: the guest's car and stand-in (the periodic lists, the state packet and the NPC list go out in PostWorld)
 static void
 HostLinkedFrame(uint32 now)
 {
@@ -1393,7 +1416,9 @@ HostLinkedFrame(uint32 now)
 	UpdateSensor();
 	CoopTest::HostLinked();
 	GuestAdrenalineSlow();
-	HostTimedSends(now);
+	// the last frame had no world step (paused, a scene loading): its lists go now, the link lives on them
+	if(host.link.listsWait) HostTimedSends(now);
+	host.link.listsWait = true;
 }
 
 // guest, linked, each frame: enter the host world, its locks, then the blocks above in the order they ran inside Process
@@ -1500,22 +1525,7 @@ FramePrelude(void)
 	// a scripted scene (the script's camera, which the guest copies) counts too: Four Iron's golfers 330 m off were never sent
 	cutCenterOn = isHost && (CCutsceneMgr::IsRunning() || !TheCamera.m_bLookingAtPlayer);
 	if(cutCenterOn) cutCenter = TheCamera.GetPosition();
-	if(isHost && drawLog){
-		static int framesWith, framesAll;
-		static uint32 said;
-		framesAll++;
-		if(numDrawNow) framesWith++;
-		if(CoopEvery(said, 1000)){
-			printf("[COOP] draw log: %d of %d frames had script draws (last frame %d)\n", framesWith, framesAll, numDrawNow);
-			framesWith = framesAll = 0;
-		}
-	}
-	// what the script drew in the last frame
-	if(isHost){
-		memcpy(drawSent, drawNow, numDrawNow*sizeof(MiscDraw));
-		numDrawSent = numDrawNow;
-		numDrawNow = 0;
-	}
+	if(coopState != COOP_LINKED) TakeScriptDraws();	// linked: with the lists, after the scripts ran
 }
 
 // the .ini's co-op settings, once: at the main menu's first frame where the plugin calls FramerateLock there, else at the first game frame
@@ -2122,10 +2132,15 @@ CCoop::PostWorld(void)
 	CoopPluginsFrame(COOP_POINT_BEFORE_SEND);
 	uint32 now = NowMs();
 	if(coopState == COOP_LINKED) PaceFrame(now);
+	// after the scripts and the world step, like the positions: sent at the frame's start, what a script did waited a whole frame
+	if(isHost && coopState == COOP_LINKED){
+		host.link.listsWait = false;
+		HostTimedSends(now);
+	}
 	SendDue(now);
 	OwnFrame();
 	SendOwned();
-	if(!isHost) GuestPickupSnapshot();	// last before CPickups::Update (Game.cpp): what a pickup gives is measured against it
+	if(!isHost) GuestPickupSnapshot();	// last before CPickups::Update: what a pickup gives is measured against it
 	if(isHost && coopState == COOP_LINKED){
 		uint32 &lastNpcSend2 = host.link.lastNpcSend;
 		// the list every frame at the 60 fps setting: things near the guest at 60 Hz (else they wait up to 33 ms for the next list), the far

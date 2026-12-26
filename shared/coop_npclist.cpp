@@ -515,8 +515,9 @@ PlaceMirrorFromList(MirrorVeh *m, const NpcVeh &nv, bool created)
 	if(Predicting(m->veh))
 		Reconcile(m->veh, nv.mat, &nv.x, nv.sp, guest.npcAgeMs, nv.colours, (nv.vflags & NVF_WARPED) != 0, (nv.vflags & NVF_SCRIPT) != 0);
 	// the car the host drives: its pose and speed come from the 60 Hz state packet (PlaceHostCar); this older list sample would pull it
-	// back and forth
-	else if((nv.vflags & NVF_HOSTDRIVES) && !created && haveRemote && remote.vehModel >= 0){
+	// back and forth. Only a copy too far off for that (the host's car was moved) is placed from the list
+	else if((nv.vflags & NVF_HOSTDRIVES) && !created && haveRemote && remote.vehModel >= 0
+		&& (CVector(nv.x, nv.y, nv.z) - m->veh->GetPosition()).Magnitude() <= COOP_HOST_CAR_LOST_M){
 		SetColours(m->veh, nv.colours);
 	}else if(m->localUntil){	// hit by this guest's car a moment ago: its own physics here (the colours still)
 		SetColours(m->veh, nv.colours);
@@ -681,7 +682,10 @@ SyncSeats(MirrorVeh *m, const NpcVeh &nv, const ListSeats &s, uint32 now)
 		// a script's "cannot be shot in its vehicle": the shooter's game decides, so the copy needs it
 		if(m->occ[k]) CoopOccShield(m->occ[k], (s.occState[k] & OCC_SHIELD) != 0);
 		// a seated ped's line (a driver's insult, a passenger's scream): said here once, the engine's own distance rules
-		if(m->occ[k] && s.crew.sound[k] != SOUND_NO_SOUND && s.crew.sound[k] < SOUND_TOTAL_SOUNDS){
+		uint16 line = s.crew.sound[k] < SOUND_TOTAL_SOUNDS && s.crew.sound[k] != SOUND_NO_SOUND ? s.crew.sound[k] + 1 : 0;
+		bool fresh = line && line != m->occLine[k];
+		m->occLine[k] = line;
+		if(m->occ[k] && fresh){
 			m->occ[k]->Say(s.crew.sound[k]);
 			// always on: seated speech is rare (a line every few seconds at most)
 			printf("[COOP] mirror ped %d says %d in car %d seat %d\n", s.occId[k], s.crew.sound[k], m->id, k);
@@ -1176,6 +1180,9 @@ NpcDue(CEntity *e, int id, float nearDist)
 }
 
 static uint16 pedSoundSnap[COOP_POOL_SLOTS];
+// how many more lists carry it, so that one lost packet does not lose the line. The receiver says a line once while the lists go on naming it
+enum { COOP_PED_LINE_SENDS = 3 };
+static uint8 pedSoundSends[COOP_POOL_SLOTS];
 static bool pedSoundSnapClear;	// the table set to no line (it starts as zeros, and 0 is a sound)
 // the line a ped still has queued from an earlier frame: taken once. A ped the step does not process keeps its line queued (four peds
 // sent sound 103 every list for minutes, 8000 audit lines in one host log); the copy says it once anyway (MirrorPed lastSound)
@@ -1189,6 +1196,22 @@ NewPedLine(int slot, uint16 sound)
 	}
 	pedSoundHeld[slot] = sound;
 	return true;
+}
+static void
+QueuePedLine(int slot, uint16 sound)
+{
+	pedSoundSnap[slot] = sound;
+	pedSoundSends[slot] = COOP_PED_LINE_SENDS;
+}
+// the line for this list's entry of a ped. again: the receiver takes a repeated one for the same line (else it goes once)
+static uint16
+TakePedLine(int slot, bool again)
+{
+	uint16 sound = pedSoundSnap[slot];
+	if(sound == SOUND_NO_SOUND) return sound;
+	if(again && pedSoundSends[slot] > 1) pedSoundSends[slot]--;
+	else pedSoundSnap[slot] = SOUND_NO_SOUND;
+	return sound;
 }
 void
 // host, before the world step: each ped's queued line this frame (CPed::Say sets it, the step's audio processing clears it)
@@ -1206,7 +1229,7 @@ SnapPedSounds(void)
 		for(int i = 0; i < COOP_MIRROR_PEDS; i++){
 			MirrorPed *m = &guest.mirrorPeds[i];
 			if(m->ped && m->owned && NewPedLine(PedSlot(m->ped), m->ped->m_queuedSound)){
-				pedSoundSnap[PedSlot(m->ped)] = m->ped->m_queuedSound;
+				QueuePedLine(PedSlot(m->ped), m->ped->m_queuedSound);
 				n++;
 			}
 		}
@@ -1218,7 +1241,7 @@ SnapPedSounds(void)
 		CPed *p = pp->GetSlot(i);
 		if(!p) pedSoundSnap[i] = pedSoundHeld[i] = SOUND_NO_SOUND;
 		else if(NewPedLine(i, p->m_queuedSound)){
-			pedSoundSnap[i] = p->m_queuedSound;
+			QueuePedLine(i, p->m_queuedSound);
 			n++;
 		}
 	}
@@ -1259,11 +1282,8 @@ FillNpcPed(CPed *p, NpcPed &e)
 	if(CoopPedGameBit(p)) e.entryBits |= ENTRY_GAME;
 	if(p->bDontDragMeOutCar) e.flags |= NPF_NODRAG;
 	// what it queued to say this frame, taken before the world step (the step consumes it; the list goes out after)
-	{
-		uint16 &snap = pedSoundSnap[PedSlot(p)];
-		e.sound = isHost || pedSoundSnapClear ? snap : (uint16)SOUND_NO_SOUND;
-		snap = SOUND_NO_SOUND;
-	}
+	// (a guest without COOP_FEAT_LINES_AGAIN tells a repeat on foot too, by MirrorPed.lastSound)
+	e.sound = isHost || pedSoundSnapClear ? TakePedLine(PedSlot(p), isHost || (WireCommon() & COOP_FEAT_LINES_AGAIN)) : (uint16)SOUND_NO_SOUND;
 	if(coopAudit && e.sound != SOUND_NO_SOUND) printf("[COOP] ped %d says %d (sent)\n", e.id, e.sound);
 	e.moveState = p->m_nMoveState;
 	// no move state (a gang member walking or running while it shoots, PED_ATTACK), or stopped while its run still carries it (a worker
@@ -1393,10 +1413,8 @@ FillNpcCrew(CVehicle *v, NpcCrew &c)
 		c.sound[k] = SOUND_NO_SOUND;
 		// the line it queued since the last list that carried this car (SnapPedSounds); a ped on foot goes in its own entry
 		if(o && !o->IsPlayer()){
-			uint16 &snap = pedSoundSnap[PedSlot(o)];
-			if(snap != SOUND_NO_SOUND){
-				c.sound[k] = snap;
-				snap = SOUND_NO_SOUND;
+			c.sound[k] = TakePedLine(PedSlot(o), (WireCommon() & COOP_FEAT_LINES_AGAIN) != 0);
+			if(c.sound[k] != SOUND_NO_SOUND){
 				any = true;
 				if(coopAudit) printf("[COOP] seated ped %d says %d (sent with car %d)\n", CPools::GetPedRef(o), c.sound[k], c.id);
 			}

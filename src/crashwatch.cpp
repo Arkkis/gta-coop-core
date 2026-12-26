@@ -436,7 +436,10 @@ BesideLog(char *out, size_t size, const char *log, const char *file)
 	snprintf(name, size - (name - out), "%s", file);
 }
 
-struct GameWindowFind { DWORD pid; HWND w; };
+struct GameWindowFind {
+	DWORD pid;
+	HWND w;
+};
 static BOOL CALLBACK
 FindGameWindow(HWND w, LPARAM lp)
 {

@@ -29,7 +29,9 @@ static void ValidateOwned(void);
 // that at the shown moment (ApplyOwned, as it places the guest's car) with its own AI off (IsMirrorPed is true on the host for it).
 // Given back (or silent for a second, or refused), the host's entity resumes where the guest left it.
 // a mirror never carries the host's bIsLawEnforcer
-static bool CopCarModel(int model) {
+bool coopCopsOwned = true;	// false where the guest's engine cannot drive a cop's pursuit: the host runs every cop (coop.h)
+
+bool CopCarModel(int model) {
 	return model == COOP_MODEL_POLICE || model == COOP_MODEL_ENFORCER || model == COOP_MODEL_RHINO || model == COOP_MODEL_BARRACKS
 		|| model == COOP_MODEL_FBICAR || CoopCopCarToo(model);
 }
@@ -387,7 +389,10 @@ ResumePedTask(CPed *ped, const PedTask &t)
 	// one outside the lists (a car to follow, an object, a route...): its target or route did not come, so it is dropped
 	else if(cls < 0){
 		static bool said;
-		if(!said){ said = true; printf("[COOP] owner: objective %d does not carry over: dropped (said once)\n", t.objective); }
+		if(!said){
+			said = true;
+			printf("[COOP] owner: objective %d does not carry over: dropped (said once)\n", t.objective);
+		}
 	}
 	// a target this side does not have: the objective is dropped
 	else if(cls){
@@ -600,7 +605,8 @@ HandleOwnPacket(const uint8 *buf, int n)
 		CoopHost::OwnedEnt *o = FindOwnedById(np.id, false);
 		if(!o || !o->pm.ped) continue;
 		// its line on the guest (an owned ped's speech is the guest's engine's): said here once, as a mirror's
-		if(np.sound != SOUND_NO_SOUND && np.sound < SOUND_TOTAL_SOUNDS){
+		// (the guest puts it in a few packets: COOP_PED_LINE_SENDS)
+		if(np.sound != SOUND_NO_SOUND && np.sound < SOUND_TOTAL_SOUNDS && !(o->haveState && o->np.sound == np.sound)){
 			o->pm.ped->Say(np.sound);
 			printf("[COOP] owned ped %d says %d (from the guest)\n", np.id, np.sound);	// always on: a line every few seconds at most
 		}
@@ -1214,7 +1220,7 @@ OwnRules(void)
 					(int)m->owned, wanted, predVeh != nil);
 			}
 		}
-		if(!m->owned && predVeh && chasing && !m->giveBackUntil && CoopTakeCop(wanted != 0, d, 40.0f, hostWanted, dh)){
+		if(coopCopsOwned && !m->owned && predVeh && chasing && !m->giveBackUntil && CoopTakeCop(wanted != 0, d, 40.0f, hostWanted, dh)){
 			if(RequestOwnVeh(m)){
 				m->autoOwned = 1;
 				for(int k = 0; k < COOP_VEH_SEATS; k++) if(m->occ[k]){
@@ -1253,11 +1259,11 @@ OwnRules(void)
 		bool hostTakes = CoopHostTakes(m->hostNearerSince, m->owned && m->autoOwned == 1 && cop && CoopHostNearer(hostWanted, dh, d), now);
 		// phase 3: in my car's path (within 30 degrees of its heading: a 60 degree cone), my car moving over 5 m/s: its dive or fall is my engine's
 		bool ahead = predVeh && mySpeed > 5.0f && d > 0.1f && DotProduct(rel, fwd) > d*COOP_AHEAD_COS;
-		if(!m->owned && cop && !m->ped->bInVehicle && !m->giveBackUntil && !m->ped->DyingOrDead()
+		if(coopCopsOwned && !m->owned && cop && !m->ped->bInVehicle && !m->giveBackUntil && !m->ped->DyingOrDead()
 			&& CoopTakeCop(wanted != 0, d, 30.0f, hostWanted, dh)){
 			if(RequestOwn(m)) m->autoOwned = 1;
 		}
-		else if(!m->owned && ahead && d < 25.0f && !m->ped->bInVehicle && !m->giveBackUntil && !m->ped->DyingOrDead()){
+		else if((coopCopsOwned || !cop) && !m->owned && ahead && d < 25.0f && !m->ped->bInVehicle && !m->giveBackUntil && !m->ped->DyingOrDead()){
 			if(RequestOwn(m)) m->autoOwned = 2;
 		}
 		else if(m->owned && m->autoOwned

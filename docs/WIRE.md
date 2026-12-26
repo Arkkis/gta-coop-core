@@ -80,8 +80,14 @@ static part comes. An entry whose number is newer than the kept part's is placed
 pacing (`PacedSelect`) counts an entry's static part when it is likely due.
 The guest's owned-entity packet (`own`) carries its cars as the list's compact record (`NpcVehWire`, 100 bytes; `NpcVeh` was 136).
 The event channel's queue and window are 256 (`COOP_EVENT_QUEUE`, was 64).
-An event goes again only a round trip (`rttMs`) after it last went (`EventChannel::Sent`): a resend before its ack could be back only cost
-bytes.
+A new event goes in two packets in a row, so one lost packet costs a frame and not a round trip; after that it goes again only a round trip
+(`rttMs`) after it last went (`EventChannel::Fill`, `Sent`). The second copy only takes room that no new event needs.
+Feature bit 8 (`COOP_FEAT_LINES_AGAIN`): the receiver plays a line of a ped in a car, and of the guest's own peds, once however often it
+comes, so it goes in `COOP_PED_LINE_SENDS` lists; a side without the bit gets it once. A ped on foot told a repeat before the bit too.
+`BrkHeader.pad` is `BRK_LIST_PARTIAL` (1) in a list that carries only what changed: such a list never puts an unlisted object back. A guest
+that does not know it puts one back 1.5 s after the last list that named it: the full list comes every `COOP_BRK_MS` (500 ms) for that.
+The script's car events (`CUT_CAR_FLAG`, `CUT_CAR_HEALTH`, `CUT_CAR_PROOFS`) carry the host's car handle in `id2`; the guest skips one that
+names another car than its own. 0 (an older host) names none.
 
 ## Bye
 `bye` (`COOP_BYE_MAGIC`, `ByeHeader`: the head alone) goes 3 times, unreliable, when the player disconnects, loads or starts a game,

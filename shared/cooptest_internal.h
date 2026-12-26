@@ -164,3 +164,10 @@ HookFn Hook_COOP_POPLOG, Hook_COOP_DROPLINK, Hook_COOP_HOSTSKIP, Hook_COOP_WORLD
 	Hook_COOP_PRESAVE, Hook_COOP_CHEATSWITCHES, Hook_COOP_DISCONNECT, Hook_COOP_PAUSENEWGAME, Hook_COOP_TESTRESTART, Hook_COOP_WORLDOFF,
 	Hook_COOP_LATTEST, Hook_COOP_TESTSAVE;
 }	// namespace CoopTest
+// test only: a hook runs after the scripts, so the last one that ran is not who sends its events (HostKeepsEvent asks it)
+struct NoTestScript
+{
+	void *was;
+	NoTestScript(void) : was(CCoop::runningScript) { CCoop::runningScript = nil; }
+	~NoTestScript(void) { CCoop::runningScript = was; }
+};

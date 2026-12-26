@@ -158,12 +158,37 @@ GuestOwnPickup(int model, int type, int32 ammo, const CVector &pos)
 	printf("[COOP] own pickup: %s (ammo %d) at %.0f %.0f %.0f\n", CModelInfo::GetModelInfo(model)->GetModelName(), ammo, pos.x, pos.y, pos.z);
 }
 
+// host: pickups made, taken, removed or changed near a player since the last look, counted. (By array entry, not by what the list holds: a
+// player on the move brings others into range all the time, which the timed list is soon enough for)
+static uint32
+CountPickChanges(const CVector &me, const CVector &other)
+{
+	for(int i = 0; i < NUMPICKUPS; i++){
+		const CPickup &p = CPickups::aPickUps[i];
+		uint32 sig = 0;
+		if(p.m_eType != PICKUP_NONE && !p.m_bRemoved && !IsOwnPick(hostOwnPick, i)){
+			WorldPick e;
+			FillPick(e, p);
+			e.extra = e.extra != 0;	// (an asset's revenue grows all the time: only paid out or not)
+			sig = 2166136261u;
+			for(const uint8 *b = (const uint8*)&e; b < (const uint8*)(&e + 1); b++) sig = CoopFnv(sig, *b);
+			sig |= 1;
+		}
+		if(sig == host.link.pickSig[i]) continue;
+		host.link.pickSig[i] = sig;
+		if(NearerPlayerDist2(p.m_vecPos, me, other) <= COOP_PICK_RANGE_M*COOP_PICK_RANGE_M || NearCutscene(p.m_vecPos))
+			host.link.pickChanges++;
+	}
+	return host.link.pickChanges;
+}
+
 void
-SendPickups(void)
+SendPickups(bool full)
 {
 	if(!HavePeer() || !FindPlayerPed()) return;
 	CVector me = FindPlayerCoors();
 	CVector other(remote.x, remote.y, remote.z);
+	if(!CoopListGoes(host.link.pickGate, CountPickChanges(me, other), full, NowMs(), COOP_LIST_GAP_MS)) return;
 	float r2 = COOP_PICK_RANGE_M*COOP_PICK_RANGE_M;
 	WorldPick pk[COOP_PICK_PER_PACKET];
 	int n = 0;
@@ -367,7 +392,7 @@ HandlePickPacket(const uint8 *buf, int n)
 }
 
 // guest: its player's health, armour and weapons just before CPickups::Update (GuestPickupSnapshot at the end of PostWorld, the call
-// before it in Game.cpp; again after each take, for two in one frame). What a take gave is the difference, sent with it, so the host
+// before it in CGame::Process; again after each take, for two in one frame). What a take gave is the difference, sent with it, so the host
 // can give a pickup to whoever took it first: the guest's take of one the host had already given away comes back (EV_TAKEBACK).
 // A value of one frame, not per-link state: a snapshot from another frame is never used
 static struct { bool valid; uint32 frame; float health, armour; int32 type[COOP_WEAPON_SLOTS], ammo[COOP_WEAPON_SLOTS]; } pickSnap;
@@ -642,12 +667,33 @@ PersistentFx(int t)
 		|| t == POBJECT_BIG_FIRE || t == POBJECT_DRY_ICE || t == POBJECT_DRY_ICE_SLOWMOTION;
 }
 
+// host: effects started, removed or changed near a player since the last look, counted (as CountPickChanges). A drifting one is no change:
+// its place is taken to 4 m
+static uint32
+CountFxChanges(const CVector &me, const CVector &other)
+{
+	for(int i = 0; i < MAX_PARTICLEOBJECTS; i++){
+		CParticleObject &po = gPObjectArray[i];
+		uint32 sig = 0;
+		CVector pos = po.GetPosition();
+		if(po.m_nState != POBJECTSTATE_FREE && PersistentFx(po.m_Type)){
+			sig = CoopFnv(CoopFnv(2166136261u, po.m_Type), po.m_bRemove);
+			sig = CoopFnv(CoopFnv(sig, (uint32)(int32)(pos.x*0.25f)), (uint32)(int32)(pos.y*0.25f)) | 1;
+		}
+		if(sig == host.link.fxSig[i]) continue;
+		host.link.fxSig[i] = sig;
+		if(NearerPlayerDist2(pos, me, other) <= COOP_FX_RANGE_M*COOP_FX_RANGE_M || NearCutscene(pos)) host.link.fxChanges++;
+	}
+	return host.link.fxChanges;
+}
+
 void
-SendFx(void)
+SendFx(bool full)
 {
 	if(!HavePeer() || !FindPlayerPed()) return;
 	CVector me = FindPlayerCoors();
 	CVector other(remote.x, remote.y, remote.z);
+	if(!CoopListGoes(host.link.fxGate, CountFxChanges(me, other), full, NowMs(), COOP_LIST_GAP_MS)) return;
 	float r2 = COOP_FX_RANGE_M*COOP_FX_RANGE_M;
 	WorldFx fx[COOP_FX_PER_PACKET];
 	int n = 0;
@@ -851,11 +897,26 @@ FindMapEntity(int model, const CVector &pos, float radius, bool forVisibility)
 	return best;
 }
 
+// host: the script's swaps and hidden things, hashed (each frame: the entities are not looked into, only named)
+static uint32
+EditsKey(void)
+{
+	uint32 key = 2166136261u;
+	for(int i = 0; i < MAX_NUM_BUILDING_SWAPS; i++){
+		const tBuildingSwap &b = CTheScripts::BuildingSwapArray[i];
+		key = CoopFnv(key, (uint32)(uintptr_t)b.m_pBuilding);
+		if(b.m_pBuilding) key = CoopFnv(CoopFnv(key, b.m_nOldModel), b.m_nNewModel);
+	}
+	for(int i = 0; i < MAX_NUM_INVISIBILITY_SETTINGS; i++) key = CoopFnv(key, (uint32)(uintptr_t)CTheScripts::InvisibilitySettingArray[i]);
+	return key;
+}
+
 // host: what the script has swapped or hidden
 void
-SendEdits(void)
+SendEdits(bool full)
 {
 	if(!HavePeer()) return;
+	if(!CoopListGoes(host.link.editGate, EditsKey(), full, NowMs(), COOP_LIST_GAP_MS)) return;
 	static WorldEdit edits[MAX_NUM_BUILDING_SWAPS + MAX_NUM_INVISIBILITY_SETTINGS];
 	int n = 0;
 	for(int i = 0; i < MAX_NUM_BUILDING_SWAPS; i++){
@@ -1263,22 +1324,53 @@ Disturbed(CObject *o)
 		|| Abs(o->GetUp().z - o->m_objectMatrix.GetUp().z) > 0.02f;
 }
 
+// BrkHeader.pad: a list of what changed only (0, an older host too: the full one). An older guest does not look: it puts a thing back 1.5 s
+// after the last list that named it, and the full list comes twice a second
+enum { BRK_LIST_PARTIAL = 1 };
+
+// host: one more list to go: the entries a partial one is for (the full one: all), noted as sent; how many
+static int
+FilterBreakables(BrkEntry *ent, const int *slot, int n, bool full, uint32 now)
+{
+	int kept = 0;
+	for(int i = 0; i < n; i++){
+		BrkSent &s = host.link.brkSent[slot[i]];
+		const BrkEntry &e = ent[i];
+		bool look = e.flags != s.e.flags || e.model != s.e.model || memcmp(e.key, s.e.key, sizeof(e.key));
+		bool motion = (e.flags & BRK_MOVING) || memcmp(e.pos, s.e.pos, sizeof(e.pos)) || memcmp(e.mat, s.e.mat, sizeof(e.mat));
+		if(!full && !CoopEntryGoes(now, s.at, look, motion, s.again, COOP_ENTRY_MS)) continue;
+		s.again = !s.at || look;
+		s.e = e;
+		s.at = now;
+		ent[kept++] = e;	// (kept <= i)
+	}
+	return kept;
+}
+
+// host: the map objects near the guest that are knocked over, smashed or broken: all of them (full), or those that changed
 void
-SendBreakables(void)
+SendBreakables(bool full)
 {
 	if(!HavePeer() || !haveRemote) return;
+	uint32 now = NowMs();
+	if(!full && CoopWithin(now, host.link.brkListAt, COOP_LIST_GAP_MS)) return;
 	CVector g(remote.x, remote.y, remote.z);
+	static int entSlot[COOP_BRK_MAX];	// style-ok: function-static, scratch for ent below
 	static BrkEntry ent[COOP_BRK_MAX];
 	static float entD[COOP_BRK_MAX];
 	int n = 0, found = 0;
 	CObjectPool *op = CPools::GetObjectPool();
 	for(int i = 0; i < op->GetSize(); i++){
 		CObject *o = op->GetSlot(i);
+		uint32 &sentAt = host.link.brkSent[i & (COOP_POOL_SLOTS-1)].at;
+		uint32 wasSentAt = sentAt;
+		sentAt = 0;	// out of the list, unless it gets past these: back in it, it goes at once
 		if(!o || o->ObjectCreatedBy != GAME_OBJECT) continue;
 		bool glass = IsGlass(o->GetModelIndex());	// windows: cracked or broken (CGlass moves a broken one 100 m down)
 		if(glass ? !(o->bGlassCracked || o->bGlassBroken) : !Disturbed(o)) continue;
 		float d = (o->m_objectMatrix.GetPosition() - g).Magnitude2D();
 		if(d > 100.0f) continue;	// the guest only has real objects within 100 m
+		sentAt = wasSentAt;
 		found++;
 		int at = n;
 		// full: the nearest to the guest stay listed (in slot order a pushed lamp post would go back and forth as others come and go)
@@ -1288,6 +1380,7 @@ SendBreakables(void)
 			if(d >= entD[at]) continue;
 		}else n++;
 		entD[at] = d;
+		entSlot[at] = i & (COOP_POOL_SLOTS-1);
 		BrkEntry &e = ent[at];
 		e.model = o->GetModelIndex();
 		e.flags = glass
@@ -1309,12 +1402,15 @@ SendBreakables(void)
 			printf("[COOP] breakables: %d disturbed near the guest, the nearest %d sent\n", found, n);
 		}
 	}
+	n = FilterBreakables(ent, entSlot, n, full, now);
+	if(!full && !n) return;
+	host.link.brkListAt = now;
 	static uint8 out[COOP_MAX_PACKET];
 	const int per = (sizeof(out) - sizeof(BrkHeader))/sizeof(BrkEntry);
 	for(int at = 0; at < n || at == 0;){	// an empty list too: it tells the guest to put everything back
 		BrkHeader h;
 		WireHead(h.head, COOP_BRK_MAGIC);	// (an initializer list filled the head's version, sender and protocol wrong: every list was dropped)
-		h.pad = 0;
+		h.pad = full ? 0 : BRK_LIST_PARTIAL;
 		int most = Min(n - at, per);
 		h.n = (uint16)most;
 		memcpy(out, &h, sizeof(h));
@@ -1504,8 +1600,8 @@ HandleBreakPacket(const uint8 *buf, int n)
 		}
 		ApplyBreakable(e, key, o);
 	}
-	// what the host no longer lists is as the map placed it again
-	RestoreUnlistedBreakables(now);
+	// what the host no longer lists is as the map placed it again (a partial list says nothing of the others)
+	if(!(h.pad & BRK_LIST_PARTIAL)) RestoreUnlistedBreakables(now);
 }
 
 // guest: the world list packet's clock offset, drops dead mirror objects, the list order and the round count; false: a list older than the
@@ -1926,9 +2022,14 @@ ApplyDamageRecord(CAutomobile *a, uint8 engine, const uint8 *wheelsIn, const uin
 	bool clamped = false;
 	for(int i = 0; i < 4; i++){ wheels[i] = wheelsIn[i] > 2 ? 2 : wheelsIn[i]; clamped |= wheels[i] != wheelsIn[i]; }
 	for(int i = 0; i < 6; i++){ doors[i] = doorsIn[i] > DOOR_STATUS_MISSING ? DOOR_STATUS_MISSING : doorsIn[i]; clamped |= doors[i] != doorsIn[i]; }
+	// a door this car's model has not got (a two-door stand-in for a four-door mod car): the engine draws a swinging one without a look
+	for(int i = 0; i < 6; i++) if(!a->m_aCarNodes[doorComp[i].comp]) doors[i] = 0;
 	for(int i = 0; i < 7; i++){
 		uint32 p = (panelsIn >> (i*4)) & 0xF;
-		if(p > 3){ p = 3; clamped = true; }
+		if(p > 3){
+			p = 3;
+			clamped = true;
+		}
 		panels |= p << (i*4);
 	}
 	static bool saidClamp;
@@ -2046,11 +2147,41 @@ SendDamageList(const NpcDmg *ds, int n)
 	}
 }
 
-// host: the look of every car near either player
+// the entries of a damage list that go now (full: all), noted as sent: another look at once, the pedals' and the health's drift at
+// COOP_ENTRY_MS; how many
+static int
+FilterDamage(DmgSent *sent, NpcDmg *ds, int n, bool full, uint32 now)
+{
+	int kept = 0;
+	for(int i = 0; i < n; i++){
+		const NpcDmg &d = ds[i];
+		DmgSent &s = sent[CoopHandleSlot(d.id) & (COOP_POOL_SLOTS-1)];
+		// the look: all but the health and how far each pedal is down (braking or not, and which way it drives, are: the lights behind)
+		NpcDmg a = d, b = s.d;
+		a.health = b.health = 0;
+		a.steer = b.steer = 0;	// (nobody reads it)
+		a.brake = a.brake > 0;
+		b.brake = b.brake > 0;
+		a.gas = a.gas < 0;
+		b.gas = b.gas < 0;
+		bool look = memcmp(&a, &b, sizeof(a)) != 0;
+		bool motion = d.health != s.d.health || Abs(d.brake - s.d.brake) > 8 || Abs(d.gas - s.d.gas) > 8;
+		if(!full && !CoopEntryGoes(now, s.at, look, motion, s.again, COOP_ENTRY_MS)) continue;
+		s.again = !s.at || look;
+		s.d = d;
+		s.at = now;
+		ds[kept++] = d;	// (kept <= i)
+	}
+	return kept;
+}
+
+// host: the look of every car near either player (full), or of those whose look changed
 void
-SendDamage(void)
+SendDamage(bool full)
 {
 	if(!HavePeer() || !FindPlayerPed()) return;
+	uint32 now = NowMs();
+	if(!full && CoopWithin(now, host.link.dmgListAt, COOP_LIST_GAP_MS)) return;
 	static NpcDmg ds[COOP_NPC_MAX_VEHS];
 	int n = 0;
 	CPool<CVehicle,CAutomobile> *vp = CPools::GetVehiclePool();
@@ -2062,6 +2193,9 @@ SendDamage(void)
 		ds[n].id = vp->GetIndex(v);
 		n++;
 	}
+	n = FilterDamage(host.link.dmgSent, ds, n, full, now);
+	if(!n) return;
+	host.link.dmgListAt = now;
 	SendDamageList(ds, n);
 }
 
@@ -2071,9 +2205,9 @@ void
 SendOwnedDamage(void)
 {
 	if(isHost || !guest.guestActive || !HavePeer()) return;
-	static uint32 last;	// (a send throttle)
 	uint32 now = NowMs();
-	if(last && (int32)(now - last) < COOP_DMG_MS) return;
+	if(CoopWithin(now, guest.link.dmgListAt, COOP_LIST_GAP_MS)) return;
+	bool full = !CoopWithin(now, guest.link.dmgFullAt, COOP_DMG_MS);
 	NpcDmg ds[COOP_DMG_PER_PACKET];
 	int n = 0;
 	for(int i = 0; i < COOP_MIRROR_VEHS && n < COOP_DMG_PER_PACKET; i++){
@@ -2083,8 +2217,10 @@ SendOwnedDamage(void)
 		ds[n].id = m->id;
 		n++;
 	}
+	n = FilterDamage(guest.link.dmgSent, ds, n, full, now);
 	if(!n) return;
-	last = now;
+	guest.link.dmgListAt = now;
+	if(full) guest.link.dmgFullAt = now;
 	SendDamageList(ds, n);
 }
 
@@ -2384,9 +2520,7 @@ CCoop::GuestShotObject(CEntity *shooter, CObject *obj)
 void
 ApplyObjHit(const EvObjHit &h)
 {
-	auto *pool = CPools::GetObjectPool();
-	// the pool index the object list sends (GetIndex): a bad one from the wire read outside the pool
-	CObject *o = h.obj >= 0 && h.obj < pool->GetSize() ? pool->GetAt(h.obj) : nil;
+	CObject *o = SafeObjAt(h.obj);	// the handle the object list sends (slot and use count, not a bare slot)
 	if(!o || o->ObjectCreatedBy != MISSION_OBJECT){
 		printf("[COOP] the guest shot object %d: gone or not a mission object\n", h.obj);
 		return;
@@ -2461,7 +2595,7 @@ CCoop::TyreBurst(CVehicle *v, int wheel)
 	if(coopState != COOP_LINKED || wheel < 0 || wheel > 3) return;
 	if(isHost){
 		if(!IsGuestCar(v)) return;
-		CutEvent(CUT_CAR_FLAG, CARFLAG_TYRE_BURST, wheel);
+		CutEvent(CUT_CAR_FLAG, CARFLAG_TYRE_BURST, wheel, HandleOfVehicle(v));
 		printf("[COOP] tyre %d of the car the guest drives burst here: told to the guest\n", wheel);	// always on
 		return;
 	}

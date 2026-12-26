@@ -707,6 +707,7 @@ Hook_COOP_TESTDETONATOR(void)
 {
 	// test only: what DIAB2 does: a remote bomb in the test car, the detonator for the player (and so for the guest)
 	if(getenv("COOP_TESTDETONATOR") && isHost && TestCar() && frames == EnvFrame("COOP_TESTDETONATOR")){
+		NoTestScript noScript;
 		((CAutomobile*)TestCar())->m_bombType = CARBOMB_REMOTE;
 		((CAutomobile*)TestCar())->m_pBombRigger = FindPlayerPed();
 		CGarages::GivePlayerDetonator();
@@ -1881,7 +1882,8 @@ Hook_COOP_GARAGETEST(void)
 		for(int i = 0; i < NUM_GARAGES; i++){
 			CGarage &g = CGarages::aGarages[i];
 			if(!g.IsUsed()
-				|| (getenv("COOP_GARAGEBOMB") ? (!strcmp(getenv("COOP_GARAGEBOMB"),
+				|| (getenv("COOP_GARAGEHIDE") ? g.m_eGarageType != atoi(getenv("COOP_GARAGEHIDE")) :	// that type (a hideout)
+					getenv("COOP_GARAGEBOMB") ? (!strcmp(getenv("COOP_GARAGEBOMB"),
 					"3") ? g.m_eGarageType != GARAGE_BOMBSHOP3 : !(g.m_eGarageType == GARAGE_BOMBSHOP1
 					|| g.m_eGarageType == GARAGE_BOMBSHOP2 || g.m_eGarageType == GARAGE_BOMBSHOP3)) : g.m_eGarageType != GARAGE_RESPRAY))
 				continue;

@@ -63,7 +63,7 @@
 		if(P[0] == 0 && CWorld::Players[0].m_pPed) CCoop::CutEvent(CUT_PLAYER_HEALTH, (int)CWorld::Players[0].m_pPed->m_fHealth);
 		break;
 	case OP_SET_CAR_HEALTH:
-		CCoop::CutEvent(CUT_CAR_HEALTH, 0, P[1]);
+		CCoop::CutEvent(CUT_CAR_HEALTH, 0, P[1], P[0]);
 		break;
 	case OP_LOAD_SPECIAL_CHARACTER:
 		CCoop::CutEvent(CUT_LOAD_SPECIAL_CHARACTER, P[0], 0, 0, nil, name);
@@ -72,16 +72,17 @@
 		CCoop::CutEvent(CUT_CUTSCENE_OFFSET, 0, 0, 0, V(0));
 		break;
 	case OP_SET_CAN_RESPRAY_CAR:
-		CCoop::CutEvent(CUT_CAR_FLAG, CARFLAG_NO_RESPRAY, P[1] != 0);
+		CCoop::CutEvent(CUT_CAR_FLAG, CARFLAG_NO_RESPRAY, P[1] != 0, P[0]);
 		break;
 	case OP_UNLOAD_SPECIAL_CHARACTER:
 		CCoop::CutEvent(CUT_UNLOAD_SPECIAL_CHARACTER, P[0]);
 		break;
 	case OP_SWITCH_WIDESCREEN:
+		if(!skip) CCoop::ScriptBars(P[0] != 0);
 		CCoop::CutEvent(CUT_WIDESCREEN, P[0] != 0);
 		break;
 	case OP_SET_CAR_PROOFS:
-		CCoop::CutEvent(CUT_CAR_PROOFS, (P[1]?1:0)|(P[2]?2:0)|(P[3]?4:0)|(P[4]?8:0)|(P[5]?16:0));
+		CCoop::CutEvent(CUT_CAR_PROOFS, (P[1]?1:0)|(P[2]?2:0)|(P[3]?4:0)|(P[4]?8:0)|(P[5]?16:0), 0, P[0]);
 		break;
 	case OP_LOAD_CUTSCENE:
 		CCoop::CutEvent(CUT_LOAD_CUTSCENE, 0, 0, 0, nil, name);
@@ -132,7 +133,7 @@
 		CCoop::CutEvent(CUT_MISSION_PASSED_TUNE, P[0]);
 		break;
 	case OP_SET_CAR_WATERTIGHT:
-		CCoop::CutEvent(CUT_CAR_FLAG, CARFLAG_WATERTIGHT, P[1] != 0);
+		CCoop::CutEvent(CUT_CAR_FLAG, CARFLAG_WATERTIGHT, P[1] != 0, P[0]);
 		break;
 	case OP_ADD_MOVING_PARTICLE_EFFECT: {
 		CVector pos = Ground(P + 1);
@@ -146,7 +147,7 @@
 		CCoop::CutEvent(CUT_POLICE_RADIO, 0, 0, 0, V(0));
 		break;
 	case OP_SET_CAR_STRONG:
-		CCoop::CutEvent(CUT_CAR_FLAG, CARFLAG_STRONG, P[1] != 0);
+		CCoop::CutEvent(CUT_CAR_FLAG, CARFLAG_STRONG, P[1] != 0, P[0]);
 		break;
 	case OP_SWITCH_RUBBISH:
 		CCoop::CutEvent(CUT_RUBBISH, P[0] != 0);
@@ -161,7 +162,7 @@
 		CCoop::CutEvent(CUT_LOAD_SCENE, 0, 0, 0, V(0));
 		break;
 	case OP_SET_UPSIDEDOWN_CAR_NOT_DAMAGED:
-		CCoop::CutEvent(CUT_CAR_FLAG, CARFLAG_UPSIDEDOWN_NOT_DAMAGED, P[1] != 0);
+		CCoop::CutEvent(CUT_CAR_FLAG, CARFLAG_UPSIDEDOWN_NOT_DAMAGED, P[1] != 0, P[0]);
 		break;
 	case OP_SET_ALL_CARS_CAN_BE_DAMAGED:
 		CCoop::CutEvent(CUT_CARS_DAMAGEABLE, P[0] != 0);
@@ -205,7 +206,7 @@
 		CCoop::CutEvent(CUT_SCRIPT_FIRE_AUDIO, P[0], P[1] != 0);
 		break;
 	case OP_MAKE_CRAIGS_CAR_A_BIT_STRONGER:
-		CCoop::CutEvent(CUT_CAR_FLAG, CARFLAG_CRAIGS_CAR_STRONGER, P[1] != 0);
+		CCoop::CutEvent(CUT_CAR_FLAG, CARFLAG_CRAIGS_CAR_STRONGER, P[1] != 0, P[0]);
 		break;
 	case OP_LOAD_END_OF_GAME_TUNE:
 		CCoop::CutEvent(CUT_LOAD_END_TUNE);

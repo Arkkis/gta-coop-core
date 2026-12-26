@@ -245,6 +245,7 @@ extern bool holdReleased, menuTried;
 extern CRunningScript *heldScript;
 extern CRunningScript *guestStoryAsleep;
 extern int friendBlip;
+bool CopCarModel(int model);	// coop_ownership.cpp
 bool IsProxyEntity(CEntity *e);
 bool BothInWorld(void);	// coop.cpp: linked, and the other player is in this world too
 void Say(const char *text);
@@ -600,13 +601,13 @@ enum {
 void RestoreMapObject(CObject *o);
 void ClearBreakables(void);	// guest, from ClearMirrors: the map objects it knocked over for the host stand up again
 void ClearWorldObjects(void);	// guest, from ClearMirrors: the copies of the host's objects go
-void SendBreakables(void);
-void SendDamage(void);
+void SendBreakables(bool full);
+void SendDamage(bool full);
 // guest, from SendOwned: the look of the cars it owns (dents, lights, siren) for the host's copies, at COOP_DMG_MS
 void SendOwnedDamage(void);
-void SendEdits(void);
-void SendFx(void);
-void SendPickups(void);
+void SendEdits(bool full);
+void SendFx(bool full);
+void SendPickups(bool full);
 void SendWorld(bool floor);
 // a CDamageManager record onto a car, visuals re-applied
 // coop_world.cpp: a vehicle's damage record as the wire has it (a bike: only its tyres)
@@ -630,7 +631,7 @@ void MissionStartFrame(void);	// each frame: a mission picked in the pause menu 
 void MissionApartFrame(void);	// coop_standin.cpp, each frame outside the scripts: says why a mission start was refused (both screens)
 // the guest draws at the host's draw distance (coop_script.cpp); coop.cpp gives it its own back after the link
 extern bool guestLodHeld;
-void SendCut(void);
+void SendCut(bool full);
 void SendMisc(bool floor);
 void SendText(bool full);
 // the game's own part (shared/<game>/coop_script_game.cpp)
@@ -693,3 +694,6 @@ int8 RetryCommand(CRunningScript *s, const CommandStart &at);	// the command aga
 int8 RunPlayerCheck(CRunningScript *s, const CommandStart &at);	// a player check of the script, run for the player(s) it is for
 
 #include "coop_test.h"	// the entry points into the test hooks (cooptest*.cpp, test builds only; inline no-ops in a release build)
+
+// guest: a copy of the car the host drives further than this from the state packet's place is not placed from it: the list puts it there first
+constexpr float COOP_HOST_CAR_LOST_M = 30.0f;

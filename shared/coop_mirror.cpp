@@ -134,7 +134,10 @@ MakeVehicle(int model, int extra1, int extra2)
 	// a variation from the other side, kept to the model info's six extras (0-5, -1 none): past them the engine indexes its atomics with it
 	if(extra1 < -2 || extra1 > 5 || extra2 < -2 || extra2 > 5){
 		static bool said;
-		if(!said){ said = true; printf("[COOP] car model %d: variation %d %d out of range: a random one (said once)\n", model, extra1, extra2); }
+		if(!said){
+			said = true;
+			printf("[COOP] car model %d: variation %d %d out of range: a random one (said once)\n", model, extra1, extra2);
+		}
 		if(extra1 < -2 || extra1 > 5) extra1 = -2;
 		if(extra2 < -2 || extra2 > 5) extra2 = -2;
 	}
@@ -923,6 +926,9 @@ MirrorPedFor(int32 id, int model, const CVector &pos)
 					model, mi->GetModelName(), (int)CStreaming::HasModelLoaded(model), mi->GetRwObject() != nil);
 			}
 		}
+		// a special-character slot nothing was loaded into (its name not here yet, or a character this game has no file for) has no name in
+		// San Andreas, and asking for it hangs the streamer on an empty read
+		if(model >= COOP_MODEL_SPECIAL01 && model < COOP_MODEL_SPECIAL01 + COOP_SPECIAL_SLOTS && !mi->GetModelName()[0]) return nil;
 		NoteWanted(model);
 		CStreaming::RequestModel(model, 0);
 		return nil;
@@ -1229,6 +1235,10 @@ DeleteMirrorVeh(MirrorVeh *m)
 	DeleteVehicle(m->veh);
 	m->veh = nil;
 }
+// ReadPuppetState: the car this player sits in and since when, for the get-in's door
+static uint32 seatedAt;
+static CVehicle *seatedIn;
+
 void
 ReadPuppetState(CoopPacket &p)
 {
@@ -1282,8 +1292,6 @@ ReadPuppetState(CoopPacket &p)
 	// Sent all the time it was a fight: a passenger whose m_vehDoor names another seat's door (the driver's: it got in through it,
 	// was moved over) sent that door as its own, each side put the other's reading of it on its copy, a frame late each way, and a door
 	// swinging with the car banged open and shut for good
-	static uint32 seatedAt;
-	static CVehicle *seatedIn;
 	if(sv != seatedIn){
 		seatedIn = sv;
 		seatedAt = NowMs();
@@ -1508,10 +1516,14 @@ SprayMirrorCannons(void)
 		// my own car too when the host works its cannon (the guest drove, the host sprayed: no water here)
 		if(!m->veh || !m->cannon || !m->veh->IsCar() || (m->veh == FindPlayerVehicle() && m->guestGunner)) continue;
 		CAutomobile *a = (CAutomobile*)m->veh;
+#ifdef COOP_GAME_SPRAYS
+		GameSprayCannon(a);	// the game's own muzzle and aim
+#else
 		CVector cannonPos = a->GetMatrix() * CVector(0.0f, 1.5f, 1.9f);
 		CVector cannonDir(Sin(a->m_fCarGunLR) * Cos(a->m_fCarGunUD), Cos(a->m_fCarGunLR) * Cos(a->m_fCarGunUD), Sin(a->m_fCarGunUD));
 		cannonDir = Multiply3x3(a->GetMatrix(), cannonDir);
 		CWaterCannons::UpdateOne(CannonIdOf(a), &cannonPos, &cannonDir);
+#endif
 		if(m->veh == FindPlayerVehicle()){
 			static uint32 lastSaid;
 			if(CoopEvery(lastSaid, 2000)){
@@ -1541,7 +1553,19 @@ SayMirrorPedCounts(void)
 	}
 }
 
-// guest: mirror peds gone from the host's list (removed or out of range) fade out first, up to a second, then go; an owned one stays
+// the longest a gone mirror's fade may take: the engine's takes 1.3 s at 25 fps (cut at one second it went at alpha 55, in plain view)
+#define COOP_MIRROR_FADE_MS 1700
+
+// guest: the ped sits in a mirror car that is gone from the host's list too and is about to fade out: it goes with the car
+static bool
+FadesWithCar(CPed *p, uint32 now)
+{
+	CVehicle *v = p->bInVehicle ? p->m_pMyVehicle : nil;
+	MirrorVeh *m = v && v->IsCar() ? FindMirrorVeh(v) : nil;
+	return m && !m->owned && m->seen && (int32)(now - m->seen) > COOP_NPC_TIMEOUT_MS / 2;
+}
+
+// guest: mirror peds gone from the host's list (removed or out of range) fade out first, then go; an owned one stays
 static void
 ExpireMirrorPeds(uint32 now)
 {
@@ -1550,8 +1574,8 @@ ExpireMirrorPeds(uint32 now)
 		if(guest.mirrorPeds[i].ped && !guest.mirrorPeds[i].owned
 			&& (!guest.mirrorPeds[i].seen || (int32)(now - guest.mirrorPeds[i].seen) > COOP_NPC_TIMEOUT_MS)){
 			CPed *p = guest.mirrorPeds[i].ped;
-			if(!p->bInVehicle && p->m_rwObject && CVisibilityPlugins::GetClumpAlpha(p->GetClump()) > 0
-				&& (guest.mirrorPeds[i].seen && (int32)(now - guest.mirrorPeds[i].seen) < COOP_NPC_TIMEOUT_MS + 1000)){
+			if((!p->bInVehicle || FadesWithCar(p, now)) && p->m_rwObject && CVisibilityPlugins::GetClumpAlpha(p->GetClump()) > 0
+				&& (guest.mirrorPeds[i].seen && (int32)(now - guest.mirrorPeds[i].seen) < COOP_NPC_TIMEOUT_MS + COOP_MIRROR_FADE_MS)){
 				p->bFadeOut = true;
 				continue;
 			}
@@ -1560,14 +1584,15 @@ ExpireMirrorPeds(uint32 now)
 			if(vanishLog && FindPlayerPed() && p->GetIsOnScreen() && p->m_rwObject
 				&& CVisibilityPlugins::GetClumpAlpha(p->GetClump()) > 0){
 				float d = (p->GetPosition() - FindPlayerPed()->GetPosition()).Magnitude();
-				if(d < 70.0f) printf("[COOP] test: mirror ped %d vanished in view, %.0f m away\n", guest.mirrorPeds[i].id, d);
+				if(d < 70.0f) printf("[COOP] test: mirror ped %d vanished in view, %.0f m away, alpha %d\n", guest.mirrorPeds[i].id, d,
+					CVisibilityPlugins::GetClumpAlpha(p->GetClump()));
 			}
 			mpExpired++;
 			ReleaseMirrorPed(&guest.mirrorPeds[i]);
 		}
 }
 
-// guest: mirror cars gone from the host's list fade out first (their seated peds with them), up to a second, then go; an owned one stays
+// guest: mirror cars gone from the host's list fade out first (their seated peds with them), then go; an owned one stays
 static void
 ExpireMirrorVehs(uint32 now)
 {
@@ -1576,7 +1601,7 @@ ExpireMirrorVehs(uint32 now)
 			&& (!guest.mirrorVehs[i].seen || (int32)(now - guest.mirrorVehs[i].seen) > COOP_NPC_TIMEOUT_MS)){
 			CVehicle *v = guest.mirrorVehs[i].veh;
 			if(v->IsCar() && v != FindPlayerVehicle() && v->m_rwObject && CVisibilityPlugins::GetClumpAlpha(v->GetClump()) > 0
-				&& (guest.mirrorVehs[i].seen && (int32)(now - guest.mirrorVehs[i].seen) < COOP_NPC_TIMEOUT_MS + 1000)){
+				&& (guest.mirrorVehs[i].seen && (int32)(now - guest.mirrorVehs[i].seen) < COOP_NPC_TIMEOUT_MS + COOP_MIRROR_FADE_MS)){
 				v->bFadeOut = true;
 				for(int k = 0; k < COOP_VEH_SEATS; k++) if(guest.mirrorVehs[i].occ[k]) guest.mirrorVehs[i].occ[k]->bFadeOut = true;
 				continue;
@@ -1585,7 +1610,8 @@ ExpireMirrorVehs(uint32 now)
 			if(vanishLog && FindPlayerPed() && guest.mirrorVehs[i].veh->GetIsOnScreen()
 				&& guest.mirrorVehs[i].veh != FindPlayerVehicle() && v->m_rwObject && CVisibilityPlugins::GetClumpAlpha(v->GetClump()) > 0){
 				float d = (guest.mirrorVehs[i].veh->GetPosition() - FindPlayerPed()->GetPosition()).Magnitude();
-				if(d < 70.0f) printf("[COOP] test: mirror car %d vanished in view, %.0f m away\n", guest.mirrorVehs[i].id, d);
+				if(d < 70.0f) printf("[COOP] test: mirror car %d vanished in view, %.0f m away, alpha %d\n", guest.mirrorVehs[i].id, d,
+					CVisibilityPlugins::GetClumpAlpha(v->GetClump()));
 			}
 			DeleteMirrorVeh(&guest.mirrorVehs[i]);
 		}
@@ -1599,7 +1625,7 @@ ExpireMirrors(void)
 	SayMirrorPedCounts();	// every 5 s: how the mirrors near this guest come and go (always on)
 	uint32 now = NowMs();
 	if(ListsStalled(now, COOP_NPC_TIMEOUT_MS)) return;
-	// gone from the host's list (removed or out of range): fade out first, up to a second, instead of vanishing
+	// gone from the host's list (removed or out of range): fade out first instead of vanishing
 	ExpireMirrorPeds(now);
 	ExpireMirrorVehs(now);
 }
@@ -1761,7 +1787,7 @@ GuestCarContacts(void)
 			}
 			// ownership phase 4: a car mine meets is mine from the first touch (its crew too); refused (a mission car), the
 			// localUntil/pushed path below carries it as before
-			if(hit && !m->owned && !m->giveBackUntil && predVeh){
+			if(hit && !m->owned && !m->giveBackUntil && predVeh && (coopCopsOwned || !CopCarModel(m->veh->GetModelIndex()))){
 				if(RequestOwnVeh(m)){
 					m->autoOwned = 3;
 					m->lastTouch = nw;

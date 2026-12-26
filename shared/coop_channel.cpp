@@ -16,12 +16,14 @@ EventChannel::Queue(CoopEvent &e, uint32 now)
 		dropped = queue[0].seq;
 		memmove(queue, queue + 1, (COOP_EVENT_QUEUE - 1)*sizeof(CoopEvent));
 		memmove(sentAt, sentAt + 1, (COOP_EVENT_QUEUE - 1)*sizeof(uint32));
+		memmove(sends, sends + 1, COOP_EVENT_QUEUE - 1);
 		count--;
 		if(cursor) cursor--;
 	}
 	e.seq = ++seq;
 	e.atMs = now;
 	sentAt[count] = 0;
+	sends[count] = 0;
 	queue[count++] = e;
 	return dropped;
 }
@@ -43,6 +45,9 @@ EventChannel::Fill(CoopEvent *out, uint32 now, int32 holdMs, int most, int32 gap
 		if(gapMs > 0 && sentAt[i] && (int32)(now - sentAt[i]) < gapMs) continue;
 		out[got++] = queue[i];
 	}
+	// the room left: those that went out once only go again at once, so one lost packet does not hold them (and all behind) for a round trip
+	for(int i = 0; gapMs > 0 && i < ready && got < n; i++)
+		if(sends[i] == 1 && (int32)(now - sentAt[i]) < gapMs) out[got++] = queue[i];
 	return got;
 }
 
@@ -51,7 +56,9 @@ EventChannel::Sent(const CoopEvent *out, int n, uint32 now)
 {
 	for(int k = 0; k < n && count; k++){	// the queue holds consecutive seqs from queue[0]
 		int32 i = (int32)(out[k].seq - queue[0].seq);
-		if(i >= 0 && i < count) sentAt[i] = now ? now : 1;
+		if(i < 0 || i >= count) continue;
+		sentAt[i] = now ? now : 1;
+		if(sends[i] < 2) sends[i]++;
 	}
 }
 
@@ -61,6 +68,7 @@ EventChannel::Acked(uint32 ack)
 	while(count && (int32)(queue[0].seq - ack) <= 0){
 		memmove(queue, queue + 1, (count - 1)*sizeof(CoopEvent));
 		memmove(sentAt, sentAt + 1, (count - 1)*sizeof(uint32));
+		memmove(sends, sends + 1, count - 1);
 		count--;
 		if(cursor) cursor--;
 	}

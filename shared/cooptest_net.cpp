@@ -408,7 +408,7 @@ Hook_COOP_REPORTBUGWIN(void)
 		openedAt = NowMs();
 	}
 	const char *press = getenv("COOP_REPORTBUGPRESS");
-	if(openedAt && press && !pressed && NowMs() - openedAt > 2000){
+	if(openedAt && press && !pressed && CoopElapsed(NowMs(), openedAt) > 2000){
 		const char *note = getenv("COOP_REPORTBUGNOTE");
 		if(CoopBugReportTestPress(!strcmp(press, "send"), note ? note : "TEST REPORT")){
 			pressed = true;
@@ -492,7 +492,7 @@ Hook_COOP_PRESAVE(void)
 	if(slot < 1 || slot > SLOT_COUNT) return false;
 	// saved like a player saves, off a mission: a save keeps the running scripts' positions but not the mission's code, and the settled
 	// test world is still in the first mission (the prologue): its script, saved at a mission-space position, ran garbage once the save
-	// was loaded (guest_pause_loadgame on the Mac: Script.cpp GetPointerToScriptVariable assert, then a crash in ProcessCommands0To99)
+	// was loaded (guest_pause_loadgame: a script variable out of range, then a crash in ProcessCommands0To99)
 	int inMission = 0;
 	for(CRunningScript *s = CTheScripts::pActiveScripts; s; s = s->GetNext()) if(s->m_nIp >= SIZE_MAIN_SCRIPT) inMission++;
 	if(inMission || (CTheScripts::OnAMissionFlag && *(int32*)&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag])){

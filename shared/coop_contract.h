@@ -274,9 +274,10 @@ bool CoopBugReportAsks(void);	// [crash] report=ask: the other game's report wai
 int CoopBugReportOpen(char *id, size_t idSize, const char *side, bool joins);
 int CoopBugReportResult(char *said, size_t size);	// 1 sent, 2 the window closed unsent, -1 not sent (said: why), 0 nothing new
 #ifdef COOP_TESTHOOKS
-bool CoopBugReportTestPress(bool send, const char *note);	// test only: the open report window's note typed and Send (or Don't send) pressed; false: no window yet
+// test only: the open report window's note typed and Send (or Don't send) pressed; false: no window yet
+bool CoopBugReportTestPress(bool send, const char *note);
 #endif
-// game contract: the mods this game runs (source builds: none; the plugins: the other modules and mod settings in the game folder)
+// game contract: the mods this game runs (the other modules and mod settings in the game folder)
 int GameMods(CoopMod *out, int max);
 void WarpPlayerOutOfCar(CPlayerPed *ped);	// the plugin's script code: takes a player out of its car at once
 

@@ -67,6 +67,31 @@ CCoop::HostSideCommand(void)
 	return isHost && IsHostLinked()
 		&& ((host.inSide && !host.sideAsGuest) || (runningScript && runningScript != host.link.shopVisit && ShopScript(runningScript)));
 }
+// Only the host's screen, sound and controls: its stunt jump, its shop visit, its save point, its outfit change, its walk through an interior
+// door, its own taxi job. A mission and a job both play are never this (HostSideCommand is true in a shared job too).
+bool
+CCoop::HostAloneCommand(void)
+{
+	if(!isHost || !IsHostLinked() || !runningScript) return false;
+	if(host.inSide && host.sideNum == COOP_SIDE_TAXI) return !host.sideOwnerGuest;
+	return StuntJumper() == 1 || HostSaving() || ClothesFor(runningScript) == 1 || DoorScript()
+		|| (runningScript != host.link.shopVisit && ShopScript(runningScript));
+}
+
+// host: this command belongs to the guest's own taxi job: a front-end sound or a pager message is not the host's
+bool
+CCoop::GuestTaxiCommand(void)
+{
+	return isHost && IsHostLinked() && host.inSide && host.sideNum == COOP_SIDE_TAXI && host.sideOwnerGuest;
+}
+
+// host: a script switched the letterbox: whether the bars are the host's alone (FillActions leaves those out of the state)
+void
+CCoop::ScriptBars(bool on)
+{
+	host.link.ownBars = on && HostAloneCommand();
+}
+
 // host: IS_PLAYER_PLAYING 0 inside a side job asks both players: the job ends when either is out (a failure fails both; the
 // taxi has its death check off and ends on this alone: otherwise the host's death would end the guest's job, but the guest's never would)
 bool
@@ -733,6 +758,54 @@ CCoop::GuestScript(void)
 	// the host's fade: the mission loaded on a visible world)
 	if(rs->m_coop.sceneStart) return false;
 	return ((CRunningScript*)runningScript)->m_nIp < SIZE_MAIN_SCRIPT;
+}
+
+// A save point the host reached: right after the check that passed, the script jumps past the visit if it failed (GOTO_IF_FALSE 0x004D).
+// VC then calls (GOSUB 0x0050) the routine all save points share, which opens the save menu (ACTIVATE_SAVE_MENU 0x03D8) a few commands in,
+// before its RETURN (0x0051); III's three scripts open it themselves (with a WAIT 0 after it) before the place that jump leads to
+static bool
+SaveMenuAhead(const CRunningScript *s)
+{
+	uint32 ip = s->m_nIp;
+	if(ip + 14 > SIZE_MAIN_SCRIPT) return false;
+	const uint8 *b = (const uint8*)&CTheScripts::ScriptSpace[ip];
+	if(b[0] != 0x4D || b[1] != 0x00 || b[2] != 0x01) return false;	// 1: an int32 argument
+	uint32 at;
+	if(b[7] != 0x50 || b[8] != 0x00 || b[9] != 0x01){
+		static const uint8 menu[] = { 0xD8, 0x03, 0x01, 0x00, 0x04, 0x00 };	// ACTIVATE_SAVE_MENU, WAIT 0
+		memcpy(&at, b + 3, sizeof(at));
+		if(at <= ip || at > ip + 600 || at >= SIZE_MAIN_SCRIPT) return false;
+		for(uint32 i = 7; ip + i + sizeof(menu) <= at; i++) if(memcmp(b + i, menu, sizeof(menu)) == 0) return true;
+		return false;
+	}
+	memcpy(&at, b + 10, sizeof(at));
+	enum { SCAN_BYTES = 64 };	// how far past the jump the save menu's command is looked for
+	if(at >= SIZE_MAIN_SCRIPT - (SCAN_BYTES + 1)) return false;
+	b = (const uint8*)&CTheScripts::ScriptSpace[at];
+	for(int i = 0; i < SCAN_BYTES; i++){
+		if(b[i] == 0xD8 && b[i + 1] == 0x03) return true;
+		if(b[i] == 0x51 && b[i + 1] == 0x00) return false;
+	}
+	return false;
+}
+
+void
+CCoop::SavePointCheck(void *script, bool byHost)
+{
+	if(!IsHostLinked()) return;
+	if(byHost && SaveMenuAhead((CRunningScript*)script)){
+		if(host.link.saveVisit != script)
+			printf("[COOP] %.8s: the host is at a save point, its hold, fade and camera are the host's alone\n",	// always on
+				((CRunningScript*)script)->m_abScriptName);
+		host.link.saveVisit = script;
+	}
+	else if(host.link.saveVisit == script) host.link.saveVisit = nil;
+}
+
+bool
+CCoop::HostSaving(void)
+{
+	return isHost && IsHostLinked() && runningScript && runningScript == host.link.saveVisit;
 }
 
 bool
@@ -1443,6 +1516,7 @@ ResetStoryState(void)
 	hostStore.s = nil;
 	CCoop::guestOnlyHold = false;
 	host.link.shopVisit = nil;
+	host.link.saveVisit = nil;
 	memset(host.link.shopMark, 0, sizeof(host.link.shopMark));
 	GameShopReset();
 	host.sideNum = 0;

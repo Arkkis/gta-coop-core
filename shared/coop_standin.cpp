@@ -1493,6 +1493,10 @@ GuestCamMatrix(CMatrix &m)
 #define COOP_SCRIPTMOVE_WITH_M 20.0f	// ScriptMovesHost: a guest this near the host, both on foot, goes along with a script's move of it
 #define COOP_SCRIPTMOVE_MIN_M 10.0f	// a move this long or more (a nearer one sets the host down about where it stands)
 #define COOP_SCRIPTMOVE_UP_M 4.0f	// or this far up or down (a stair door: Guardian Angels' car park roof is 7 m up, 8 m off)
+// ScriptMovesHost: where and when the last move that took the guest along sent it
+static CVector sentTo;
+static uint32 sentAt;
+
 // host: a script moves the player (SET_PLAYER_COORDINATES, WARP_PLAYER_FROM_CAR_TO_COORD). A mission that ends with the car delivered into a
 // garage moves its player out of it, and the one who delivered it may be the guest: the guest could be shut in the garage with the car
 // while the script takes the host, across town, to the door. A guest inside a garage that is not open goes too, beside it
@@ -1519,7 +1523,25 @@ CCoop::ScriptMovesHost(const CVector &pos)
 	// a door marker's move (VC's Treacherous Swine: the hotel's door to its roof, 32 m off): a guest on foot beside a host on foot goes
 	// along. GuestFollowHost takes only a jump over 60 m, and brings a guest only from 40 m off: the roof was in neither
 	CPlayerPed *me = FindPlayerPed();
-	if(!me || me->InVehicle() || host.sensor->InVehicle()) return;
+	if(!me) return;
+	// a second move right after one that took the guest along: the guest's reported spot is still the old one, it is on its way
+#ifdef COOP_SCRIPTMOVE_CHAIN_MS
+	if(CoopWithin(NowMs(), sentAt, COOP_SCRIPTMOVE_CHAIN_MS)) g = sentTo;
+#endif
+#ifdef COOP_SCRIPTMOVE_SCENE_M
+	// a mission takes its player to another part of the map (102 flies it from Las Venturas to Los Santos): the guest comes wherever it is
+	if(CTheScripts::IsPlayerOnAMission() && (pos - FindPlayerCoors()).Magnitude() > COOP_SCRIPTMOVE_SCENE_M
+		&& (g - pos).Magnitude() > COOP_SCRIPTMOVE_SCENE_M){
+		CVector to = pos + CVector(1.5f, 0.0f, 0.0f);
+		printf("[COOP] mission moves the host %.0f m to %.0f %.0f %.0f: the guest, %.0f m away, comes too\n",
+			(pos - FindPlayerCoors()).Magnitude(), pos.x, pos.y, pos.z, (g - FindPlayerCoors()).Magnitude());
+		CutEvent(CUT_PLAYER_COORDINATES, 1, 0, 0, &to);	// 1: stood on the ground there, the host's height may be a jump's
+		sentTo = to;
+		sentAt = NowMs();
+		return;
+	}
+#endif
+	if(me->InVehicle() || host.sensor->InVehicle()) return;
 	CVector from = me->GetPosition();
 	if((g - from).Magnitude() > COOP_SCRIPTMOVE_WITH_M
 		|| ((pos - from).Magnitude() < COOP_SCRIPTMOVE_MIN_M && Abs(pos.z - from.z) < COOP_SCRIPTMOVE_UP_M))
@@ -1528,6 +1550,8 @@ CCoop::ScriptMovesHost(const CVector &pos)
 	printf("[COOP] script moves the host %.0f m to %.0f %.0f %.0f; the guest %.0f m beside it on foot goes along\n",
 		(pos - from).Magnitude(), pos.x, pos.y, pos.z, (g - from).Magnitude());
 	CutEvent(CUT_PLAYER_COORDINATES, 0, 0, 0, &to);
+	sentTo = to;
+	sentAt = NowMs();
 }
 
 // host: WARP_PLAYER_FROM_CAR_TO_COORD while the host is on foot and the guest sits in a car: the player the script means is the guest. A script
@@ -2159,10 +2183,28 @@ GuestRespawn(void)
 	}
 }
 
+#ifdef COOP_SCRIPTMOVE_SCENE_M
+extern uint32 sceneFallUntil;
+#endif
 // guest: a host warped away (mission restart, script teleport) takes a guest that was with it along
 void
 GuestFollowHost(void)
 {
+#ifdef COOP_SCRIPTMOVE_SCENE_M
+	if(sceneFallUntil && (int32)(NowMs() - sceneFallUntil) < 0 && FindPlayerPed() && !FindPlayerPed()->bInVehicle){
+		CPed *me = FindPlayerPed();
+		CVector at = me->GetPosition();
+		bool ground = false;
+		float z = CWorld::FindGroundZFor3DCoord(at.x, at.y, at.z, &ground);
+		if(ground && at.z - z > 5.0f){
+			printf("[COOP] moved into the air, %.0f m up: standing under the spot\n", at.z - z);
+			at.z = z + me->GetDistanceFromCentreOfMassToBaseOfModel();
+			me->m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.0f);
+			me->Teleport(at);
+			sceneFallUntil = 0;
+		}
+	}
+#endif
 	// the host was warped (mission failed, restart, script teleport): a guest left on foot behind comes along (COOP_NOFOLLOW: tests whose
 	// host teleports step by step)
 	if(guest.guestActive && haveRemote && FindPlayerPed() && !noFollow){

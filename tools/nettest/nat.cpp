@@ -19,7 +19,7 @@ StunAnswer(uint8_t *out, const uint8_t *id, const uint8_t *attrs, int attrLen)
 	out[6] = 0xA4;
 	out[7] = 0x42;
 	memcpy(out + 8, id, COOP_STUN_TXID);
-	memcpy(out + COOP_STUN_HEAD, attrs, attrLen);
+	memmove(out + COOP_STUN_HEAD, attrs, attrLen);	// attrs may lie inside out
 	return COOP_STUN_HEAD + attrLen;
 }
 

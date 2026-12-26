@@ -273,6 +273,7 @@ enum { CARPROOF_BULLET = 1, CARPROOF_FIRE = 2, CARPROOF_EXPLOSION = 4, CARPROOF_
 struct EventChannel {
 	CoopEvent queue[COOP_EVENT_QUEUE];
 	uint32 sentAt[COOP_EVENT_QUEUE];	// when each queued one last went out (0: not yet): no resend within a round trip of it
+	uint8 sends[COOP_EVENT_QUEUE];	// how often it went, up to 2: the second time is in the next packet with room, not a round trip later
 	int count, cursor;	// queued; the next entry to send
 	uint32 seq;	// my events numbered so far
 	CoopEvent window[COOP_EVENT_QUEUE];	// received ahead of a gap, by seq % COOP_EVENT_QUEUE (seq 0 = empty)
@@ -281,8 +282,8 @@ struct EventChannel {
 	void Reset(bool queueToo);	// a new link or a restarted peer: what was waited for is gone (queueToo: mine for its old world too)
 	uint32 Queue(CoopEvent &e, uint32 now);	// numbers and keeps it; returns the seq of the oldest it dropped to make room, 0 if none
 	// the next ones to send, at most `most` (and COOP_EVENTS_PER_PACKET), round the queue (holdMs: a test's in-flight delay, only older ones
-	// go; gapMs: one sent less than that ago is passed over, its ack may be on the way); a packet that sends fewer than it filled puts cursor
-	// back and fills again
+	// go; gapMs: one sent less than that ago is passed over, its ack may be on the way,
+	// unless it went once only and there is room); a packet that sends fewer than it filled puts cursor back and fills again
 	int Fill(CoopEvent *out, uint32 now, int32 holdMs, int most = COOP_EVENTS_PER_PACKET, int32 gapMs = 0);
 	void Sent(const CoopEvent *out, int n, uint32 now);	// those Fill gave went out in a packet
 	uint32 Base(void) const { return seq - count; }	// what I no longer hold (dropped or acknowledged)

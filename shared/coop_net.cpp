@@ -27,7 +27,7 @@ static_assert(sizeof(EditHeader) + (MAX_NUM_BUILDING_SWAPS + MAX_NUM_INVISIBILIT
 	"edit packet too big");
 static_assert(sizeof(TaskHeader) + COOP_TASKS_PER_PACKET*sizeof(PedTask) <= COOP_MAX_PACKET, "task packet too big");
 static_assert(sizeof(MiscHeader) + sizeof(MiscGame) <= COOP_MAX_PACKET
-	&& sizeof(MiscHeader) + NUM_GARAGES*sizeof(MiscGarage) <= COOP_MAX_PACKET
+	&& sizeof(MiscHeader) + COOP_MISC_GARAGES*sizeof(MiscGarage) <= COOP_MAX_PACKET
 	&& sizeof(MiscHeader) + COOP_MISC_BLIPS*sizeof(MiscBlip) <= COOP_MAX_PACKET
 	&& sizeof(MiscHeader) + COOP_MISC_TEXTS*sizeof(MiscText) <= COOP_MAX_PACKET
 	&& sizeof(MiscHeader) + COOP_MAX_DRAWS*sizeof(MiscDraw) <= COOP_MAX_PACKET
@@ -146,7 +146,7 @@ static uint32 pluginFeatures;	// the feature bits other plugins registered
 static WireAdvert
 MyWire(void)
 {
-	WireAdvert w = { COOP_PROTOCOL, COOP_PROTOCOL_MIN, COOP_FEAT_PLAYER_LINE | COOP_FEAT_BUG_REPORT | COOP_FEAT_LINK | pluginFeatures };
+	WireAdvert w = { COOP_PROTOCOL, COOP_PROTOCOL_MIN, COOP_FEAT_PLAYER_LINE | COOP_FEAT_BUG_REPORT | COOP_FEAT_LINK | COOP_FEAT_LINES_AGAIN | pluginFeatures };
 	CoopTest::Advertise(w.protocol, w.protocolMin, w.features);
 	return w;
 }
@@ -350,7 +350,8 @@ ResetEvents(bool queueToo)
 static int
 FillEvents(CoopEvent *out, int most)
 {
-	return ev.Fill(out, NowMs(), evDelay, most, (int32)rttMs);	// none again within a round trip of its last send
+	// none again within a round trip of its last send; its ack also waits for the other side's frame and for mine (not in rttMs)
+	return ev.Fill(out, NowMs(), evDelay, most, (int32)rttMs + 1000/CCoop::CoopFps());
 }
 
 // the state packet as it goes: its fixed part up to its last event, then blockLen bytes of blocks; its length
@@ -843,7 +844,8 @@ HostControlLock(void)
 	bool hostScene = false;
 	if(isHost){
 		uint8 hb = CPad::GetPad(0)->DisablePlayerControls;
-		hostScene = CCutsceneMgr::IsRunning() || ((hb & PLAYERCONTROL_CUTSCENE) && (hb & PLAYERCONTROL_PLAYERINFO) && !CGame::playingIntro);
+		hostScene = CCutsceneMgr::IsRunning() || ((hb & PLAYERCONTROL_CUTSCENE) && (hb & PLAYERCONTROL_PLAYERINFO)
+			&& !CGame::playingIntro && !host.link.saveVisit);
 	}
 	return hostScene;
 }
@@ -947,7 +949,8 @@ FillActions(CoopPacket &p)
 	p.area = CoopArea();	// each side its own: the host runs its pass around the guest in the guest's area
 	// a side mission the guest runs holds the guest only
 	p.ctrlLock = isHost && GuestControlsHeld();
-	p.letterbox = isHost && TheCamera.m_WideScreenOn;
+	if(!TheCamera.m_WideScreenOn) host.link.ownBars = false;
+	p.letterbox = isHost && TheCamera.m_WideScreenOn && !host.link.saveVisit && !host.link.ownBars;
 	p.session = hostSession;
 	p.peerSession = evPeerSession;
 	strncpy(p.outfit, LocalOutfit(), sizeof(p.outfit) - 1);
@@ -1010,6 +1013,8 @@ FillClockWeather(CoopPacket &p)
 	p.weatherNew = CWeather::NewWeatherType;
 	p.weatherInterp = CWeather::InterpolationValue;
 }
+
+static bool eventsStarved;	// Send: the last packet left all its events out for its blocks
 
 static void
 Send(uint32 hello)
@@ -1087,7 +1092,6 @@ Send(uint32 hello)
 	// a small wire limit (the ini's or the menu's mtu) fits the blocks or the events, not both: the blocks won every packet and the events
 	// waiting never went (hits, pickups and texts lost once the queue filled). So the packet after one that left all its events out
 	// carries the events without the blocks (the blocks are sent again every frame; an event only goes when a packet carries it)
-	static bool eventsStarved;
 	bool starved = had > 0 && p.numEvents == 0 && blockLen;
 	if((starved && eventsStarved) || (PackedLength(out, len) > WireLimit() && blockLen)){
 		static uint32 said;
@@ -1252,7 +1256,9 @@ LinkUp(void)
 static void
 TrackRoundTrip(const CoopPacket &p)
 {
-		int32 rtt = (int32)(NowMs() - p.echoMs - p.echoHold);
+		// landed, not read: the wait for this frame's read is no part of the way (nor the other side's: peerPingAt, which echoHold counts from).
+		// Counted, it made the round trip a frame too long and every received position half a frame too old: traffic was drawn ahead
+		int32 rtt = (int32)(ArrivedMs() - p.echoMs - p.echoHold);
 		if(rtt >= 0 && rtt < 2000) rttMs = rttMs > 0.0f ? rttMs*0.9f + rtt*0.1f : rtt;
 		// a slow mean for the time stamps of received states and lists: the 0.1 mean shifts a few ms per packet (8 cm at 20 m/s on a car
 		// drawn between two states), and a 10 s minimum under-estimates the age
@@ -1439,7 +1445,7 @@ HandleStatePacket(const uint8 *buf, int n)
 		coopLink.havePingIn = true;
 	}
 	coopLink.peerPing = p.pingMs;
-	coopLink.peerPingAt = NowMs();
+	coopLink.peerPingAt = ArrivedMs();
 	if(p.echoMs) TrackRoundTrip(p);
 	// each side writes only its own struct
 	if(isHost){

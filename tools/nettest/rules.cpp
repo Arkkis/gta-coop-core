@@ -422,6 +422,33 @@ TestTimes(void)
 	return true;
 }
 
+static bool
+TestChangeLists(void)
+{
+	CoopListGate g = {};
+	CHECK(CoopListGoes(g, 5, true, 1000, 50), "the first full list");
+	CHECK(!CoopListGoes(g, 6, false, 1040, 50), "a change waits for the gap");
+	CHECK(CoopListGoes(g, 6, false, 1050, 50), "then goes");
+	CHECK(!CoopListGoes(g, 6, false, 1090, 50) && CoopListGoes(g, 6, false, 1100, 50), "and once more, in case that one was lost");
+	CHECK(!CoopListGoes(g, 6, false, 1400, 50), "nothing new: nothing between the full ones");
+	CHECK(CoopListGoes(g, 6, true, 1500, 50), "the full one");
+	CHECK(CoopEntryGoes(1000, 0, false, false, false, 100), "never sent");
+	CHECK(CoopEntryGoes(1010, 1000, true, false, false, 100), "another look at once");
+	CHECK(!CoopEntryGoes(1099, 1000, false, true, true, 100) && CoopEntryGoes(1100, 1000, false, true, false, 100), "motion at its own rate");
+	CHECK(CoopEntryGoes(1100, 1000, false, false, true, 100), "the second send of a change");
+	CHECK(!CoopEntryGoes(1400, 1000, false, false, false, 100), "unchanged: left out");
+	CoopClockWatch w = {};
+	CoopClockKey(w, 0, 1000);
+	uint32 k = CoopClockKey(w, 60000, 1016), now = 1016;
+	for(int i = 1; i <= 50; i++) CHECK(CoopClockKey(w, 60000 - i*16, now += 16) == k, "a clock that ticks is no change");
+	CHECK(CoopClockKey(w, 90000, now += 16) != k, "a jump is");
+	k = w.turns;
+	CHECK(CoopClockKey(w, 90000, now + 100) == k && CoopClockKey(w, 90000, now + 160) != k, "a stop is, once it has stood a moment");
+	k = w.turns;
+	CHECK(CoopClockKey(w, 90000, now + 500) == k && CoopClockKey(w, 89984, now + 516) != k, "and starting again");
+	return true;
+}
+
 const NetTest rulesTests[] = {
 	{ "wanted_accomplice, wanted_same_car: the shared wanted level (CoopShareWanted)", TestWanted },
 	{ "taxi_shift_shared, taxi_both_money_once: the shift's total and its registration", TestTaxi },
@@ -443,5 +470,6 @@ const NetTest rulesTests[] = {
 	{ "log rotation: the earlier sessions' log names", TestLogNames },
 	{ "log buffers, wire indexes and pool handles: never past their end", TestBounds },
 	{ "times on the NowMs clock: 0 as never, the 2^31 and 2^32 wraps, the throttle", TestTimes },
+	{ "lists on change: at once, at most every gap, twice", TestChangeLists },
 };
 const int rulesTestCount = sizeof(rulesTests) / sizeof(rulesTests[0]);

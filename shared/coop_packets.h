@@ -13,7 +13,9 @@
 typedef uint16_t wchar;	// as common.h (TextEntry)
 
 // rates, ranges and the host's own buffers: tuning only, each side keeps its own
-#define COOP_SEND_MS 16	// about every frame: the game runs at 30 fps, anything slower shows up as stutter
+// every frame at 30 and 60 fps, under a 60 fps frame (16.7 ms) by a margin: at 16 a frame that reached the send a millisecond early sent
+// nothing, and the next state came a whole frame later
+#define COOP_SEND_MS 12
 #define COOP_TEXT_MS 250
 #define COOP_PICK_MS 500
 #define COOP_FX_MS 1000
@@ -24,8 +26,10 @@ typedef uint16_t wchar;	// as common.h (TextEntry)
 // ms: a moving script object is drawn this far behind the host's clock (its samples come 50-80 ms apart per object, plus the link's jitter)
 #define COOP_WORLD_PLAYBACK 120
 #define COOP_WORLD_MS 250
-#define COOP_BRK_MS 100
-#define COOP_DMG_MS 100
+#define COOP_BRK_MS 500	// the full list; what changed goes in between (COOP_LIST_GAP_MS)
+#define COOP_DMG_MS 500	// likewise
+#define COOP_LIST_GAP_MS 50	// a list sent on change goes at most this often (breakables, car damage, pickups, effects, map edits)
+#define COOP_ENTRY_MS 100	// one entry of a partial list goes for its motion alone at most this often
 #define COOP_NPC_RANGE 90.0f
 #define COOP_VEH_RANGE 160.0f	// beyond where the host spawns/removes traffic (120-130 m): nearer, cars popped into the guest's view
 #define COOP_NPC_TIMEOUT_MS 1500
@@ -849,6 +853,10 @@ struct ProfileHeader {
 struct MiscDraw { uint8 type, r, g, b, a, c; uint16 pad; float x, y, z, size, angle; };
 // WIRE END
 
+// (outside the WIRE regions: optional data a peer without it ignores) SA's 175 radar blips take six chunks, III's and VC's at most the
+// three above, so they never send these
+enum { COOP_MISCPART_BLIPS3 = 13, COOP_MISCPART_BLIPS4, COOP_MISCPART_BLIPS5, COOP_MISCPART_MAX = COOP_MISCPART_BLIPS5 };
+
 // ---------------------------------------------------------------- bit fields of the structs above
 // One enum per field, a member named for the struct field it belongs to (NPF_ NpcPed.flags, NVF_ NpcVeh.vflags, ...): the sender builds the
 // byte from these and the receiver tests it with these, never a bare number.
@@ -982,7 +990,8 @@ enum {	// the core's block tags
 enum {	// the core's feature bits (CoopHandshake.features)
 	COOP_FEAT_PLAYER_LINE = 1,	// the player line block: the other player's avatar says the lines its player says
 	COOP_FEAT_BUG_REPORT = 2,	// EV_BUG_REPORT: a bug report asks the other game for its log
-	COOP_FEAT_LINK = 4	// the link block: each side numbers its state packets and reports back what it received of the other's
+	COOP_FEAT_LINK = 4,	// the link block: each side numbers its state packets and reports back what it received of the other's
+	COOP_FEAT_LINES_AGAIN = 8	// a seated or guest-owned ped's line repeated in the next lists is one line (a game without it says it each time)
 };
 enum {	// the core's optional event kinds (from COOP_EV_OPTIONAL)
 	EV_BUG_REPORT = COOP_EV_OPTIONAL	// EvBugReport, behind COOP_FEAT_BUG_REPORT

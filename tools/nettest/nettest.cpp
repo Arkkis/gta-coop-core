@@ -165,6 +165,63 @@ TestFillFewer(void)
 	return true;
 }
 
+// with the round-trip gap: a new event goes in two packets running, then waits; a burst's never-sent ones go before any second send
+static bool
+TestFillTwice(void)
+{
+	EventChannel c; memset(&c, 0, sizeof(c));
+	CoopEvent e; memset(&e, 0, sizeof(e));
+	CoopEvent out[COOP_EVENTS_PER_PACKET];
+	const int gap = 100;
+	c.Queue(e, 1000);
+	int sent = 0;
+	for(uint32 now = 1000; now < 1096; now += 16){ int n = c.Fill(out, now, 0, COOP_EVENTS_PER_PACKET, gap); c.Sent(out, n, now); sent += n; if(now == 1016) CHECK(sent == 2, "two packets running: %d", sent); }
+	CHECK(sent == 2, "then not before a round trip: %d", sent);
+	CHECK(c.Fill(out, 1116, 0, COOP_EVENTS_PER_PACKET, gap) == 1, "again after it");
+	c.Acked(1);
+	const int burst = 3*COOP_EVENTS_PER_PACKET;
+	for(int i = 0; i < burst; i++) c.Queue(e, 2000);
+	for(int k = 0; k < 6; k++){	// three packets of new ones, then three of the same again
+		int n = c.Fill(out, 2000 + k*16, 0, COOP_EVENTS_PER_PACKET, gap);
+		CHECK(n == COOP_EVENTS_PER_PACKET, "burst packet %d is full: %d", k, n);
+		CHECK(out[0].seq == (uint32)(2 + k%3*COOP_EVENTS_PER_PACKET), "burst packet %d starts at %u", k, out[0].seq);
+		c.Sent(out, n, 2000 + k*16);
+	}
+	CHECK(c.Fill(out, 2096, 0, COOP_EVENTS_PER_PACKET, gap) == 0, "all twice: nothing until the gap");
+	return true;
+}
+
+// one packet in ten lost, 80 ms round trip: nearly every event is there without waiting for a round trip, and all are, once, in order
+static bool
+TestTwiceUnderLoss(void)
+{
+	Rng r = { 7 };
+	static Side a, b; memset(&a.ch, 0, sizeof(a.ch)); memset(&b.ch, 0, sizeof(b.ch));
+	a.made = b.made = 0; a.applied.clear(); b.applied.clear(); a.lost = b.lost = 0;
+	const int oneWay = 40, frame = 16, gap = 2*oneWay + frame, events = 2000;
+	struct Fly { int due; Pkt p; };
+	std::vector<Fly> to, back;
+	std::vector<int> madeAt;
+	size_t seen = 0;
+	int late = 0;
+	for(int now = frame; now < 400000 && b.applied.size() < (size_t)events; now += frame){
+		if(now % (10*frame) == 0 && madeAt.size() < (size_t)events){ MakeEvents(a, r, 100, 1, now); madeAt.push_back(now); }
+		Pkt p; memset(&p, 0, sizeof(p));
+		p.base = a.ch.Base(); p.n = a.ch.Fill(p.ev, (uint32)now, 0, COOP_EVENTS_PER_PACKET, gap);
+		a.ch.Sent(p.ev, p.n, (uint32)now);
+		if(!r.Chance(10)) to.push_back({ now + oneWay, p });
+		for(; to.size() && to[0].due <= now; to.erase(to.begin())) b.lost += b.ch.Receive(to[0].p.base, to[0].p.ev, to[0].p.n, false, Apply, &b);
+		for(; seen < b.applied.size(); seen++) if(now - madeAt[seen] > oneWay + 2*frame) late++;
+		Pkt q; memset(&q, 0, sizeof(q)); q.ack = b.ch.ackIn;
+		if(!r.Chance(10)) back.push_back({ now + oneWay, q });
+		for(; back.size() && back[0].due <= now; back.erase(back.begin())) a.ch.Acked(back[0].p.ack);
+	}
+	CHECK(b.applied.size() == (size_t)events && b.lost == 0, "%zu of %d arrived, %d lost", b.applied.size(), events, b.lost);
+	for(size_t i = 0; i < b.applied.size(); i++) CHECK(b.applied[i] == (uint32)(i + 1), "applied #%zu is %u", i, b.applied[i]);
+	CHECK(late < events/40, "%d of %d waited for a round trip (sent once they would be one in ten)", late, events);
+	return true;
+}
+
 // the senders' cut: the most entries whose packet packs within the wire limit, never one more
 static bool
 TestWireFit(void)
@@ -405,6 +462,8 @@ main(void)
 		{ "event channel: a new link (reset) and resends", TestChannelReset },
 		{ "event channel: held events (COOP_EVDELAY)", TestHold },
 		{ "event channel: a packet sending fewer than it filled skips none", TestFillFewer },
+		{ "event channel: a new event goes in two packets running, a burst first", TestFillTwice },
+		{ "event channel: at one packet in ten lost few events wait a round trip", TestTwiceUnderLoss },
 		{ "wire limit: the senders' cut fits the limit and no more (2000 seeds)", TestWireFit },
 		{ "wallet: every change once through a reordering, lossy link and a new count (1000 seeds)", TestWallet },
 		{ "wallet: a count met again after the host forgot it is not applied twice", TestWalletForget },
