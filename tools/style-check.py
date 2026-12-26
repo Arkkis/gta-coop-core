@@ -3,7 +3,7 @@
 
 Checks the plugin sources against the rules of AGENTS.md "Coding style and good practice" that a script can see.
 
-  no file     every source of the three repos (core shared/ and src/, each game repo's plugin directory and shared/<game>/)
+  no file     every source of the core and game repos (core shared/ and src/, each game repo's plugin directory and shared/<game>/)
   file...     only these (paths as you would type them; a .cpp, .h or .inc outside the source set is checked by the rules for
               core files; anything else, a tool script or a document, is named as not checked: the rules are the C++ ones)
 
@@ -34,6 +34,7 @@ LONG_LINE_REST = 120
 TOOLS = os.path.dirname(os.path.realpath(__file__))
 CORE = os.path.dirname(TOOLS)
 PROJECTS = os.environ.get('ASI_PROJECTS') or os.path.dirname(CORE)
+CORE_REPO = 'gta-coop-core'
 BASELINE = os.path.join(TOOLS, 'style-baseline.tsv')
 
 # (repo directory, glob inside it, kind); kind picks the rules: 'shared' is game-free core code, 'core' the plugin core,
@@ -54,6 +55,11 @@ SOURCE_SETS = [
 	('gtavc-coop-asi', 'vc/*.h', 'game'),
 	('gtavc-coop-asi', 'vc/engine/base.h', 'game'),
 	('gtavc-coop-asi', 'vc/engine/inline.h', 'game'),
+	('gtasa-coop-asi', 'shared/sa/*', 'gameshared'),
+	('gtasa-coop-asi', 'sa/*.cpp', 'game'),
+	('gtasa-coop-asi', 'sa/*.h', 'game'),
+	('gtasa-coop-asi', 'sa/engine/base.h', 'game'),
+	('gtasa-coop-asi', 'sa/engine/inline.h', 'game'),
 ]
 SOURCE_SUFFIXES = ('.cpp', '.h', '.inc')
 
@@ -295,17 +301,38 @@ def check_file(path, kind):
 	return found
 
 
+def repo_dirs():
+	"""{repo name: its directory}. The repos lie side by side; a clone of one game repo has the core inside it, as core/, and may have
+	any directory name, so it is known by the plugin directory it holds."""
+	dirs = {repo: os.path.join(PROJECTS, repo) for repo, _, _ in SOURCE_SETS}
+	dirs[CORE_REPO] = CORE
+	if os.path.basename(CORE) == 'core':
+		for repo, pattern, kind in SOURCE_SETS:
+			if kind == 'game' and os.path.isdir(os.path.join(PROJECTS, pattern.split('/')[0])):
+				dirs[repo] = PROJECTS
+	return dirs
+
+
+REPO_DIRS = repo_dirs()
+
+
 def source_files():
 	"""{absolute path: kind} of every checked source."""
 	files = {}
 	for repo, pattern, kind in SOURCE_SETS:
-		for path in glob.glob(os.path.join(PROJECTS, repo, pattern)):
+		for path in glob.glob(os.path.join(REPO_DIRS[repo], pattern)):
 			if path.endswith(SOURCE_SUFFIXES):
 				files[os.path.realpath(path)] = kind
 	return files
 
 
 def short(path):
+	"""repo/path, the same wherever the repo lies: the baseline is keyed by it."""
+	# the longest directory first: core/ lies inside its game repo's
+	for repo, home in sorted(REPO_DIRS.items(), key=lambda item: -len(os.path.realpath(item[1]))):
+		inside = os.path.relpath(path, os.path.realpath(home))
+		if not inside.startswith('..'):
+			return os.path.join(repo, inside)
 	return os.path.relpath(path, PROJECTS)
 
 

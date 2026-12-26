@@ -31,7 +31,9 @@ import asi_game as AG
 
 K = ci.CursorKind; T = ci.TypeKind
 RECS = (K.CLASS_DECL, K.STRUCT_DECL, K.UNION_DECL)
-OWN_SIDE = {('tMessage', 'm_nCoopFor'): 'AsiMessageFor', ('CPlayerPed', 'm_pWanted'): 'AsiPlayerWanted'}	# tMessage: the exe moves a message between slots (the queue shifts), so its owner goes by its text; CPlayerPed (SA): the wanted record hangs off the ped's player data
+OWN_SIDE = {('tMessage', 'm_nCoopFor'): 'AsiMessageFor', ('tMessage', 'm_pText'): 'AsiMessageText', ('tMessage', 'm_pString'): 'AsiMessageString', ('CPlayerPed', 'm_pWanted'): 'AsiPlayerWanted', ('CPlayerPed', 'm_pArrestingCop'): 'AsiPlayerArrestingCop',
+	('CPickup', 'm_vecPos'): 'AsiPickupPos', ('CPickup', 'm_bRemoved'): 'AsiPickupRemoved', ('CFire', 'm_bIsOngoing'): 'AsiFireOngoing',
+	('CObject', 'm_objectMatrix'): 'AsiObjectPlacement', ('CObject', 'm_fUprootLimit'): 'AsiUprootLimit'}	# tMessage: the exe moves a message between slots (the queue shifts), so its owner goes by its text; CPlayerPed (SA): the wanted record hangs off the ped's player data
 
 class Skip(Exception):	# a type that cannot be written in our names (an unnamed struct): the row is skipped and listed
 	pass
@@ -435,6 +437,12 @@ class Emitter:
 		emitted = set()
 		for f in self.fields[cname]:
 			fname = f['name']
+			if f['src'] == 'calc':	# computed: the game's engine/inline.h writes Asi_<name>() const and Asi_set_<name>(v) const
+				ty = f['ty']
+				body.append('%s Asi_%s() const;' % (ty, fname))
+				body.append('%s Asi_set_%s(%s const &) const;' % (ty, fname, ty))
+				body.append('__declspec(property(get = Asi_%s, put = Asi_set_%s)) %s %s;' % (fname, fname, ty, fname))
+				continue
 			if f['src'] == 'side':	# kept beside the object, by its address: `field` reads as a call
 				ty = f['ty']; isarr = re.search(r'\[\d+\]$', ty)
 				acc = (lambda n: '%s (&%s() const)%s' % (ty[:isarr.start()], n, isarr.group())) if isarr else (lambda n: '%s &%s() const' % (ty, n))

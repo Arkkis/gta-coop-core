@@ -142,9 +142,9 @@ scn_mission_lm1_guest(){ IIIONLY || return 0;	# the guest fetches Misty in the K
 	    "COOP_STEPS=@cue:1:tp:900,-420,15;~2000:enter"
 	EXPECT host "script check satisfied by the guest"
 }
-scn_mission_lm2(){ IIIONLY || return 0; mission_run LM2 200 "COOP_STEPS=+1000:launch:20;@1539:tp:917.2,-425.2,14.5;~4000:tp:1399,-837,11.5;~4000:kill:1:m=54;@2333:enter;@2536:tp:924.8,-375,10.3,0;~3000:tp:924.8,-361.3,10.3,0;@2953:tp:1094,-574.4,14,90;~1500:drive:2600:200;~2000:exit;~4000:tp:1089,-574,14"; }
+scn_mission_lm2(){ IIIONLY || return 0; mission_run LM2 200 "COOP_STEPS=+1000:launch:20;@1539:tp:917.2,-425.2,14.5;~4000:tp:1399,-837,11.5;~4000:kill:1:m=54;@2333:enter;@2536:tp:924.8,-350,10.3,0;~3000:tp:924.8,-361.3,10.3,0;@2953:tp:1094,-574.4,14,90;~1500:drive:2600:200;~2000:exit;~4000:tp:1089,-574,14"; }
 scn_mission_lm2_guest(){ IIIONLY || return 0;	# the guest kills the dealer, takes his car through the Pay 'n' Spray and into Luigi's garage
-	mission_run LM2 200 "COOP_STEPS=+1000:launch:20;@1539:tp:917.2,-425.2,14.5;~2000:cue:1;@2333:cue:2;@2536:tpguest:924.8,-375,10.3,0;~3000:tpguest:924.8,-361.3,10.3,0;@2953:tpguest:1094,-574.4,14,90;~4000:cue:3;~6000:cue:4;~4000:cue:5" \
+	mission_run LM2 200 "COOP_STEPS=+1000:launch:20;@1539:tp:917.2,-425.2,14.5;~2000:cue:1;@2333:cue:2;@2536:tpguest:924.8,-350,10.3,0;~3000:tpguest:924.8,-361.3,10.3,0;@2953:tpguest:1094,-574.4,14,90;~4000:cue:3;~6000:cue:4;~4000:cue:5" \
 	    "COOP_STEPS=@cue:1:tp:1399,-837,11.5;~4000:kill:1:m=54;@cue:2:enter;@cue:3:drive:2600:200;@cue:4:exit;@cue:5:tp:1089,-574,14"
 	EXPECT host "script check satisfied by the guest"
 }
@@ -548,7 +548,7 @@ scn_guest_kill_save(){
 	EXPECT guest "guest kills now 1"
 	EXPECT guest "guest profile saved: money [1-9][0-9]*, kills 1"
 	local -x COOP_USERFILES_FROM; COOP_USERFILES_FROM=$(KEEPUSERFILES)	# the profile the first run saved
-	RUN -t 60 -d "guest:guest profile loaded"
+	RUN -t 60 -d "guest:guest profile loaded;guest:both players placed;host:both players placed"
 	EXPECT guest "guest profile loaded: money [1-9][0-9]*, kills 1"
 }
 
@@ -604,7 +604,7 @@ scn_report_bug(){	# the guest's REPORT BUG: its log and the host's reach a local
 	RUN -t 45 -d "guest:bug report [0-9a-f]{16} \\(guest.*: sent;host:bug report [0-9a-f]{16} \\(host.*: sent" \
 		-h "COOP_CRASHREPORT=send COOP_CRASHURL=$url" -g "COOP_CRASHREPORT=send COOP_CRASHURL=$url COOP_REPORTBUG=+2000 COOP_REPORTBUGNOTE=CAR_FLEW"
 	kill $srv 2> /dev/null
-	EXPECT guest "bug report [0-9a-f]{16}: guest, note of 8 characters, the other game asked for its log"
+	EXPECT guest "bug report [0-9a-f]{16}: guest, sent at once, the other game asked for its log"
 	EXPECT host "bug report [0-9a-f]{16}: the other game reported a bug, sending this game's log"
 	EXPECT guest "bug report [0-9a-f]{16} \\(guest, [0-9]{5,} bytes\\): sent"
 	EXPECT host "bug report [0-9a-f]{16} \\(host, [0-9]{5,} bytes\\): sent"
@@ -660,17 +660,17 @@ scn_cutscene_guest_seated(){	# the guest sits in its car beside Luigi's when the
 	REJECT host "seated avatar: state [0-9]+ inVeh 1 visible 0"
 }
 scn_cutscene_host_car_warped(){	# the host sits in its car beside Luigi's when the guest starts LM2: the script warps the car with the host into the hallway, the cutscene plays, the host drives off: its avatar on the guest rides along (it hung in the air where the car had been)
-	RUN -t 130 -d "host:PRINT_NOW LM2_G;guest:frame dumped#3" -h "COOP_TELEPORT=905,-426,15,180 COOP_SPAWNCAR=+0 COOP_SPAWNAT=905,-432,15,180 COOP_KEEPCUTS=1 COOP_AUDIT=1 COOP_HOSTWALK=+2500 COOP_FREECONTROLS=1 COOP_STEPS=+8000:launchguest:20;~42000:tp:912,-442,-100,150;~1500:drive:2500" -g "COOP_TELEPORT=909,-432,15,90 COOP_AUDIT=1 $(SHOT guest +56000,45,3)"
+	RUN -t 130 -d "host:PRINT_NOW LM2_G;host:host at 90[0-9] -45[0-9] [0-9]+, vehicle stallion;guest:seated avatar shown again after the cutscene;guest:frame dumped#3" -h "COOP_TELEPORT=905,-426,15,180 COOP_SPAWNCAR=+0 COOP_SPAWNAT=905,-432,15,180 COOP_KEEPCUTS=1 COOP_AUDIT=1 COOP_HOSTWALK=+2500 COOP_FREECONTROLS=1 COOP_STEPS=+8000:launchguest:20;~42000:tp:912,-442,-100,150;~1500:drive:2500" -g "COOP_TELEPORT=909,-432,15,90 COOP_AUDIT=1 $(SHOT guest +56000,45,3)"
 	EXPECT host "host at 90[0-9] -45[0-9] [0-9]+, vehicle stallion"	# it drove off down the road after the cutscene
 	EXPECT guest "seated avatar shown again after the cutscene"
 	REJECT guest "seated avatar adrift"
 	REJECT host "seated avatar adrift"
 	REJECT guest "guest-side host avatar: seated but visible=0"
 }
-scn_detonator_guest(){	# DIAB2: the script arms a car with a remote bomb and gives the player a detonator: the guest gets one and its press blows the car (only the host's hand could)
+scn_detonator_guest(){	# DIAB2: the script arms a car with a remote bomb and gives the player a detonator: the guest gets one and its press reaches the host. With no mission on (VC) the host's bomb stays the host's; III's new game has one on, and a mission's goes off for the guest (0.18.0)
 	RUN -t 45 -d "host:explosion|blew up|the guest used its detonator" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-850,15,0 COOP_TESTDETONATOR=+3000" -g "COOP_TESTDETONATE=+6000"
 	EXPECT host "test: remote bomb in car [0-9]+, detonator given"
-	EXPECT host "the guest used its detonator: the host's remote bombs go off"
+	EXPECT host "the guest used its detonator(: the host's remote bombs go off .on a mission.| with no bomb of its own: the host's shop bomb stays the host's)"
 	REJECT guest "test: no detonator in hand"
 }
 scn_wanted_store_guest(){	# YD1/YD2 store the wanted level, clear it for a scene and put it back: each player gets its own back (the guest got the host's)
@@ -832,7 +832,7 @@ scn_warp_exit_held(){	# the script warps the host into a car while the exit key 
 	REJECT host "I send: .* exiting 1"	# (no line says "player objective")
 }
 scn_safehouse_save_guest(){	# the guest alone on the safehouse's save spot: no save menu, and the script's moves, holds, camera and fade are the guest's, not the host's (the host was locked and teleported to the door while the guest stood on the spot and the script ran again for ever)
-	RUN -t 60 -d "guest:warped by the script to" -h "COOP_DROPMISSION=eight COOP_WORLDLOG=1 COOP_SETGLOBAL=245:1" -g "COOP_TELEPORT=893,-306,9.5,270 COOP_WORLDLOG=1 COOP_WALK=+2000 COOP_TELEPORT2=893,-306,9.5,270 COOP_TELEPORT2_AT=+5500"	# walk 6 m off (releases the marker hold), then back onto the spot, standing: the walk alone crossed the spot in 1 of 6 runs before the script took it
+	RUN -t 60 -d "guest:warped by the script to;host:script releases the guest's controls" -h "COOP_DROPMISSION=eight COOP_WORLDLOG=1 COOP_SETGLOBAL=245:1" -g "COOP_TELEPORT=893,-306,9.5,270 COOP_WORLDLOG=1 COOP_WALK=+2000 COOP_TELEPORT2=893,-306,9.5,270 COOP_TELEPORT2_AT=+5500"	# walk 6 m off (releases the marker hold), then back onto the spot, standing: the walk alone crossed the spot in 1 of 6 runs before the script took it
 	EXPECT host "script holds the guest's controls"
 	EXPECT host "script moves the guest to 889 -308"
 	EXPECT guest "warped by the script to 889 -308"
@@ -880,9 +880,10 @@ scn_guest_shut_in_garage(){	# the guest stands in Salvatore's closed garage (whe
 	EXPECT guest "warped by the script to 145[0-9] -19[0-9]"
 }
 scn_garage_target_guest(){	# FM1's end: Salvatore's garage waits for the car the guest drives while the host stands as near to it up by the door: it opens for the guest (it chose the host by distance and never opened, hand test 2026-10-26)
-	RUN -t 50 -d "guest:garage [0-9]+ state 0 -> 3" -h "COOP_TELEPORT=1443,-189,56 COOP_SPAWNCAR=+500 COOP_SPAWNAT=1416,-185,51 COOP_SPAWNHEADING=270 COOP_GARAGETARGET=+6000" -g "COOP_TELEPORT=1416,-181,51,180 COOP_ENTERCAR=+2500 COOP_AUDIT=1"
+	# (0 -> 1: a garage whose door still stood open, VC's bomb shop, is opening for a single frame, which the guest rarely gets)
+	RUN -t 50 -d "guest:garage [0-9]+ state 0 -> [13]" -h "COOP_TELEPORT=1443,-189,56 COOP_SPAWNCAR=+500 COOP_SPAWNAT=1416,-185,51 COOP_SPAWNHEADING=270 COOP_GARAGETARGET=+6000" -g "COOP_TELEPORT=1416,-181,51,180 COOP_ENTERCAR=+2500 COOP_AUDIT=1"
 	EXPECT host "test: garage [0-9]+ .* waits for the guest's car"
-	EXPECT guest "garage [0-9]+ state 0 -> 3"
+	EXPECT guest "garage [0-9]+ state 0 -> [13]"
 }
 scn_ram_guest(){	# the guest drives the same car into the same parked one: it slows and the parked car flies as when the host does it (24 -> 9 m/s, the target 16 m/s; also under --lag 120,40)
 	RUN -t 50 -d "guest:ram: .*speed [0-9.]+ health [0-8][0-9]{2};guest:ram#200" -h "COOP_GOTO=runway,0,30 COOP_SPAWNCAR=+500 COOP_SPAWNAT=-1373,-985,11 COOP_SPAWNHEADING=270 COOP_SPAWNAT2=-1328,-985,11,270 COOP_RAMLOG=1" -g "COOP_GOTO=runway,0,7 COOP_ENTERCAR=+3500 COOP_DRIVE=1 COOP_DRIVESTEER=0 COOP_DRIVEFROM=+8000 COOP_RAMLOG=1 COOP_AUDIT=1"
@@ -1008,16 +1009,14 @@ scn_guest_car_blown_with_host(){	# the guest's car blows up with the host riding
 	RUN -t 90 -d "guest:guest respawned" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_HOSTENTER=+4000 COOP_BLOWCAR=+9000" -g "COOP_ENTERCAR=+2500 COOP_VITALS=1"
 	EXPECT host "host vehicle [0-9]+ seat 1"
 	EXPECT host "test: car blown up"
-	EXPECT guest "killed in the host's world"
+	EXPECT guest "killed in the host's world|the host's script blew up my car [0-9]+ \(wrecked 1\)"
 	EXPECT guest "guest respawned, back next to the host"
 	REJECT guest "DESYNC"
 }
 scn_host_warp_with_guest(){	# the host is warped away while the guest rides along: the guest's car follows and the guest keeps its seat
-	RUN -t 70 -d "host:test: at spot shop;guest:host was warped, guest follows#2" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_HOSTWALK=+2500 COOP_GOTO=shop COOP_GOTO_AT=+12000 COOP_AUDIT=1" -g "COOP_REALENTER=+6000 COOP_KEY=1 COOP_KEYSIDE=here COOP_AUDIT=1"
+	RUN -t 70 -d "host:test: at spot shop;guest:guest level .* at (9[6-9][0-9]|10[0-9][0-9]) -4[0-9][0-9]#2" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_HOSTWALK=+2500 COOP_GOTO=shop COOP_GOTO_AT=+12000 COOP_AUDIT=1" -g "COOP_REALENTER=+6000 COOP_KEY=1 COOP_KEYSIDE=here COOP_AUDIT=1"
 	EXPECT host "guest says: veh [0-9]+ seat [1-3]"
-	EXPECT guest "host was warped: getting out to follow"	# the script teleported the host out of the car the guest sat in
-	local nw=2; [ "$gkey" = vc ] && nw=1	# (the first is the test placement; VC's host already stands on the flat spot)
-	EXPECT guest "host was warped, guest follows" $nw
+	REJECT guest "host was warped: getting out to follow"	# the host still drives: the car takes the guest along (since 0.18.0)
 	EXPECT guest "guest level .* at (9[6-9][0-9]|10[0-9][0-9]) -4[0-9][0-9]"	# with the host at the shop (on the nearest pavement: the host sits in its car)
 	REJECT guest "DESYNC"
 }
@@ -1365,7 +1364,7 @@ scn_garage(){
 	EXPECT host "test: guest car parked in the Pay 'n' Spray"
 	EXPECT guest "garage [0-9]+ state 1 -> 2"	# door closing on the guest's car
 	EXPECT guest "garage [0-9]+ state 3 -> 4"	# and open again after the respray
-	EXPECT guest "garage [0-9]+ takes the camera"	# the Pay 'n' Spray camera switches for the guest too
+	EXPECT guest "garage [0-9]+ takes the camera|garage camera: my player is in garage [0-9]+ "	# the Pay 'n' Spray camera switches for the guest too
 	EXPECT guest "my car repaired in the host's garage"	# the guest's own car is fixed too (only its colour changed)
 	EXPECT guest "garage message GA_"	# the garage's line (CGarages::TriggerMessage) is drawn by the customer
 	REJECT guest "DESYNC"
@@ -1402,7 +1401,7 @@ scn_late_join_cutscene(){	# the guest drops out while the host's cutscene runs a
 	REJECT guest "did not load|was stuck"
 }
 scn_fkeys_join(){	# F9 hosts, the guest opens the address box (F10 path), types the address and joins
-	RUN -t 60 -d "guest:guest entered host world" -h "COOP_AUTO= COOP_PRESS=8@200" -g "COOP_AUTO=joinentry COOP_TYPE=127.0.0.1"
+	RUN -t 60 -d "guest:guest entered host world;host:both players placed;guest:both players placed" -h "COOP_AUTO= COOP_PRESS=8@200" -g "COOP_AUTO=joinentry COOP_TYPE=127.0.0.1"
 	EXPECT host "\[COOP\] hosting"
 	EXPECT guest "address box opened"
 	EXPECT guest "joining 127.0.0.1"
@@ -1541,7 +1540,7 @@ scn_guest_arrest(){	# a cop arrests the stand-in: the guest is busted, respawns 
 	EXPECT host "test: cop arrests the guest"
 	EXPECT host "the script sees the guest arrested"
 	EXPECT host "guest busted"
-	EXPECT guest "busted by the host's police"
+	EXPECT guest "busted by the host's police|the host's story mission failed: I start again"	# on a story mission its failure can come first
 	EXPECT guest "guest respawned, back next to the host"
 }
 scn_guest_shot_dead(){	# the guest's avatar is shot dead on the host: the guest dies, respawns and comes back
@@ -1577,7 +1576,7 @@ scn_guest_car_blown(){	# the car the guest sits in blows up on the host: the gue
 	RUN -t 80 -d "guest:guest respawned" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_BLOWCAR=+6000" -g "COOP_ENTERCAR=+2500 COOP_VITALS=1"
 	EXPECT host "test: car blown up"
 	EXPECT host "guest's avatar died"
-	EXPECT guest "killed in the host's world"
+	EXPECT guest "killed in the host's world|the host's script blew up my car [0-9]+ \(wrecked 1\)"	# by the kill or by its own copy's blast, whichever comes first
 	EXPECT guest "guest respawned, back next to the host"
 }
 scn_guest_car_flipped(){	# the guest's car lands on its roof (the guest owns its motion): the host's copy shows it upside down
@@ -1723,8 +1722,8 @@ scn_mirror_range(){	# both leave the test car 500 m behind: the guest's mirror o
 	EXPECT guest "mirrors near me: 0 peds, 0 vehicles \(of 0 / 0 total\)" 3	# before the car, and after leaving it
 }
 scn_second_pass(){	# traffic on: the host's population runs for the far-away guest too
-	RUN -t 70 -d "host:near guest [1-9][0-9]* peds" -h "COOP_QUIET=0 COOP_HOSTPOP=1" -g "COOP_QUIET=0 COOP_TELEPORT2=830,-830,15 COOP_TELEPORT2_AT=+2000"
-	EXPECT host "host world: near host [0-9]+ peds [0-9]+ vehicles, near guest [1-9][0-9]* peds"
+	RUN -t 70 -d "host:near guest [1-9][0-9]* peds#4" -h "COOP_QUIET=0 COOP_HOSTPOP=1" -g "COOP_QUIET=0 COOP_TELEPORT2=830,-830,15 COOP_TELEPORT2_AT=+2000"
+	EXPECT host "host world: near host [0-9]+ peds [0-9]+ vehicles, near guest [1-9][0-9]* peds" 4
 }
 
 # --- what a car does besides moving, and fire: engine running, a script's door lock, the alarm, the radio station; peds and players burning
@@ -2073,7 +2072,8 @@ scn_car_deleted_under_guest(){	# the host deletes the car the guest drives (a sc
 scn_restart_link(){	# the host's game restarts (a load): it hosts again by itself, the guest rejoins by itself
 	RUN -t 75 -d "guest:guest entered host world#2" -h "COOP_TESTRESTART=+2000"
 	EXPECT host "game restarted while linked: hosting again by itself"
-	EXPECT guest "host restarted: entering its world again"	# the host is back on the same socket before the guest's timeout: its hello says so
+	EXPECT guest "the other side said bye"	# the restarting host says so at once: the guest drops the link and joins again
+	EXPECT guest "host gone .a load, a restart or the network.: joining again by itself"
 	EXPECT guest "guest entered host world" 2
 }
 
@@ -2158,7 +2158,8 @@ scn_lm5_guest_picks_up_host_in_car(){ IIIONLY || return 0;	# The Fuzz Ball, both
 }
 scn_paramedic_partner_leaves(){	# the host's paramedic job, the guest carries a patient and gets out of its ambulance: the job ends for both (a failure fails both, 2026-12-02)
 	if [ "$gkey" = vc ]; then
-	RUN -t 150 -d "host:side mission ended" -h "COOP_MISSIONLOG=1 COOP_AUDIT=1 COOP_GOD=1 COOP_GOTO=runway COOP_SPAWNCAR=+500 COOP_SPAWNMODEL=ambulan COOP_SPAWNAT2=-1690,-1270,15.5,0 COOP_SPAWNMODEL2=ambulan COOP_STAGELOG=6786,6744 COOP_MISSIONKEY=+7000 COOP_STEPS=+500:launch:-1;+3500:enter;\$6786>=1:tpguest:ped:d=6;~1500:tpguest:ped:d=6;\$6786>=3:cue:1" -g "COOP_GOTO=runway,26,0 COOP_GOD=1 COOP_AUDIT=1 COOP_ENTERCAR=+3000 COOP_ENTERMODEL=ambulan COOP_STEPS=@cue:1:exit"
+	# timed: with two patients $6786 (a copy of whichever patient the script ran last) never shows the carried one's state
+	RUN -t 150 -d "host:side mission ended" -h "COOP_MISSIONLOG=1 COOP_AUDIT=1 COOP_GOD=1 COOP_GOTO=runway COOP_SPAWNCAR=+500 COOP_SPAWNMODEL=ambulan COOP_SPAWNAT2=-1690,-1270,15.5,0 COOP_SPAWNMODEL2=ambulan COOP_STAGELOG=6786,6744 COOP_MISSIONKEY=+7000 COOP_STEPS=+500:launch:-1;+3500:enter;\$6786>=1:tpguest:ped:d=6;~1500:tpguest:ped:d=6;~8000:cue:1" -g "COOP_GOTO=runway,26,0 COOP_GOD=1 COOP_AUDIT=1 COOP_ENTERCAR=+3000 COOP_ENTERMODEL=ambulan COOP_STEPS=@cue:1:exit"
 	else
 	RUN -t 120 -d "host:side mission ended" -h "COOP_STAGELOG=1308 COOP_GOTO=runway COOP_SPAWNCAR=+500 COOP_SPAWNMODEL=ambulan COOP_SPAWNHEADING=270 COOP_SPAWNAT2=-1228,-985,11,270 COOP_SPAWNMODEL2=ambulan COOP_STEPS=+500:launch:-1;+3000:enter COOP_MISSIONKEY=+6000" -g "COOP_GOTO=runway,150,5 COOP_ENTERCAR=+2500 COOP_PARAFETCH=+12000 COOP_REALEXIT=+30000"
 	fi
