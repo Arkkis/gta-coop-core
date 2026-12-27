@@ -69,7 +69,8 @@ paste=V
 ;mtu=1200
 
 [coop]
-; your name on the tag the other player sees over your head (16 letters, digits, - . '); none: PLAYER 1 for the host, PLAYER 2 for the other
+; your name on the tag the other player sees over your head (16 letters, digits, - . '); none: PLAYER 1 for the host, PLAYER 2 for the other;
+; also in the game: pause menu > CO-OP > PLAYER NAME
 ;name=
 ; the tag over the other player's head on your own screen: on or off (also in the game: pause menu > CO-OP > PLAYER TAG)
 ;tag=on

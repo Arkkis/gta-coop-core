@@ -1013,7 +1013,7 @@ struct BlockVitals {
 	uint16 health, maxHealth;
 	uint16 armour, maxArmour;
 };
-// COOP_BLOCK_NAME: the name the sender's player chose ([coop] name=), COOP_NAME_CHARS bytes with zeros after it. Every 2 s; never without one
+// COOP_BLOCK_NAME: the name the sender's player chose ([coop] name=), COOP_NAME_CHARS bytes with zeros after it. Every 2 s; all zeros: none set
 // COOP_BLOCK_LINK: in every state packet while both have the feature. seq numbers the sender's state packets that carry it; the rest is the
 // sender's count of the other side's packets over its last closed second (window counts those seconds): per mille lost and come out of
 // order, the jitter, and how much later than the quickest of the last 5-10 s they came on average (queueing on the way). The other side's

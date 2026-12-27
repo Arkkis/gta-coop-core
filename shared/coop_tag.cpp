@@ -29,6 +29,73 @@ CCoop::TagMenuNext(void)
 	printf("[COOP] menu: PLAYER TAG %s\n", tagSetting ? "ON" : "OFF");
 }
 
+// the PLAYER NAME row's typing: idle, open (keys go into nameEntry), or closing until the key that ended it is up, or the menu would take it
+enum { NAME_IDLE, NAME_OPEN, NAME_CLOSING };
+static uint8 nameState;
+static char nameEntry[COOP_NAME_CHARS + 1];
+static bool nameEnterHeld;	// the Enter that picked the row is still down
+
+bool
+CCoop::NameTyping(void)
+{
+	return nameState != NAME_IDLE;
+}
+
+const char *
+CCoop::NameMenuText(void)
+{
+	static char text[64];	// style-ok: function-static, the caller copies it or the game keeps the returned text
+	if(nameState == NAME_OPEN) snprintf(text, sizeof(text), "TYPE NAME, THEN ENTER: %s%s", nameEntry, NowMs()/400 % 2 ? "-" : "");
+	else snprintf(text, sizeof(text), "PLAYER NAME: %s", playerName[0] ? playerName : "NOT SET");
+	return text;
+}
+
+void
+CCoop::NameMenuPick(void)
+{
+	if(nameState != NAME_IDLE) return;
+	snprintf(nameEntry, sizeof(nameEntry), "%s", playerName);
+	nameEnterHeld = true;
+	nameState = NAME_OPEN;
+}
+
+void
+CCoop::NameMenuFrame(bool rowShown)
+{
+	if(nameState == NAME_IDLE) return;
+	if(!rowShown){
+		nameState = NAME_IDLE;
+		return;
+	}
+	CKeyboardState &k = CPad::NewKeyState, &o = CPad::OldKeyState;
+	bool enterDown = k.ENTER || k.EXTENTER, escDown = k.ESC || k.VK_KEYS[27];
+	if(nameState == NAME_CLOSING){
+		if(!enterDown && !escDown && !o.ENTER && !o.EXTENTER && !o.ESC && !o.VK_KEYS[27]) nameState = NAME_IDLE;
+		return;
+	}
+	size_t len = strlen(nameEntry);
+	for(int c = ' '; c < COOP_TYPED_KEYS && len < COOP_NAME_CHARS; c++){
+		bool letter = c >= 'A' && c <= 'Z';
+		if(!letter && !(c >= '0' && c <= '9') && c != ' ' && c != '-' && c != '.') continue;
+		if(!k.VK_KEYS[c] || o.VK_KEYS[c]) continue;
+		nameEntry[len++] = letter && !k.LSHIFT && !k.RSHIFT ? c + 32 : c;
+		nameEntry[len] = 0;
+	}
+	if(k.BACKSP && !o.BACKSP && len > 0) nameEntry[len - 1] = 0;
+	if(nameEnterHeld){
+		nameEnterHeld = enterDown;
+		return;
+	}
+	if(!enterDown && !escDown) return;
+	if(enterDown){
+		CoopTagName(nameEntry, playerName, sizeof(playerName));
+		CoopIniWrite("coop", "name", playerName);
+		coopLink.nameSentAt = 0;	// the other player's game gets it with the next packet
+		printf("[COOP] menu: player name '%s'\n", playerName);
+	}
+	nameState = NAME_CLOSING;
+}
+
 static uint16
 VitalsUnit(float v)
 {
@@ -69,7 +136,7 @@ int
 FillNameBlock(uint8 *out, int cap)
 {
 	uint32 now = NowMs();
-	if(!CCoop::playerName[0] || cap < COOP_NAME_CHARS || !CoopLongAgo(now, coopLink.nameSentAt, COOP_NAME_RESEND_MS)) return 0;
+	if(cap < COOP_NAME_CHARS || !CoopLongAgo(now, coopLink.nameSentAt, COOP_NAME_RESEND_MS)) return 0;
 	coopLink.nameSentAt = now;
 	memset(out, 0, COOP_NAME_CHARS);
 	memcpy(out, CCoop::playerName, strlen(CCoop::playerName));
