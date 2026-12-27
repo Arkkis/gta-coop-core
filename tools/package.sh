@@ -68,6 +68,12 @@ paste=V
 ; the largest packet co-op sends, in bytes (576-1472); lower it if a VPN or tunnel between the players drops the link
 ;mtu=1200
 
+[coop]
+; your name on the tag the other player sees over your head (16 letters, digits, - . '); none: PLAYER 1 for the host, PLAYER 2 for the other
+;name=
+; the tag over the other player's head on your own screen: on or off (also in the game: pause menu > CO-OP > PLAYER TAG)
+;tag=on
+
 $vcmouse
 [update]
 ; at start the game asks whether to install a newer release of co-op from GitHub; off: never asks
