@@ -1073,7 +1073,8 @@ SpawnCarNpc(CVehicle *car, const CVector &pos)
 		CStreaming::LoadAllRequestedModels(false);
 		CCivilianPed *np = new CCivilianPed(PEDTYPE_CIVMALE, npModel);
 		np->SetPosition(pos);
-		np->CharCreatedBy = MISSION_CHAR;
+		// (street traffic, COOP_SPAWNRANDOM with COOP_NPCDRIVE: its driver is a street ped too, which the guest may own)
+		np->CharCreatedBy = getenv("COOP_SPAWNRANDOM") && getenv("COOP_NPCDRIVE") ? RANDOM_CHAR : MISSION_CHAR;
 		CWorld::Add(np);
 		int ns = atoi(getenv("COOP_SPAWNNPC"));
 		// VC sends a passenger out when someone takes the wheel (PedSetInCarCB) unless it stays on jack, as a script's companion does;
@@ -1413,7 +1414,19 @@ Hook_COOP_OWNCAR(void)
 				from = tv->veh->GetPosition();
 				stage = 1;
 				printf("[COOP] test: owning car %d, %.1f m away\n", tv->id, bd);
+				// COOP_OWNCARTHROW: its driver is owned with it, to be thrown off
+				MirrorPed *driver = getenv("COOP_OWNCARTHROW") && tv->veh->pDriver ? FindMirrorPed(tv->veh->pDriver) : nil;
+				if(driver) RequestOwn(driver);
 			}
+		// COOP_OWNCARTHROW: the driver comes off, as a crash throws a bike's rider; the car is given back without it
+		}else if(stage == 1 && (!at || (int32)(NowMs() - at) > 600) && tv->veh && tv->owned && getenv("COOP_OWNCARTHROW")){
+			CPed *driver = tv->veh->pDriver;
+			if(driver){
+				SeatRemove(tv->veh, driver);
+				EjectPedBesideCar(tv->veh, driver);
+			}
+			stage = 2;
+			printf("[COOP] test: owned car %d lost its driver (%d)\n", tv->id, driver != nil);
 		// COOP_OWNCARBURN: set it burning instead; it blows up here (this game owns its fire)
 		}else if(stage == 1 && (!at || (int32)(NowMs() - at) > 600) && tv->veh && tv->owned && getenv("COOP_OWNCARBURN")){
 			tv->veh->m_fHealth = 240.0f;

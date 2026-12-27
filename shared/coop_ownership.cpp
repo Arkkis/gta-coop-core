@@ -497,6 +497,14 @@ OwnRelease(CoopHost::OwnedEnt *o, const char *why)
 	float moved = 0.0f;
 	if(o->isVeh && o->veh){
 		moved = (o->veh->GetPosition() - o->grantPos).Magnitude();
+		// its driver was lost while the guest had it (a crash throws a bike's rider off): the engine steers a car on STATUS_PHYSICS or
+		// STATUS_SIMPLE by its mission without asking for a driver, so the bike would ride on through the streets by itself
+		CPed *driver = o->veh->pDriver;
+		if(CoopReleasedUnmanned(driver && !driver->DyingOrDead(), o->savedStatus == STATUS_PHYSICS || o->savedStatus == STATUS_SIMPLE)){
+			printf("[COOP] owner: car %d comes back with no driver: it stays where it stopped\n", o->id);
+			o->savedStatus = STATUS_ABANDONED;
+			o->savedMission = MISSION_NONE;
+		}
 		if(o->savedStatus != STATUS_WRECKED && o->veh->GetStatus() != STATUS_WRECKED){
 			// traffic on rails: put back on them it snaps to its path from wherever the guest's crash left it (as the pushed path)
 			if(o->savedStatus == STATUS_SIMPLE){

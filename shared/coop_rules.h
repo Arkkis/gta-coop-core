@@ -162,6 +162,12 @@ CoopGiveCopBack(bool calm, float d, bool goneOrDead, bool hostTakes)
 {
 	return calm || d > 60.0f || goneOrDead || hostTakes;
 }
+// host: a car the guest gives back is left standing: the engine drove it when the guest took it, and no living driver is in it now
+inline bool
+CoopReleasedUnmanned(bool drivenNow, bool engineDrove)
+{
+	return engineDrove && !drivenNow;
+}
 
 // ---------------------------------------------------------------- 13. a pickup both players took
 enum { COOP_LATE_NOTHING, COOP_LATE_TAKEBACK, COOP_LATE_PASTLIFE, COOP_LATE_CASH };
