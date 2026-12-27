@@ -385,9 +385,14 @@ CoopTagScale(float dist)
 }
 
 void
-CoopTagAmmo(int clip, int total, char *out, int size)
+CoopTagName(const char *in, char *out, int size)
 {
-	if(total <= 0) snprintf(out, size, "0");
-	else if(clip <= 0 || clip >= total) snprintf(out, size, "%d", total);
-	else snprintf(out, size, "%d-%d", total - clip, clip);
+	int n = 0;
+	for(; *in && n < size - 1; in++){
+		char c = *in;
+		bool letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+		if(letter || c == '-' || c == '.' || c == '\'' || (c == ' ' && n > 0)) out[n++] = c;
+	}
+	while(n > 0 && out[n - 1] == ' ') n--;
+	out[n] = 0;
 }

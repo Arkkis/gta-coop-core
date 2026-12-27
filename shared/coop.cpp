@@ -1553,6 +1553,9 @@ ReadSettings(void)
 	CCoop::reviveSetting = !strcmp(v, "on") || !strcmp(v, "ON") || !strcmp(v, "1");
 	CoopIniString("coop", "tag", "on", v, sizeof(v));
 	CCoop::tagSetting = strcmp(v, "off") && strcmp(v, "OFF") && strcmp(v, "0");
+	char name[64];
+	CoopIniString("coop", "name", "", name, sizeof(name));
+	CoopTagName(name, CCoop::playerName, sizeof(CCoop::playerName));
 }
 
 // both: the FRAME RATE setting (30 or 60) holds from the first frame, linked or not; a linked guest runs at the host's instead (the engine's

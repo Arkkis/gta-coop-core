@@ -1,17 +1,19 @@
-// The player tag: over the other player's head (or the car they sit in) their health, armour, weapon and ammo. Each player's own choice
-// (the CO-OP page's PLAYER TAG row, [coop] tag=on|off), on by default: nothing of it reaches the other game. The host's health and armour
-// and both players' ammo are not in the state packet, so each side sends its own in a block (COOP_BLOCK_VITALS); from a build without the
-// block the tag shows the weapon alone.
+// The player tag: over the other player's head (or the car they sit in) their name, a white armour bar over a red health bar, and beside
+// the bars the icon of the weapon in their hand. Each player's own choice (the CO-OP page's PLAYER TAG row, [coop] tag=on|off), on by
+// default. The host's health and armour are not in the state packet, so each side sends its own in a block (COOP_BLOCK_VITALS), and its
+// name ([coop] name=) in another (COOP_BLOCK_NAME); from a build without them the tag shows PLAYER 1 or 2 and the weapon.
 #include "coop_internal.h"
 
 #define COOP_VITALS_RESEND_MS 500	// unchanged vitals go again this often: heals a lost packet
 #define COOP_VITALS_CHANGE_MS 200	// and in every state packet this long after a change
+#define COOP_NAME_RESEND_MS 2000	// the name goes this often: heals a lost packet
 #define COOP_TAG_RANGE_M 80.0f	// farther than this from the camera there is no tag
 #define COOP_TAG_SIGHT_MS 300	// the tag stays this long after a wall came between: a pillar passed does not make it flicker
 #define COOP_TAG_HEAD_M 1.15f	// over the ped's middle, clear of a hat
 #define COOP_TAG_ROOF_M 0.4f	// over the car's highest point
 
 int8 CCoop::tagSetting = 1;
+char CCoop::playerName[COOP_NAME_CHARS + 1];
 
 const char *
 CCoop::TagMenuText(void)
@@ -44,9 +46,6 @@ FillVitalsBlock(uint8 *out, int cap)
 	v.maxHealth = VitalsUnit(COOP_PLAYER_MAX_HEALTH);
 	v.armour = VitalsUnit(me->m_fArmour);
 	v.maxArmour = VitalsUnit(GameMaxArmour());
-	CWeapon *w = me->GetWeapon();
-	v.ammoClip = VitalsUnit((float)w->m_nAmmoInClip);
-	v.ammoTotal = VitalsUnit((float)w->m_nAmmoTotal);
 	uint32 now = NowMs();
 	if(memcmp(&v, &coopLink.vitalsOut, sizeof(v))){
 		coopLink.vitalsOut = v;
@@ -64,6 +63,25 @@ ApplyVitalsBlock(const uint8 *data, int len)
 {
 	CoopBlockCopy(&coopLink.vitalsIn, sizeof(coopLink.vitalsIn), data, len);
 	coopLink.vitalsInHave = true;
+}
+
+int
+FillNameBlock(uint8 *out, int cap)
+{
+	uint32 now = NowMs();
+	if(!CCoop::playerName[0] || cap < COOP_NAME_CHARS || !CoopLongAgo(now, coopLink.nameSentAt, COOP_NAME_RESEND_MS)) return 0;
+	coopLink.nameSentAt = now;
+	memset(out, 0, COOP_NAME_CHARS);
+	memcpy(out, CCoop::playerName, strlen(CCoop::playerName));
+	return COOP_NAME_CHARS;
+}
+
+void
+ApplyNameBlock(const uint8 *data, int len)
+{
+	char raw[COOP_NAME_CHARS + 1] = "";
+	CoopBlockCopy(raw, COOP_NAME_CHARS, data, len);
+	CoopTagName(raw, coopLink.nameIn, sizeof(coopLink.nameIn));	// the other side's bytes: only what the font draws gets through
 }
 
 // where the tag hangs: over the head on foot, over the roof of the car the avatar sits in
@@ -86,28 +104,20 @@ TagInSight(const CVector &at)
 	return CoopWithin(now, seenAt, COOP_TAG_SIGHT_MS);
 }
 
-// the text line: the time left of a player who is down, else the weapon and its ammo; "" for bare hands
+// the tag's top line: the player's name, or the time left while they are down
 static void
 TagText(char *out, size_t n)
 {
-	out[0] = 0;
-	if(remote.revive & REV_DOWN){
-		snprintf(out, n, "DOWN: %d S", remote.downLeft);
-		return;
-	}
-	if(remote.weapon <= COOP_WEAPON_UNARMED || remote.weapon >= COOP_WEAPON_TYPES) return;
-	const char *name = GameWeaponName(remote.weapon);
-	char ammo[16] = "";
-	bool melee = CWeaponInfo::GetWeaponInfo((eWeaponType)remote.weapon)->m_eWeaponFire == WEAPON_FIRE_MELEE;
-	if(coopLink.vitalsInHave && !melee) CoopTagAmmo(coopLink.vitalsIn.ammoClip, coopLink.vitalsIn.ammoTotal, ammo, sizeof(ammo));
-	snprintf(out, n, "%s%s%s", name, name[0] && ammo[0] ? "  " : "", ammo);
+	if(remote.revive & REV_DOWN) snprintf(out, n, "DOWN: %d S", remote.downLeft);
+	else snprintf(out, n, "%s", coopLink.nameIn[0] ? coopLink.nameIn : isHost ? "PLAYER 2" : "PLAYER 1");
 }
 
-// a bar of the tag: dark for what is gone, the colour for what is left
+// a bar with its dark border (edge) around it: a dim shade of the colour for what is gone, the colour for what is left
 static void
-TagBar(float left, float top, float width, float height, float fill, const CRGBA &colour)
+TagBar(float left, float top, float width, float height, float edgeX, float edgeY, float fill, const CRGBA &colour)
 {
-	CSprite2d::DrawRect(CRect(left, top, left + width, top + height), CRGBA(45, 45, 50, 220));
+	CSprite2d::DrawRect(CRect(left - edgeX, top - edgeY, left + width + edgeX, top + height + edgeY), CRGBA(0, 0, 0, 235));
+	CSprite2d::DrawRect(CRect(left, top, left + width, top + height), CRGBA(colour.r/4, colour.g/4, colour.b/4, 235));
 	if(fill > 0.0f) CSprite2d::DrawRect(CRect(left, top, left + width*fill, top + height), colour);
 }
 
@@ -120,46 +130,38 @@ DrawPlayerTag(void)
 	float dist = (at - TheCamera.GetPosition()).Magnitude(), x, y;
 	if(dist > COOP_TAG_RANGE_M || !TagInSight(at) || !GameWorldToScreen(at, x, y)) return;
 
-	const float barWidth = 46.0f, barHeight = 4.0f, gap = 2.0f, pad = 2.0f, textHeight = 11.0f;	// in the HUD's 640x448 units
+	const float barWidth = 46.0f, barHeight = 4.5f, barStep = 6.5f, iconSize = 15.0f, iconGap = 3.0f, textHeight = 11.0f;	// in the HUD's 640x448 units
 	float scale = CoopTagScale(dist);
 	float ux = SCREEN_SCALE_X(scale), uy = SCREEN_SCALE_Y(scale);
+	float edgeX = Max(ux, 1.0f), edgeY = Max(uy, 1.0f);	// a border and an outline of at least a pixel
 	const BlockVitals &v = coopLink.vitalsIn;
 	bool bars = coopLink.vitalsInHave, armour = bars && v.armour > 0;
-	char text[48];
+	float left = x - barWidth*ux/2, healthTop = y - barHeight*uy, armourTop = healthTop - barStep*uy;	// the health bar stays put when the armour goes
+	if(armour) TagBar(left, armourTop, barWidth*ux, barHeight*uy, edgeX, edgeY, CoopTagFill(v.armour, v.maxArmour), CRGBA(255, 255, 255, 245));
+	if(bars) TagBar(left, healthTop, barWidth*ux, barHeight*uy, edgeX, edgeY, CoopTagFill(v.health, v.maxHealth), CRGBA(215, 45, 60, 245));
+	bool icon = false;
+	if(remote.weapon < COOP_WEAPON_TYPES){
+		float iconLeft = bars ? left + (barWidth + iconGap)*ux : x - iconSize*ux/2;	// without bars it stands under the name
+		icon = GameDrawWeaponIcon(remote.weapon, CRect(iconLeft, y - iconSize*uy, iconLeft + iconSize*ux, y));
+	}
+
+	char text[COOP_NAME_CHARS + 8];
 	TagText(text, sizeof(text));
-	if(!bars && !text[0]) return;
-	static wchar wide[48];	// style-ok: function-static, the font keeps the pointer until the frame is drawn
-	float textWidth = 0.0f;
-	if(text[0]){
-		HudFontPlain();
-		CFont::SetCentreOff();
-		CFont::SetFontStyle(COOP_HUD_FONT);
-		CFont::SetScale(SCREEN_SCALE_X(0.36f*scale), SCREEN_SCALE_Y(0.75f*scale));
-		AsciiToUnicode(text, wide);
-		textWidth = CFont::GetStringWidth(wide, true);
-	}
-	float width = Max(bars ? barWidth*ux : 0.0f, textWidth);
-	float height = (text[0] ? textHeight*uy : 0.0f) + (bars ? barHeight*uy : 0.0f) + (armour ? (barHeight + gap)*uy : 0.0f)
-		+ (text[0] && bars ? gap*uy : 0.0f);
-	float left = x - width/2, top = y - height;
-	CSprite2d::DrawRect(CRect(left - pad*ux, top - pad*uy, left + width + pad*ux, y + pad*uy), CRGBA(8, 9, 14, 130));
-	if(text[0]){
-		CFont::SetColor(CRGBA(255, 255, 255, 235));
-		CFont::PrintString(x - textWidth/2, top, wide);
-		top += (textHeight + gap)*uy;
-	}
-	float barLeft = x - barWidth*ux/2;
-	if(armour){
-		TagBar(barLeft, top, barWidth*ux, barHeight*uy, CoopTagFill(v.armour, v.maxArmour), CRGBA(150, 190, 235, 240));
-		top += (barHeight + gap)*uy;
-	}
-	if(bars){
-		float fill = CoopTagFill(v.health, v.maxHealth);
-		CRGBA colour = fill > 0.5f ? CRGBA(110, 205, 110, 240) : fill > 0.25f ? CRGBA(240, 190, 70, 240) : CRGBA(225, 70, 60, 240);
-		TagBar(barLeft, top, barWidth*ux, barHeight*uy, fill, colour);
-	}
+	static wchar wide[COOP_NAME_CHARS + 8];	// style-ok: function-static, the font keeps the pointer until the frame is drawn
+	AsciiToUnicode(text, wide);
+	HudFontPlain();
+	CFont::SetCentreOff();
+	CFont::SetFontStyle(COOP_HUD_FONT);
+	CFont::SetScale(SCREEN_SCALE_X(0.4f*scale), SCREEN_SCALE_Y(0.8f*scale));
+	float textLeft = x - CFont::GetStringWidth(wide, true)/2;
+	float textTop = (armour ? armourTop : bars ? healthTop : y - iconSize*uy) - (textHeight + 1.0f)*uy;
+	static const int8 around[][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };	// style-ok: function-static, a constant table
+	CFont::SetColor(CRGBA(0, 0, 0, 235));
+	for(const int8 *a : around) CFont::PrintString(textLeft + a[0]*edgeX, textTop + a[1]*edgeY, wide);
+	CFont::SetColor(CRGBA(160, 205, 240, 255));
+	CFont::PrintString(textLeft, textTop, wide);
 	static uint32 said;	// style-ok: function-static, a log line's throttle
 	if(coopAudit && CoopEvery(said, 1000))
-		printf("[COOP] player tag at %.2f %.2f, %.0f m: health %d/%d armour %d/%d text '%s'\n", x/SCREEN_WIDTH, y/SCREEN_HEIGHT, dist,
-			bars ? v.health : -1, bars ? v.maxHealth : -1, bars ? v.armour : -1, bars ? v.maxArmour : -1, text);
+		printf("[COOP] player tag at %.2f %.2f, %.0f m: '%s' health %d/%d armour %d/%d weapon %d icon %d\n", x/SCREEN_WIDTH, y/SCREEN_HEIGHT,
+			dist, text, bars ? v.health : -1, bars ? v.maxHealth : -1, bars ? v.armour : -1, bars ? v.maxArmour : -1, remote.weapon, icon);
 }

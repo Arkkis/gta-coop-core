@@ -58,10 +58,11 @@ void CoopListAdd(char *out, size_t size, const char *name);	// "a" -> "a, b"
 // and the overrun wrote over the game's render lists (crash under RenderScene). Co-op's own texts use no tokens.
 void CoopScreenSafe(char *text);
 // the player tag (coop_tag.cpp): how full a bar is (0 to 1, also for a value over its top or a top of 0), the tag's size at a distance
-// from the camera (metres), and the ammo as the games' HUD writes it: "rest-clip", the total alone for a weapon without a clip
+// from the camera (metres), and a player's name with only what every game's font draws (letters, digits, - . ' and spaces inside;
+// "~" would start a font code)
 float CoopTagFill(int value, int top);
 float CoopTagScale(float dist);
-void CoopTagAmmo(int clip, int total, char *out, int size);
+void CoopTagName(const char *in, char *out, int size);
 // content: one part of hashes (count of them, starting at file `first`) against mine; each file that differs adds its base name
 int CoopContentDiff(const uint32 *theirs, const uint32 *mine, int count, const char *const *paths, char *differ, size_t size);
 
