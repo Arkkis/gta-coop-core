@@ -449,6 +449,14 @@ TestChangeLists(void)
 	return true;
 }
 
+static bool
+TestLimiterFlag(void)
+{
+	CHECK(CoopLimiterFlag(30) == 1, "30 fps: the exe's on, the widescreen fix's 30");
+	CHECK(CoopLimiterFlag(60) == 4, "60 fps: on for the exe, the widescreen fix's 60");
+	return true;
+}
+
 const NetTest rulesTests[] = {
 	{ "wanted_accomplice, wanted_same_car: the shared wanted level (CoopShareWanted)", TestWanted },
 	{ "taxi_shift_shared, taxi_both_money_once: the shift's total and its registration", TestTaxi },
@@ -471,5 +479,6 @@ const NetTest rulesTests[] = {
 	{ "log buffers, wire indexes and pool handles: never past their end", TestBounds },
 	{ "times on the NowMs clock: 0 as never, the 2^31 and 2^32 wraps, the throttle", TestTimes },
 	{ "lists on change: at once, at most every gap, twice", TestChangeLists },
+	{ "the frame limiter's flag beside the widescreen fix", TestLimiterFlag },
 };
 const int rulesTestCount = sizeof(rulesTests) / sizeof(rulesTests[0]);

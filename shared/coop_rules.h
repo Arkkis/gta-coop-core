@@ -292,3 +292,12 @@ CoopClockKey(CoopClockWatch &w, int32 val, uint32 now)
 	w.at = now;
 	return w.turns;
 }
+// ---------------------------------------------------------------- 19. the frame limiter's flag (coop.cpp ApplyFrameCap)
+// The exe reads its flag as on or off. ThirteenAG's widescreen fix (its 2026 versions) does the limiting in the exe's place and keeps its
+// own rate in the same byte, as a place in its menu's list: 1 is 30 fps, 4 is 60. A plain 1 held a 60 fps game at 30 beside it
+enum { LIMITER_30 = 1, LIMITER_60 = 4 };
+inline int8
+CoopLimiterFlag(int fps)
+{
+	return fps >= 60 ? LIMITER_60 : LIMITER_30;
+}
