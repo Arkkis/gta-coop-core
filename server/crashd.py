@@ -2,17 +2,19 @@
 """crashd.py -- receives the crash reports players choose to send (docs/CRASHREPORTS.md). Python 3 standard library only.
 
   crashd.py serve [--port 8740] [--bind 127.0.0.1] [--dir reports] [--per-hour 30] [--signal-per-hour 120] [--invite-per-hour 60]
-                  [--lookup-per-hour 30] [--test-code XXXXXXXX]
+                  [--lookup-per-hour 30] [--max-mb 2000] [--test-code XXXXXXXX]
       POST /v1/report: a plain-text body of at most 256 KB that starts with "coop crash report 1" is stored as
       <dir>/<game>/YYYY-MM-DD/HHMMSS-<sha8>.txt (game: iii, vc, sa, cod2 or other, from the report's "game:" line) and answered "ok <id>". Nothing about the sender is stored or logged: not the
       address (it only keys an in-memory hourly limit, as a salted hash that changes each start), not the headers.
       A bug report (REPORT BUG in the game's CO-OP menu) starts with "coop bug report 1", may be 1000 KB and counts against the same
       limit; it is stored as <dir>/bugs/<id>/<game>-<side>.txt (id: the report's "bug:" line, 16 hex digits; side: host, guest or alone),
       so the two games of one link that report the same moment land in one folder.
+      When the reports hold --max-mb together, new ones are refused (507) until somebody deletes old ones: the server never does.
       POST /v1/signal/<topic> (topic: 32 hex digits): one printable line of at most 100 bytes (a guest joining by invite code posts
       "punch a.b.c.d:port", its public address), answered "ok"; GET /v1/signal/<topic>?after=N holds up to 25 s until the topic has a
       line newer than N and answers "seq M" (the newest), then "<seq> <line>" per newer line. Lines live 2 minutes in memory only, at most
       8 per topic and 10000 topics; posts count against their own hourly limit (--signal-per-hour).
+      One sender may hold 8 GETs at a time, all together 500 (429 or 503 beyond).
       POST /v1/invite: "<owner> <invite code>" (owner: 32 hex digits the host derives from its code's key; the code: the game's 20
       characters in four groups) gives that host a short code of 8 Crockford characters, answered "ok XXXXXXXX"; the same owner posting
       again keeps its short code and refreshes it (the long code may change: its public port moved). "<owner> -" drops it. A short code
@@ -67,6 +69,8 @@ SIGNAL_KEEP = 120
 SIGNAL_PER_TOPIC = 8
 SIGNAL_TOPICS = 10000
 SIGNAL_WAIT = 25
+SIGNAL_HELD_EACH = 8  # one home may hold several games
+SIGNAL_HELD = 500
 
 CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 INVITE_SHORT = re.compile(r"^/v1/invite/([0-9A-HJKMNP-TV-Z]{8})$")
@@ -115,6 +119,56 @@ class Signals:
             return max([after] + [x[0] for x in lines]), [(x[0], x[1]) for x in lines]
 
 
+class Held:
+    """The signal GETs that wait now: each keeps a thread, so they are counted, per sender (a salted hash) and together."""
+
+    def __init__(self):
+        self.lock, self.now, self.all = threading.Lock(), collections.Counter(), 0
+
+    def enter(self, ip):
+        """0, or the answer's code when there are too many."""
+        key = hashlib.sha256(SALT + ip.encode()).digest()[:8]
+        with self.lock:
+            if self.now[key] >= SIGNAL_HELD_EACH:
+                return 429
+            if self.all >= SIGNAL_HELD:
+                return 503
+            self.now[key] += 1
+            self.all += 1
+            return 0
+
+    def leave(self, ip):
+        key = hashlib.sha256(SALT + ip.encode()).digest()[:8]
+        with self.lock:
+            self.all -= 1
+            self.now[key] -= 1
+            if not self.now[key]:
+                del self.now[key]
+
+
+class Room:
+    """How much the reports hold on the disk, counted at the start and again each hour (somebody may have deleted some)."""
+
+    def __init__(self, folder, most):
+        self.lock, self.folder, self.most, self.used, self.at = threading.Lock(), folder, most, 0, None
+
+    def take(self, size):
+        with self.lock:
+            now = time.monotonic()
+            if self.at is None or now - self.at > 3600 or self.used + size > self.most and now - self.at > 60:
+                self.used, self.at = 0, now
+                for path, _, names in os.walk(self.folder):
+                    for name in names:
+                        try:
+                            self.used += os.path.getsize(os.path.join(path, name))
+                        except OSError:
+                            pass
+            if self.used + size > self.most:
+                return False
+            self.used += size
+            return True
+
+
 class Invites:
     """The short codes: per short code its owner, the long code and when it was posted last; per owner its short code."""
 
@@ -158,6 +212,7 @@ class Invites:
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "crashd/1"
     sys_version = ""
+    timeout = 30  # a sender that says nothing for so long is cut off
 
     def log_message(self, fmt, *args):  # the default logs the sender's address: never
         pass
@@ -179,7 +234,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(200, "code " + code) if code else self.reply(404, "unknown code")
         m = SIGNAL_TOPIC.match(self.path)
         if m:
-            seq, lines = self.server.signals.wait(m.group(1), int(m.group(2) or 0), SIGNAL_WAIT)
+            sender = self.sender()
+            full = self.server.held.enter(sender)
+            if full:
+                return self.reply(full, "too many waiting, try later")
+            try:
+                seq, lines = self.server.signals.wait(m.group(1), int(m.group(2) or 0), SIGNAL_WAIT)
+            finally:
+                self.server.held.leave(sender)
             return self.reply(200, "\n".join(["seq %d" % seq] + ["%d %s" % x for x in lines]))
         self.reply(200 if self.path == "/v1/health" else 404, "ok" if self.path == "/v1/health" else "not found")
 
@@ -242,6 +304,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(400, "not a crash report")
         if not bug and size > MAX_BODY:
             return self.reply(413, "too big or no length")
+        if not self.server.room.take(size):
+            return self.reply(507, "no room for more reports")
         text = body.decode("utf-8", "replace").replace("\r\n", "\n")
         now = datetime.datetime.now(datetime.timezone.utc)
         if bug:
@@ -279,6 +343,7 @@ def serve(a):
     srv.dir, srv.limits = a.dir, Limits(a.per_hour)
     srv.signals, srv.signal_limits = Signals(), Limits(a.signal_per_hour)
     srv.invites, srv.invite_limits, srv.lookup_limits = Invites(a.test_code), Limits(a.invite_per_hour), Limits(a.lookup_per_hour)
+    srv.held, srv.room = Held(), Room(a.dir, a.max_mb * 1000000)
     srv.daemon_threads = True
     os.makedirs(a.dir, exist_ok=True)
     print("crashd: %s:%d, reports in %s" % (a.bind, a.port, os.path.abspath(a.dir)), flush=True)
@@ -352,6 +417,7 @@ def main():
     s.add_argument("--signal-per-hour", type=int, default=120)
     s.add_argument("--invite-per-hour", type=int, default=60)
     s.add_argument("--lookup-per-hour", type=int, default=30)
+    s.add_argument("--max-mb", type=int, default=2000)
     s.add_argument("--test-code", type=short_code)
     t = sub.add_parser("top")
     t.add_argument("--dir", default="reports")

@@ -343,6 +343,11 @@ AskPlayer(const std::string &report, int end, bool canSend, const char *savedAt,
 	dialogSend = false;
 	MSG m;
 	while(!dialogDone && GetMessageW(&m, nullptr, 0, 0) > 0){
+		// a box of several lines keeps Tab to itself
+		if(m.message == WM_KEYDOWN && m.wParam == VK_TAB && m.hwnd == noteBox){
+			SetFocus(GetNextDlgTabItem(w, noteBox, GetKeyState(VK_SHIFT) < 0));
+			continue;
+		}
 		if(IsDialogMessageW(w, &m)) continue;
 		TranslateMessage(&m);
 		DispatchMessageW(&m);
