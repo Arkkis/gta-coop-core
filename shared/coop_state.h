@@ -248,6 +248,7 @@ struct CoopHost {
 	// locates count, RunPlayerCheck); the game runs some of their commands its own way for the second player (GameOddJobCommand)
 	void *oddJob;
 	bool oddJobByGuest;
+	bool sideTexts;	// the guest's own taxi job's message queues are in for this command (SwapGuestTexts)
 	// a second taxi job (coop_standin.cpp): its copy of the taxi's globals, clean-up list, timer and side-mission state
 	struct {
 		int num;
@@ -380,6 +381,10 @@ struct CoopHost {
 		WorldSent worldSent[COOP_POOL_SLOTS];
 		DmgSent dmgSent[COOP_POOL_SLOTS];
 		BrkSent brkSent[COOP_POOL_SLOTS];
+		// the guest's own taxi job's messages: one queue for both held one player's lines back or lost them while the other's showed
+		// (SwapGuestTexts)
+		tMessage guestBrief[ARRAY_SIZE(CMessages::BriefMessages)];
+		tBigMessage guestBig[NUMBIGMESSAGES];
 		CoopListGate textHeaderGate;	// SendText: the counters and the clock
 		CoopClockWatch textClock;
 		uint32 dmgListAt, brkListAt;	// when either list last went, full or partial

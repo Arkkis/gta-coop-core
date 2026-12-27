@@ -50,19 +50,20 @@ CCoop::ReviveMenuNext(void)
 	printf("[COOP] menu: REVIVE %s\n", reviveSetting ? "ON" : "OFF");
 }
 
-// linked, the other player in this world, and the host's setting on during its mission or side job
+// linked, the other player in this world, and the host's setting on during this player's mission or side job (the other's own taxi job is
+// not: a player shot beside it dies as in free play)
 static bool
 ReviveActive(void)
 {
 	if(coopState != COOP_LINKED || !haveRemote || !proxy) return false;
-	if(isHost) return CCoop::reviveSetting && CTheScripts::IsPlayerOnAMission();
+	if(isHost) return CCoop::reviveSetting && CCoop::OnMissionFor(false);
 	return guest.guestActive && (remote.revive & REV_ACTIVE);
 }
 
 static bool
 PartnerDown(void)
 {
-	return ReviveActive() && (remote.revive & REV_DOWN);
+	return coopState == COOP_LINKED && haveRemote && proxy && (isHost || guest.guestActive) && (remote.revive & REV_DOWN);
 }
 
 static void
@@ -290,7 +291,7 @@ CCoop::ReviveFill(uint8 &bits, uint8 &downLeft, uint8 &seq)
 {
 	bits = 0;
 	if(isHost && reviveSetting) bits |= REV_SETTING;
-	if(isHost && ReviveActive()) bits |= REV_ACTIVE;
+	if(isHost && coopState == COOP_LINKED && haveRemote && proxy && reviveSetting && OnMissionFor(true)) bits |= REV_ACTIVE;	// for the guest
 	if(rv.down) bits |= REV_DOWN;
 	if(rv.cpr) bits |= REV_CPR;
 	int left = rv.down ? COOP_REVIVE_BLEED_S - (int)((CTimer::GetTimeInMilliseconds() - rv.downAt)/1000) : 0;

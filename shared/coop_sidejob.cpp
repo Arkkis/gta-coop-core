@@ -109,6 +109,14 @@ CCoop::SideTimerPrivate(void)
 {
 	return sideMission && IsHostLinked() && host.sideNum == COOP_SIDE_TAXI;
 }
+
+bool
+CCoop::OnMissionFor(bool guest)
+{
+	if(!CTheScripts::IsPlayerOnAMission()) return false;
+	if(!IsHostLinked() || !sideMission || host.sideNum != COOP_SIDE_TAXI) return true;
+	return host.sideOwnerGuest == guest || (sideMission2 && host.side2.ownerGuest == guest);
+}
 bool CCoop::HideTimer(void) { return SideOwner() == 1 && SideTimerPrivate(); }
 
 // Mission starts while linked. A contact's trigger passes its locate, CAN_PLAYER_START_MISSION, makes the player safe and fades 1.5 s before
@@ -253,6 +261,44 @@ CCoop::SwapSideContexts(void)
 	CUserDisplay::OnscnTimer = host.side2.timer;
 	host.side2.timer = tm;
 	host.sideSwapped = !host.sideSwapped;
+}
+
+// the guest's taxi job prints into its own message queues, in for each of its commands: with one queue for two jobs the guest's line held
+// the host's back (or threw it out), and a line both jobs print went to one of them only
+static void
+SwapGuestTexts(void)
+{
+	auto &L = host.link;
+	for(int i = 0; i < (int)ARRAY_SIZE(L.guestBrief); i++){
+		tMessage m = CMessages::BriefMessages[i];
+		CMessages::BriefMessages[i] = L.guestBrief[i];
+		L.guestBrief[i] = m;
+	}
+	for(int i = 0; i < NUMBIGMESSAGES; i++){
+		tBigMessage m = CMessages::BIGMessages[i];
+		CMessages::BIGMessages[i] = L.guestBig[i];
+		L.guestBig[i] = m;
+	}
+	GameTextsSwapped();
+}
+
+bool CCoop::GuestTexts(void) { return host.sideTexts; }
+
+// a queue's first message ran its time out: the next one shows from now (CMessages::Process does it for the engine's own)
+static void
+AdvanceMessages(tMessage *m, int n, uint32 now)
+{
+	if(!m[0].m_pText || (int32)(now - m[0].m_nStartTime - m[0].m_nTime) <= 0) return;
+	for(int i = 1; i < n; i++) m[i - 1] = m[i];
+	memset(&m[n - 1], 0, sizeof(m[0]));
+	if(m[0].m_pText) m[0].m_nStartTime = now;
+}
+static void
+GuestTextsFrame(void)
+{
+	uint32 now = CTimer::GetTimeInMilliseconds();
+	AdvanceMessages(host.link.guestBrief, ARRAY_SIZE(host.link.guestBrief), now);
+	for(auto &b : host.link.guestBig) AdvanceMessages(b.m_Stack, ARRAY_SIZE(b.m_Stack), now);
 }
 
 // the mission flag (bAlreadyRunningAMissionScript, cleared by its TERMINATE) belongs to the job in the real context
@@ -421,6 +467,7 @@ CCoop::Side2Frame(void)
 		return;
 	}
 	if(!IsHostLinked()) return;
+	GuestTextsFrame();
 	CPad *pad = CPad::GetPad(0);
 	bool keys[2] = { (pad->Mode == 3 ? pad->NewState.Square : pad->NewState.RightShock) != 0, (remote.act & COOP_ACT_MISSIONKEY) != 0 };
 	// on the key's release, as the story's trigger: held into the job, the taxi script took it as "end the job" at once
@@ -503,6 +550,8 @@ CCoop::SideBegin(bool asPartner)
 	}
 	CPad::GetPad(0)->DisablePlayerControls = host.sideMask;
 	scriptHoldsPlayer = guestMissionHold;
+	host.sideTexts = host.sideNum == COOP_SIDE_TAXI;
+	if(host.sideTexts) SwapGuestTexts();
 }
 
 void
@@ -510,6 +559,8 @@ CCoop::SideEnd(void)
 {
 	host.inSide = false;
 	if(host.sideAsGuest){
+		if(host.sideTexts) SwapGuestTexts();
+		host.sideTexts = false;
 		if(guestMissionHold != scriptHoldsPlayer)
 			printf("[COOP] guest's side mission %s the guest's controls\n", scriptHoldsPlayer ? "holds" : "releases");
 		guestMissionHold = scriptHoldsPlayer;

@@ -179,7 +179,8 @@ UpdateMarkerHold(void)
 	CVector &markerHoldAt = host.link.markerHoldAt;
 	CVector g;
 	if(!GuestWorldPos(&g)) return;
-	bool onMission = CTheScripts::bAlreadyRunningAMissionScript;
+	// (the host's own taxi job is not the guest's: its end moves nobody)
+	bool onMission = CTheScripts::bAlreadyRunningAMissionScript && (!CTheScripts::IsPlayerOnAMission() || CCoop::OnMissionFor(true));
 	bool jumped = last.MagnitudeSqr() > 1.0f && (CVector2D(g) - CVector2D(last)).MagnitudeSqr() > 20.0f*20.0f;
 	if((wasOnMission && !onMission) || jumped){
 		markerHold = true;
