@@ -493,11 +493,15 @@ HandleTaskPacket(const uint8 *buf, int n)
 }
 
 // host: a ped the guest gives back at the wheel of a car it got into there (a rider back on the bike it was knocked off): seated here by
-// WarpSeat, which starts no car, it would sit on a standing bike for good. It drives on as street traffic
+// WarpSeat, which gives its car no mission, it would sit on a standing bike for good. It drives on as street traffic
 static void
 DriveOn(CVehicle *car, CPed *driver)
 {
-	if(car->pDriver != driver || car->GetStatus() != STATUS_ABANDONED || car->VehicleCreatedBy == MISSION_VEHICLE || FindOwnedVeh(car)) return;
+	if(car->pDriver != driver || car->VehicleCreatedBy == MISSION_VEHICLE || FindOwnedVeh(car)) return;
+	// (the seating itself can put it on STATUS_PHYSICS, with no mission to drive)
+	bool standing = car->GetStatus() == STATUS_ABANDONED
+		|| (car->GetStatus() == STATUS_PHYSICS && car->AutoPilot.m_nCarMission == MISSION_NONE);
+	if(!standing) return;
 	car->SetStatus(STATUS_PHYSICS);
 	car->bEngineOn = true;
 	if(!car->AutoPilot.m_nCruiseSpeed) car->AutoPilot.m_nCruiseSpeed = COOP_DRIVE_ON_CRUISE;
