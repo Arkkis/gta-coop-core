@@ -622,7 +622,8 @@ HostKeepsEvent(int type, const CVector *v)
 	bool placed = type == CUT_CONTINUOUS_SOUND || type == CUT_REMOVE_SOUND
 		|| (type == CUT_ONE_OFF_SOUND && v && (v->x != 0.0f || v->y != 0.0f || v->z != 0.0f));	// 0 0 0: a front-end sound
 	if(CCoop::HostAloneCommand()){
-		if(model || placed) return false;
+		// a mission's text goes too: the guest is shown the job's counter, and its label is in there
+		if(model || placed || type == CUT_LOAD_MISSION_TEXT) return false;
 		// the doors' script plays a story cutscene too (the strip club's): both see it and hear that it counts
 		return !(CCoop::DoorScript() && (type <= CUT_FINISH_CUTSCENE || type == CUT_MISSION_PASSED_TUNE));
 	}

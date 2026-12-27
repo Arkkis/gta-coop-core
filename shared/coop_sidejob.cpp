@@ -335,6 +335,17 @@ CCoop::SideDrawIsHosts(void)
 {
 	return isHost && IsHostLinked() && (host.drawOwner ? host.drawOwner == 1 : host.inSide && host.sideNum == COOP_SIDE_TAXI && !host.sideOwnerGuest);
 }
+// host: a dropped side job's script never reaches the end that takes its blips off the radar (the engine's mission clean-up leaves blips
+// alone): the fare's or the destination's marker stayed on the driver's map for good. Every blip the driver's job made goes
+static void
+ClearJobBlips(uint8 owner)
+{
+	for(int i = 0; i < NUMRADARBLIPS; i++){
+		if(!CRadar::ms_RadarTrace[i].m_bInUse || BlipOwnerOf(i) != owner) continue;
+		CRadar::ClearBlip((CRadar::ms_RadarTrace[i].m_BlipIndex << 16) | i);
+		printf("[COOP] taxi: the dropped job's blip %d is off the %s's map\n", i, owner == 2 ? "guest" : "host");	// always on
+	}
+}
 bool CCoop::BlipHiddenHere(int slot){ return isHost && IsHostLinked() && BlipOwnerOf(slot) == 2; }
 bool CCoop::BlipHostOnly(int slot){ return BlipOwnerOf(slot) == 1; }
 
@@ -360,6 +371,10 @@ CCoop::DropSide2(void)
 		cleanupGuests = false;
 		PlayerPop();
 	}
+	ClearJobBlips(host.sideOwnerGuest ? 2 : 1);
+	// (the script's end switches its cab's roof light off too)
+	CVehicle *cab = host.sideCarVar ? CPools::GetVehiclePool()->GetAt(*host.sideCarVar) : nil;
+	if(cab && cab->IsCar()) ((CAutomobile*)cab)->bTaxiLight = false;
 	CUserDisplay::OnscnTimer.Init();
 	guestMissionHold = false;
 	SwapSideContexts();
