@@ -15,15 +15,31 @@
 int8 CCoop::tagSetting = 1;
 char CCoop::playerName[COOP_NAME_CHARS + 1];
 
+// once: with the other settings, or before that when the main menu shows the rows (III and San Andreas read the rest at the first game frame)
+void
+TagReadSettings(void)
+{
+	static bool once;
+	if(once) return;
+	once = true;
+	char v[64];
+	CoopIniString("coop", "tag", "on", v, sizeof(v));
+	CCoop::tagSetting = strcmp(v, "off") && strcmp(v, "OFF") && strcmp(v, "0");
+	CoopIniString("coop", "name", "", v, sizeof(v));
+	CoopTagName(v, CCoop::playerName, sizeof(CCoop::playerName));
+}
+
 const char *
 CCoop::TagMenuText(void)
 {
+	TagReadSettings();
 	return tagSetting ? "PLAYER TAG: ON" : "PLAYER TAG: OFF";
 }
 
 void
 CCoop::TagMenuNext(void)
 {
+	TagReadSettings();
 	tagSetting = !tagSetting;
 	CoopIniWrite("coop", "tag", tagSetting ? "on" : "off");
 	printf("[COOP] menu: PLAYER TAG %s\n", tagSetting ? "ON" : "OFF");
@@ -44,6 +60,7 @@ CCoop::NameTyping(void)
 const char *
 CCoop::NameMenuText(void)
 {
+	TagReadSettings();
 	static char text[64];	// style-ok: function-static, the caller copies it or the game keeps the returned text
 	if(nameState == NAME_OPEN) snprintf(text, sizeof(text), "TYPE NAME, THEN ENTER: %s%s", nameEntry, NowMs()/400 % 2 ? "-" : "");
 	else snprintf(text, sizeof(text), "PLAYER NAME: %s", playerName[0] ? playerName : "NOT SET");
@@ -54,6 +71,7 @@ void
 CCoop::NameMenuPick(void)
 {
 	if(nameState != NAME_IDLE) return;
+	TagReadSettings();
 	snprintf(nameEntry, sizeof(nameEntry), "%s", playerName);
 	nameEnterHeld = true;
 	nameState = NAME_OPEN;

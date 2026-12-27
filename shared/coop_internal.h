@@ -338,6 +338,7 @@ void CutsceneFollowerDrop(void);	// a link reset: the follower out of sight
 bool CutsceneInFrame(const CutPlan &p, int k, const CVector &at, float &x, float &y);	// a point on the plan's frame at sample k (-1 to 1)
 
 // ---- coop_tag.cpp: the other player's health, armour and weapon over their head
+void TagReadSettings(void);	// [coop] tag= and name=, once
 void DrawPlayerTag(void);	// CCoop::DrawHud, linked
 int FillVitalsBlock(uint8 *out, int cap);	// COOP_BLOCK_VITALS: this game's player's out, the other player's in
 void ApplyVitalsBlock(const uint8 *data, int len);

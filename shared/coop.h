@@ -83,7 +83,7 @@ public:
 	// PLAYER TAG row (coop_tag.cpp): 1 = the other player's name, health, armour and weapon are drawn over their head. Each player's own, saved as
 	// [coop] tag=on|off (on by default), read at the first frame
 	static int8 tagSetting;	// style-ok: function-static (a CCoop member, not a function static)
-	static char playerName[COOP_NAME_CHARS + 1];	// style-ok: function-static (a CCoop member, not a function static); this player's name ([coop] name=), "" for none
+	static char playerName[COOP_NAME_CHARS + 1];	// [coop] name=, "" for none; style-ok: function-static (a CCoop member, not a function static)
 	static const char *TagMenuText(void);	// the row's text
 	static void TagMenuNext(void);	// the row picked: on <-> off, saved
 	// PLAYER NAME row (coop_tag.cpp): picked, the name is typed into the row; Enter saves it as [coop] name=, Esc keeps the old one
