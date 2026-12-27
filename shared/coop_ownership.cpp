@@ -12,6 +12,7 @@
 #include "PlayerInfo.h"
 
 // test switches, read once (release reads none: TestEnv)
+#define COOP_DRIVE_ON_CRUISE 15	// cruise speed (the autopilot's units) of a car that had none when its driver is given back in it (DriveOn)
 static const bool noTaskCarry = TestEnv("COOP_NOTASKCARRY") != nil;	// an owned ped's task is not taken up by its new owner
 
 static void NoOrders(CPed *p);
@@ -491,12 +492,38 @@ HandleTaskPacket(const uint8 *buf, int n)
 	}
 }
 
+// host: a ped the guest gives back at the wheel of a car it got into there (a rider back on the bike it was knocked off): seated here by
+// WarpSeat, which gives its car no mission, it would sit on a standing bike for good. It drives on as street traffic
+static void
+DriveOn(CVehicle *car, CPed *driver)
+{
+	if(car->pDriver != driver || car->VehicleCreatedBy == MISSION_VEHICLE || FindOwnedVeh(car)) return;
+	// (the seating itself can put it on STATUS_PHYSICS, with no mission to drive)
+	bool standing = car->GetStatus() == STATUS_ABANDONED
+		|| (car->GetStatus() == STATUS_PHYSICS && car->AutoPilot.m_nCarMission == MISSION_NONE);
+	if(!standing) return;
+	car->SetStatus(STATUS_PHYSICS);
+	car->bEngineOn = true;
+	if(!car->AutoPilot.m_nCruiseSpeed) car->AutoPilot.m_nCruiseSpeed = COOP_DRIVE_ON_CRUISE;
+	car->AutoPilot.m_nCarMission = MISSION_CRUISE;
+	CCarCtrl::JoinCarWithRoadSystem(car);
+	printf("[COOP] owner: ped %d drives car %d on\n", CPools::GetPedRef(driver), CPools::GetVehicleRef(car));
+}
+
 static void
 OwnRelease(CoopHost::OwnedEnt *o, const char *why)
 {
 	float moved = 0.0f;
 	if(o->isVeh && o->veh){
 		moved = (o->veh->GetPosition() - o->grantPos).Magnitude();
+		// its driver was lost while the guest had it (a crash throws a bike's rider off): the engine steers a car on STATUS_PHYSICS or
+		// STATUS_SIMPLE by its mission without asking for a driver, so the bike would ride on through the streets by itself
+		CPed *driver = o->veh->pDriver;
+		if(CoopReleasedUnmanned(driver && !driver->DyingOrDead(), o->savedStatus == STATUS_PHYSICS || o->savedStatus == STATUS_SIMPLE)){
+			printf("[COOP] owner: car %d comes back with no driver: it stays where it stopped\n", o->id);
+			o->savedStatus = STATUS_ABANDONED;
+			o->savedMission = MISSION_NONE;
+		}
 		if(o->savedStatus != STATUS_WRECKED && o->veh->GetStatus() != STATUS_WRECKED){
 			// traffic on rails: put back on them it snaps to its path from wherever the guest's crash left it (as the pushed path)
 			if(o->savedStatus == STATUS_SIMPLE){
@@ -521,7 +548,10 @@ OwnRelease(CoopHost::OwnedEnt *o, const char *why)
 		moved = (ped->GetPosition() - o->grantPos).Magnitude();
 		if(!ped->DyingOrDead()){
 			// its seat (SetIdle left a driver PED_IDLE: never deleted with its car, never carjacked)
-			if(ped->bInVehicle && ped->m_pMyVehicle) ped->SetPedState(COOP_PED_DRIVING);
+			if(ped->bInVehicle && ped->m_pMyVehicle){
+				ped->SetPedState(COOP_PED_DRIVING);
+				if(o->seatedHere) DriveOn(ped->m_pMyVehicle, ped);
+			}
 			else{
 				if(ped->m_rwObject)	// the guest's anims played on it (held poses, an aim, a dive) are not this engine's to end
 					for(CAnimBlendAssociation *a = RpAnimBlendClumpGetFirstAssociation(ped->GetClump()); a; a = RpAnimBlendGetNextAssociation(a))
@@ -835,6 +865,7 @@ ApplyOwnedPed(CoopHost::OwnedEnt &o, const OwnedPose &p)
 			if(seat >= 0){
 				WarpSeat(ped, car, seat);
 				ped->m_nPedState = COOP_PED_DRIVING;
+				o.seatedHere = seat == 0;
 				printf("[COOP] owned ped %d seated in car %d seat %d here (seated on the guest in a car it does not own)\n",
 					o.id, np.targetVeh, seat);
 			}

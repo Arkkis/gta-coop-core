@@ -64,21 +64,33 @@ TextIn(const TextEntry &e, wchar *dst)
 	}
 }
 
+// host: the message the guest is shown of a slot: the engine's when it is for the guest, or its own taxi job's (whichever came last); nil none
+static tMessage *
+GuestMessage(tMessage &shared, tMessage &own, uint32 now)
+{
+	auto live = [&](tMessage &m){
+		return m.m_pText && (int32)(m.m_nTime - (now - m.m_nStartTime)) > 0;
+	};
+	bool a = live(shared) && CoopTextForGuest(shared.m_nCoopFor), b = live(own);
+	if(a && b) return (int32)(own.m_nStartTime - shared.m_nStartTime) >= 0 ? &own : &shared;
+	return b ? &own : a ? &shared : nil;
+}
+
 // host: the big messages meant for the guest, one entry per style still showing; returns the entries now in ent
 static int
 AddBigTexts(TextEntry *ent, int n, uint32 now)
 {
 	for(int i = 0; i < NUMBIGMESSAGES && n < COOP_TEXT_CHANNELS; i++){
-		tMessage &m = CMessages::BIGMessages[i].m_Stack[0];
-		if(!m.m_pText) continue;
-		int32 remain = (int32)(m.m_nTime - (now - m.m_nStartTime));
-		if(remain <= 0 || !CoopTextForGuest(m.m_nCoopFor)) continue;	// the host's own (its WASTED, a cheat, its stunt)
+		// (not the host's own: its WASTED, a cheat, its stunt)
+		tMessage *shown = GuestMessage(CMessages::BIGMessages[i].m_Stack[0], host.link.guestBig[i].m_Stack[0], now);
+		if(!shown) continue;
+		tMessage &m = *shown;
 		TextEntry &e = ent[n++];
 		memset(&e, 0, sizeof(e));
 		e.kind = TEXTK_BIG;
 		e.style = i;
 		e.flag = m.m_nFlag;
-		e.remain = remain;
+		e.remain = (int32)(m.m_nTime - (now - m.m_nStartTime));
 		memcpy(e.num, m.m_nNumber, sizeof(e.num));
 		TextOut(e, m.m_pText);
 		e.id = TextId(m.m_nStartTime, e.text);
@@ -90,23 +102,21 @@ AddBigTexts(TextEntry *ent, int n, uint32 now)
 static int
 AddSmallText(TextEntry *ent, int n, uint32 now)
 {
-	tMessage &b = CMessages::BriefMessages[0];
-	if(b.m_pText && CoopTextForGuest(b.m_nCoopFor) && n < COOP_TEXT_CHANNELS){
-		int32 remain = (int32)(b.m_nTime - (now - b.m_nStartTime));
-		if(remain > 0){
-			TextEntry &e = ent[n++];
-			memset(&e, 0, sizeof(e));
-			e.kind = TEXTK_SMALL;
-			e.flag = b.m_nFlag;
-			e.remain = remain;
-			memcpy(e.num, b.m_nNumber, sizeof(e.num));
-			if(b.m_pString){
-				CMessages::WideStringCopy(e.str, b.m_pString, COOP_TEXT_STR);
-				e.str[COOP_TEXT_STR-1] = 0;
-			}
-			TextOut(e, b.m_pText);
-			e.id = TextId(b.m_nStartTime, e.text);
+	tMessage *shown = GuestMessage(CMessages::BriefMessages[0], host.link.guestBrief[0], now);
+	if(shown && n < COOP_TEXT_CHANNELS){
+		tMessage &b = *shown;
+		TextEntry &e = ent[n++];
+		memset(&e, 0, sizeof(e));
+		e.kind = TEXTK_SMALL;
+		e.flag = b.m_nFlag;
+		e.remain = (int32)(b.m_nTime - (now - b.m_nStartTime));
+		memcpy(e.num, b.m_nNumber, sizeof(e.num));
+		if(b.m_pString){
+			CMessages::WideStringCopy(e.str, b.m_pString, COOP_TEXT_STR);
+			e.str[COOP_TEXT_STR-1] = 0;
 		}
+		TextOut(e, b.m_pText);
+		e.id = TextId(b.m_nStartTime, e.text);
 	// the slot holds the host's own line: the guest's
 	}else if(host.guestNow.text && (int32)(host.guestNow.start + host.guestNow.time - now) > 0 && n < COOP_TEXT_CHANNELS){
 		TextEntry &e = ent[n++];
@@ -125,7 +135,17 @@ AddSmallText(TextEntry *ent, int n, uint32 now)
 static int
 AddHelpText(TextEntry *ent, int n)
 {
-	if(CHud::m_HelpMessage[0] && CHud::m_HelpFor != 1 && n < COOP_TEXT_CHANNELS){
+	auto &own = host.link.guestHelp;
+	enum { GUEST_HELP_MS = 10000 };	// the guest's screen ends it before
+	if(own.at && (int32)(NowMs() - own.at) > GUEST_HELP_MS) own.at = 0;
+	if(own.at && n < COOP_TEXT_CHANNELS){
+		TextEntry &e = ent[n++];
+		memset(&e, 0, sizeof(e));
+		e.kind = TEXTK_HELP;
+		e.quick = own.quick;
+		TextOut(e, own.text);
+		e.id = TextId(own.seq, e.text);
+	}else if(CHud::m_HelpMessage[0] && CHud::m_HelpFor != 1 && n < COOP_TEXT_CHANNELS){
 		TextEntry &e = ent[n++];
 		memset(&e, 0, sizeof(e));
 		// flag: it stays until cleared
@@ -161,6 +181,11 @@ FillTextHeader(TextHeader &h)
 {
 	memset(&h, 0, sizeof(h));
 	WireHead(h.head, COOP_TEXT_MAGIC);
+	// the host's own taxi job's clock and fares stay here: sent, the guest's game ticked its last seconds aloud with nothing on screen
+	if(CCoop::SideOwner() == 0 && CCoop::SideTimerPrivate() && !CCoop::GuestSideInBank()){
+		h.timerDisabled = 1;
+		return;
+	}
 	bool guestJob = CCoop::GuestSideInBank();	// the guest's taxi job is the second one: its timer and counter are in the second context
 	if(guestJob) CCoop::SwapSideContexts();
 	auto &t = COOP_ONSCN_CLOCK;	// (VC splits III's one entry into clocks and counters; the first of each)
@@ -171,8 +196,7 @@ FillTextHeader(TextHeader &h)
 	h.counterVal = tc.m_nCounterOffset
 		? GameGuestCounter(tc.m_nCounterOffset, *CTheScripts::GetPointerToScriptVariable(tc.m_nCounterOffset)) : 0;
 	h.counterType = tc.m_nType;
-	// the host's own taxi job's clock stays here (the other side jobs' show on both)
-	h.timerDisabled = CUserDisplay::OnscnTimer.m_bDisabled || (CCoop::SideOwner() == 0 && CCoop::SideTimerPrivate());
+	h.timerDisabled = CUserDisplay::OnscnTimer.m_bDisabled;
 	memcpy(h.timerText, t.COOP_CLOCK_TEXT, 10);
 	memcpy(h.counterText, tc.m_aCounterText, 10);
 	for(int i = 0; i < COOP_ONSCN_MORE && i < ARRAY_SIZE(h.more); i++){
@@ -2341,7 +2365,7 @@ FillMiscGame(MiscGame &gm)
 	gm.saveSeq = host.saveSeq;
 	for(int i = 0; i < 10; i++) gm.radioPos[i] = i < NUM_RADIOS ? MusicManager.RadioPosNow(i) : 0;
 	for(int i = 0; i < 50 && i < NUMPHONES; i++) gm.phoneState[i] = gPhoneInfo.m_aPhones[i].m_nState;
-	gm.onMission = CTheScripts::IsPlayerOnAMission();
+	gm.onMission = CCoop::OnMissionFor(true) ? 1 : CTheScripts::IsPlayerOnAMission() ? 2 : 0;	// 2: the host's own taxi job
 	gm.onMissionOff = (uint16)CTheScripts::OnAMissionFlag;
 	GameFillMiscGame(gm);	// III: the bridge; VC: the open interior doors
 	const char *w;
@@ -2419,10 +2443,12 @@ TakeHostMissionFlag(const MiscGame &gm)
 			gm.onMissionOff);
 	}
 	// its own script does not run: the flag the radar reads is the host's
-	if(CTheScripts::OnAMissionFlag && CTheScripts::IsPlayerOnAMission() != (gm.onMission != 0)){
-		*(int32*)&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag] = gm.onMission;
+	bool on = gm.onMission == 1;
+	guest.link.hostsTaxiJob = gm.onMission == 2;
+	if(CTheScripts::OnAMissionFlag && CTheScripts::IsPlayerOnAMission() != on){
+		*(int32*)&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag] = on;
 		wroteHostMission = true;
-		printf("[COOP] host %s a mission\n", gm.onMission ? "is on" : "is off");
+		printf("[COOP] host %s a mission\n", on ? "is on" : "is off");
 	}
 }
 

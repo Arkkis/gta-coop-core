@@ -822,7 +822,7 @@ struct MiscGame {
 	// the host's script is on a mission (CTheScripts::IsPlayerOnAMission): the guest's radar hides contact points and their cylinders then
 	// doorGates: which interior doors the host's script has open (DOOR_* bits, GuestDoorFrame): the guest walks through them on its own
 	// game
-	uint8 onMission, doorGates;
+	uint8 onMission, doorGates;	// onMission 2: only the host's own taxi job runs (the guest's contact points stay)
 	// ... and where that flag lives in script space (SET_ONMISSION_FLAG): a guest whose own script was held before that command has no
 	// offset, so the flag could not be written and its radar would keep every contact point and mission marker during the host's missions
 	uint16 onMissionOff;

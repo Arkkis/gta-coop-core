@@ -1193,6 +1193,9 @@ SyncOccupant(MirrorVeh *m, int seat, int model, int32 hostId, uint8 state, const
 			printf("[COOP] owned ped %d: the host's seat list (car %d seat %d) is not applied to it\n", mp->id, m->id, seat);
 		return;
 	}
+	// a copy fading out on foot (its ped had left the ped list's range) and seated now: only the ped list set the flag back, which carries no
+	// seated ped, so a bike's rider stayed invisible (a car's people take the car's alpha each frame)
+	ped->bFadeOut = m->veh->bFadeOut;
 	if(ped->bInVehicle && ped->m_pMyVehicle == m->veh){
 		KeepSeated(m, mp, seat, state, mine, now);
 		return;

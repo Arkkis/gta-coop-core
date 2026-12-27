@@ -296,6 +296,8 @@ TestOwnRules(void)
 	CHECK(!CoopHostTakes(since, false, t + 2200) && since == 0, "no longer nearer: the timer goes");
 	CHECK(CoopGiveCopBack(true, 5.0f, false, false) && CoopGiveCopBack(false, 61.0f, false, false) && CoopGiveCopBack(false, 5.0f, true, false) && CoopGiveCopBack(false, 5.0f, false, true), "back when calm, past 60 m, dead 3 s or the host takes it");
 	CHECK(!CoopGiveCopBack(false, 59.0f, false, false), "kept while the chase goes on");
+	CHECK(CoopReleasedUnmanned(false, true), "traffic given back without its driver (a rider thrown off) does not drive on");
+	CHECK(!CoopReleasedUnmanned(true, true) && !CoopReleasedUnmanned(false, false), "traffic with its driver drives on, a parked car stays as it was");
 	return true;
 }
 

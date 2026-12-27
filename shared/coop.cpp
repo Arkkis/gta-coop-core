@@ -1417,6 +1417,7 @@ HostLinkedFrame(uint32 now)
 	CCoop::RcFrame();
 	PendingSeatFrame();
 	CCoop::Side2Frame();
+	CCoop::ContactHintFrame();
 	LogScriptDrivenHostCar(now);
 	LogHostCarContacts(now);
 	AuditGuestHorn();
@@ -1438,6 +1439,7 @@ GuestLinkedFrame(void)
 	if(guest.guestActive){
 		GuestMiscFrame();
 		GuestProfileFrame();
+		CCoop::ContactHintFrame();
 	}
 	// its garage visits on the host: the control lock while the door is shut (the price comes out of the shared wallet there)
 	if(guest.guestActive && haveRemote){

@@ -476,6 +476,13 @@ public:
 	static bool SideTimerPrivate(void);	// host: the side mission running is one whose clock and counters only its owner sees (the taxi)
 	// host: this script command is the host's own side job's or shop visit's (its holds are the host's alone)
 	static bool HostSideCommand(void);
+	// host: whether the host (guest false) or the guest is on a mission as its map shows it: a taxi job is its driver's alone, and the
+	// other's contact icons stay (one flag in the script for both)
+	static bool OnMissionFor(bool guest);
+	static void ContactHintFrame(void);	// says why a contact starts nothing while the other player drives its own taxi job
+	static bool GuestHelp(const wchar *msg, bool quick);	// host: true when the help text is the guest's own taxi job's: taken
+	static void MissionTextLoaded(void);	// host: a script loaded its text table over the last one: the message queues not in go too
+	static bool GuestTexts(void);	// host: the guest's own taxi job's message queues are in (SideBegin)
 	static bool HostAloneCommand(void);	// host: this script command shows, sounds and holds on the host's side only
 	static bool GuestTaxiCommand(void);	// host: this script command is the guest's own taxi job's
 	static void ScriptBars(bool on);	// host: SWITCH_WIDESCREEN ran: whose letterbox it is

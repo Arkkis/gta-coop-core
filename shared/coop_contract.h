@@ -318,6 +318,12 @@ void GameGuestMiscFrame(void);	// guest, each frame: what the misc packet set an
 int GameSideCarrier(void);	// the paramedic: who carries a patient now (bit 1 host, 2 guest)
 // host: the number the guest is shown for the on-screen counter at this script offset (value: the script's, which the host's screen shows)
 int32 GameGuestCounter(uint32 off, int32 value);
+// host: the engine's message queues were changed for the guest's taxi job's or back (SwapGuestTexts): who the texts are for is asked of
+// the texts a command adds, so the slots now in are taken as they are
+void GameTextsSwapped(void);
+// host: the engine's note of the car the mission script stored last (STORE_CAR_PLAYER_IS_IN: its handle, and whether it was traffic) and
+// the one given change places: with one note for two taxi jobs the second's store made the first's cab traffic again
+void GameSwapStoredCar(int32 &handle, bool &wasTraffic);
 bool GameOddJob(int n);	// mission script n is an odd job
 const TaxiDest &GameTaxiDest(int region, int k);	// extra destination k (< COOP_TAXI_EXTRAS) of a region
 bool GameTaxiDestOpen(int region, int k);	// whether a car can get to extra destination k yet: false while the story keeps its island shut
