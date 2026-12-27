@@ -572,6 +572,21 @@ OddJobLaunched(void *script, int n)
 	if(host.oddJob) printf("[COOP] odd job %d started by the %s\n", n, host.oddJobByGuest ? "guest" : "host");	// always on
 }
 
+// the launcher's title ("TAXI DRIVER") for the guest's taxi job: the job's own first clear takes it off right away, but that reaches only the
+// guest's queues, so it stood its six seconds on the host's screen
+static void
+DropLauncherTitle(void)
+{
+	enum { JUST_NOW = 200 };	// ms: the title is printed a command or two before the launch
+	uint32 now = CTimer::GetTimeInMilliseconds();
+	for(int i = 0; i < NUMBIGMESSAGES; i++){
+		tMessage *m = CMessages::BIGMessages[i].m_Stack;
+		if(!m[0].m_pText || CoopElapsed(now, m[0].m_nStartTime) > JUST_NOW) continue;
+		memset(m, 0, sizeof(CMessages::BIGMessages[i].m_Stack));
+		printf("[COOP] the launcher's title for the guest's taxi job taken off this screen\n");
+	}
+}
+
 void
 CCoop::SideMissionLaunched(void *script, int n)
 {
@@ -592,6 +607,7 @@ CCoop::SideMissionLaunched(void *script, int n)
 	}
 	sideMission = script;
 	host.sideNum = n;
+	if(n == COOP_SIDE_TAXI && host.sideOwnerGuest) DropLauncherTitle();
 	GameSideReset();
 	printf("[COOP] side mission %d started by the %s\n", n, host.sideOwnerGuest ? "guest: it runs with the guest as the player" : "host");
 }
