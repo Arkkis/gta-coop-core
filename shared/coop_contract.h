@@ -320,6 +320,7 @@ int GameSideCarrier(void);	// the paramedic: who carries a patient now (bit 1 ho
 int32 GameGuestCounter(uint32 off, int32 value);
 bool GameOddJob(int n);	// mission script n is an odd job
 const TaxiDest &GameTaxiDest(int region, int k);	// extra destination k (< COOP_TAXI_EXTRAS) of a region
+bool GameTaxiDestOpen(int region, int k);	// whether a car can get to extra destination k yet: false while the story keeps its island shut
 int GameTaxiRegion(int lo, int hi);	// the region the script's draw lo..hi is the destination draw of; -1: not that draw
 const float *GameTaxiVanilla(int region, int lo, int r);	// vanilla destination lo + r of that draw: its centre x, y
 void GameTaxiSetArea(const TaxiDest &d);	// an extra destination's drop-off area into the script's globals

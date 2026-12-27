@@ -644,6 +644,8 @@ CCoop::TaxiDestination(void *script, int lo, int hi, int *out)
 			*out = lo + r;
 			return true;
 		}
+		// never a place the story still keeps shut, not on the last try either: the script then draws one of its own
+		if(!GameTaxiDestOpen(isl, r - nv)) continue;
 		const TaxiDest &d = GameTaxiDest(isl, r - nv);
 		if(tries < 29
 			&& ((CVector2D(d.x, d.y) - CVector2D(me)).Magnitude() < 250.0f || (other && Abs(d.x - ox) < 1.0f && Abs(d.y - oy) < 1.0f)))
