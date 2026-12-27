@@ -1904,6 +1904,10 @@ GuestEvictedStillSeated(uint32 now)
 static void
 GuestForcedExit(uint32 now)
 {
+	uint32 &holdUntil = guest.link.exitHoldUntil;
+	CPed *me = FindPlayerPed();
+	if(!FindPlayerVehicle() || me->m_nPedState == COOP_PED_DRAG_FROM_CAR || me->m_nPedState == COOP_PED_EXIT_CAR || me->DyingOrDead()
+		|| (int32)(now - holdUntil) >= 0) holdUntil = 0;
 	uint32 &forceSince = guest.link.forceExitSince;
 	bool beingJacked = guest.forceExit && proxy && FindPlayerVehicle() && proxy->m_carInObjective == FindPlayerVehicle()
 		&& proxy->m_objective == OBJECTIVE_ENTER_CAR_AS_DRIVER &&
@@ -1918,9 +1922,13 @@ GuestForcedExit(uint32 now)
 			printf("[COOP] pulled out of the vehicle by the host (already on the way out)\n");
 		else{
 			FindPlayerPed()->SetObjective(OBJECTIVE_LEAVE_CAR, FindPlayerVehicle());
-			printf("[COOP] pulled out of the vehicle by the host\n");
+			holdUntil = (now + COOP_EVICT_EXIT_MS) | 1;
+			printf("[COOP] pulled out of the vehicle by the host (throttle %d)\n", (int)CPad::GetPad(0)->GetAccelerate());
 		}
 	}
+	// the engine drops the player's order to leave a car while the throttle is down (it reads as none with the controls disabled). Set afresh
+	// each frame: the host's next packet decides this bit again, so the hold cannot outlive its reason
+	if(holdUntil) CPad::GetPad(0)->SetDisablePlayerControls(COOP_PLAYERCONTROL_SAFE);
 }
 
 // host: Ctrl+C copies the invite code (hidden or shown) for a chat message. True when it took the key
