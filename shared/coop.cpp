@@ -1581,7 +1581,7 @@ CCoop::ApplyFrameCap(int8 &limiter, bool hold)
 			ownLimiter = limiter;
 			ownFps = RsGlobal.maxFPS;
 		}
-		limiter = 1;
+		limiter = CoopLimiterFlag(cap);	// beside the widescreen fix the flag is a rate too
 		RsGlobal.maxFPS = cap;
 	}else if(ownLimiter >= 0){
 		limiter = ownLimiter;
