@@ -1,0 +1,253 @@
+// The player tag: over the other player's head (or the car they sit in) their name, a white armour bar over a red health bar, and beside
+// the bars the icon of the weapon in their hand. Each player's own choice (the CO-OP page's PLAYER TAG row, [coop] tag=on|off), on by
+// default. The host's health and armour are not in the state packet, so each side sends its own in a block (COOP_BLOCK_VITALS), and its
+// name ([coop] name=) in another (COOP_BLOCK_NAME); from a build without them the tag shows PLAYER 1 or 2 and the weapon.
+#include "coop_internal.h"
+
+#define COOP_VITALS_RESEND_MS 500	// unchanged vitals go again this often: heals a lost packet
+#define COOP_VITALS_CHANGE_MS 200	// and in every state packet this long after a change
+#define COOP_NAME_RESEND_MS 2000	// the name goes this often: heals a lost packet
+#define COOP_TAG_RANGE_M 80.0f	// farther than this from the camera there is no tag
+#define COOP_TAG_SIGHT_MS 300	// the tag stays this long after a wall came between: a pillar passed does not make it flicker
+#define COOP_TAG_HEAD_M 1.15f	// over the ped's middle, clear of a hat
+#define COOP_TAG_ROOF_M 0.4f	// over the car's highest point
+
+int8 CCoop::tagSetting = 1;
+char CCoop::playerName[COOP_NAME_CHARS + 1];
+
+// once: with the other settings, or before that when the main menu shows the rows (III and San Andreas read the rest at the first game frame)
+void
+TagReadSettings(void)
+{
+	static bool once;
+	if(once) return;
+	once = true;
+	char v[64];
+	CoopIniString("coop", "tag", "on", v, sizeof(v));
+	CCoop::tagSetting = strcmp(v, "off") && strcmp(v, "OFF") && strcmp(v, "0");
+	CoopIniString("coop", "name", "", v, sizeof(v));
+	CoopTagName(v, CCoop::playerName, sizeof(CCoop::playerName));
+}
+
+const char *
+CCoop::TagMenuText(void)
+{
+	TagReadSettings();
+	return tagSetting ? "PLAYER TAG: ON" : "PLAYER TAG: OFF";
+}
+
+void
+CCoop::TagMenuNext(void)
+{
+	TagReadSettings();
+	tagSetting = !tagSetting;
+	CoopIniWrite("coop", "tag", tagSetting ? "on" : "off");
+	printf("[COOP] menu: PLAYER TAG %s\n", tagSetting ? "ON" : "OFF");
+}
+
+// the PLAYER NAME row's typing: idle, open (keys go into nameEntry), or closing until the key that ended it is up, or the menu would take it
+enum { NAME_IDLE, NAME_OPEN, NAME_CLOSING };
+static uint8 nameState;
+static char nameEntry[COOP_NAME_CHARS + 1];
+static bool nameEnterHeld;	// the Enter that picked the row is still down
+
+bool
+CCoop::NameTyping(void)
+{
+	return nameState != NAME_IDLE;
+}
+
+const char *
+CCoop::NameMenuText(void)
+{
+	TagReadSettings();
+	static char text[64];	// style-ok: function-static, the caller copies it or the game keeps the returned text
+	if(nameState == NAME_OPEN) snprintf(text, sizeof(text), "TYPE NAME: %s%s", nameEntry, NowMs()/400 % 2 ? "-" : "");
+	else snprintf(text, sizeof(text), "PLAYER NAME: %s", playerName[0] ? playerName : "NOT SET");
+	return text;
+}
+
+void
+CCoop::NameMenuPick(void)
+{
+	if(nameState != NAME_IDLE) return;
+	TagReadSettings();
+	snprintf(nameEntry, sizeof(nameEntry), "%s", playerName);
+	nameEnterHeld = true;
+	nameState = NAME_OPEN;
+}
+
+void
+CCoop::NameMenuFrame(bool rowShown)
+{
+	if(nameState == NAME_IDLE) return;
+	if(!rowShown){
+		nameState = NAME_IDLE;
+		return;
+	}
+	CKeyboardState &k = CPad::NewKeyState, &o = CPad::OldKeyState;
+	bool enterDown = k.ENTER || k.EXTENTER, escDown = k.ESC || k.VK_KEYS[27];
+	if(nameState == NAME_CLOSING){
+		if(!enterDown && !escDown && !o.ENTER && !o.EXTENTER && !o.ESC && !o.VK_KEYS[27]) nameState = NAME_IDLE;
+		return;
+	}
+	size_t len = strlen(nameEntry);
+	for(int c = ' '; c < COOP_TYPED_KEYS && len < COOP_NAME_CHARS; c++){
+		bool letter = c >= 'A' && c <= 'Z';
+		if(!letter && !(c >= '0' && c <= '9') && c != ' ' && c != '-' && c != '.') continue;
+		if(!k.VK_KEYS[c] || o.VK_KEYS[c]) continue;
+		nameEntry[len++] = letter && !k.LSHIFT && !k.RSHIFT ? c + 32 : c;
+		nameEntry[len] = 0;
+	}
+	if(k.BACKSP && !o.BACKSP && len > 0) nameEntry[len - 1] = 0;
+	if(nameEnterHeld){
+		nameEnterHeld = enterDown;
+		return;
+	}
+	if(!enterDown && !escDown) return;
+	if(enterDown){
+		CoopTagName(nameEntry, playerName, sizeof(playerName));
+		CoopIniWrite("coop", "name", playerName);
+		coopLink.nameSentAt = 0;	// the other player's game gets it with the next packet
+		printf("[COOP] menu: player name '%s'\n", playerName);
+	}
+	nameState = NAME_CLOSING;
+}
+
+static uint16
+VitalsUnit(float v)
+{
+	return (uint16)Clamp(v, 0.0f, 65535.0f);
+}
+
+int
+FillVitalsBlock(uint8 *out, int cap)
+{
+	CPlayerPed *me = FindPlayerPed();
+	BlockVitals v;
+	if(!me || cap < (int)sizeof(v)) return 0;
+	memset(&v, 0, sizeof(v));
+	v.health = VitalsUnit(me->m_fHealth);
+	v.maxHealth = VitalsUnit(COOP_PLAYER_MAX_HEALTH);
+	v.armour = VitalsUnit(me->m_fArmour);
+	v.maxArmour = VitalsUnit(GameMaxArmour());
+	uint32 now = NowMs();
+	if(memcmp(&v, &coopLink.vitalsOut, sizeof(v))){
+		coopLink.vitalsOut = v;
+		coopLink.vitalsChangedAt = now;
+	}
+	if(!CoopWithin(now, coopLink.vitalsChangedAt, COOP_VITALS_CHANGE_MS) && !CoopLongAgo(now, coopLink.vitalsSentAt, COOP_VITALS_RESEND_MS))
+		return 0;
+	coopLink.vitalsSentAt = now;
+	memcpy(out, &v, sizeof(v));
+	return sizeof(v);
+}
+
+void
+ApplyVitalsBlock(const uint8 *data, int len)
+{
+	CoopBlockCopy(&coopLink.vitalsIn, sizeof(coopLink.vitalsIn), data, len);
+	coopLink.vitalsInHave = true;
+}
+
+int
+FillNameBlock(uint8 *out, int cap)
+{
+	uint32 now = NowMs();
+	if(cap < COOP_NAME_CHARS || !CoopLongAgo(now, coopLink.nameSentAt, COOP_NAME_RESEND_MS)) return 0;
+	coopLink.nameSentAt = now;
+	memset(out, 0, COOP_NAME_CHARS);
+	memcpy(out, CCoop::playerName, strlen(CCoop::playerName));
+	return COOP_NAME_CHARS;
+}
+
+void
+ApplyNameBlock(const uint8 *data, int len)
+{
+	char raw[COOP_NAME_CHARS + 1] = "";
+	CoopBlockCopy(raw, COOP_NAME_CHARS, data, len);
+	CoopTagName(raw, coopLink.nameIn, sizeof(coopLink.nameIn));	// the other side's bytes: only what the font draws gets through
+}
+
+// where the tag hangs: over the head on foot, over the roof of the car the avatar sits in
+static CVector
+TagAnchor(void)
+{
+	CVehicle *v = proxy->bInVehicle ? proxy->m_pMyVehicle : nil;
+	CVector at = v ? v->GetPosition() : proxy->GetPosition();
+	at.z += v ? v->GetColModel()->boundingBox.max.z + COOP_TAG_ROOF_M : COOP_TAG_HEAD_M;
+	return at;
+}
+
+// buildings alone hide the tag; seen a moment ago still counts
+static bool
+TagInSight(const CVector &at)
+{
+	static uint32 seenAt;	// style-ok: function-static, this screen's, a stale value only shows the tag for a moment
+	uint32 now = NowMs();
+	if(CWorld::GetIsLineOfSightClear(TheCamera.GetPosition(), at, true, false, false, false, false, false, false)) seenAt = now;
+	return CoopWithin(now, seenAt, COOP_TAG_SIGHT_MS);
+}
+
+// the tag's top line: the player's name, or the time left while they are down
+static void
+TagText(char *out, size_t n)
+{
+	if(remote.revive & REV_DOWN) snprintf(out, n, "DOWN: %d S", remote.downLeft);
+	else snprintf(out, n, "%s", coopLink.nameIn[0] ? coopLink.nameIn : isHost ? "PLAYER 2" : "PLAYER 1");
+}
+
+// a bar with its dark border (edge) around it: a dim shade of the colour for what is gone, the colour for what is left
+static void
+TagBar(float left, float top, float width, float height, float edgeX, float edgeY, float fill, const CRGBA &colour)
+{
+	CSprite2d::DrawRect(CRect(left - edgeX, top - edgeY, left + width + edgeX, top + height + edgeY), CRGBA(0, 0, 0, 235));
+	CSprite2d::DrawRect(CRect(left, top, left + width, top + height), CRGBA(colour.r/4, colour.g/4, colour.b/4, 235));
+	if(fill > 0.0f) CSprite2d::DrawRect(CRect(left, top, left + width*fill, top + height), colour);
+}
+
+void
+DrawPlayerTag(void)
+{
+	if(!CCoop::tagSetting || coopState != COOP_LINKED || !haveRemote || !(isHost || guest.guestActive) || !HudWorldShown()) return;
+	if(!proxy || !PedAlive(proxy, proxyRef) || !proxy->bIsVisible) return;
+	CVector at = TagAnchor();
+	float dist = (at - TheCamera.GetPosition()).Magnitude(), x, y;
+	if(dist > COOP_TAG_RANGE_M || !TagInSight(at) || !GameWorldToScreen(at, x, y)) return;
+
+	const float barWidth = 46.0f, barHeight = 4.5f, barStep = 6.5f, iconSize = 13.0f, iconGap = 3.0f, textHeight = 16.0f;	// in the HUD's 640x448 units
+	float scale = CoopTagScale(dist);
+	float ux = SCREEN_SCALE_X(scale), uy = SCREEN_SCALE_Y(scale);
+	float edgeX = Max(ux, 1.0f), edgeY = Max(uy, 1.0f);	// a border and an outline of at least a pixel
+	const BlockVitals &v = coopLink.vitalsIn;
+	bool bars = coopLink.vitalsInHave, armour = bars && v.armour > 0;
+	float left = x - barWidth*ux/2, healthTop = y - barHeight*uy, armourTop = healthTop - barStep*uy;	// the health bar stays put when the armour goes
+	if(armour) TagBar(left, armourTop, barWidth*ux, barHeight*uy, edgeX, edgeY, CoopTagFill(v.armour, v.maxArmour), CRGBA(255, 255, 255, 245));
+	if(bars) TagBar(left, healthTop, barWidth*ux, barHeight*uy, edgeX, edgeY, CoopTagFill(v.health, v.maxHealth), CRGBA(215, 45, 60, 245));
+	bool icon = false;
+	if(remote.weapon < COOP_WEAPON_TYPES){
+		float iconLeft = bars ? left + (barWidth + iconGap)*ux : x - iconSize*ux/2;	// without bars it stands under the name
+		icon = GameDrawWeaponIcon(remote.weapon, CRect(iconLeft, y - iconSize*uy, iconLeft + iconSize*ux, y));
+	}
+
+	char text[COOP_NAME_CHARS + 8];
+	TagText(text, sizeof(text));
+	static wchar wide[COOP_NAME_CHARS + 8];	// style-ok: function-static, the font keeps the pointer until the frame is drawn
+	AsciiToUnicode(text, wide);
+	HudFontPlain();
+	GameFontNoShadow();
+	CFont::SetCentreOff();
+	CFont::SetFontStyle(COOP_HUD_FONT);
+	CFont::SetScale(SCREEN_SCALE_X(0.4f*scale), SCREEN_SCALE_Y(0.8f*scale));
+	float textLeft = x - CFont::GetStringWidth(wide, true)/2;
+	float textTop = y - (iconSize + textHeight)*uy;	// above the icon, which a name wider than the bars would run into
+	static const int8 around[][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };	// style-ok: function-static, a constant table
+	CFont::SetColor(CRGBA(0, 0, 0, 235));
+	for(const int8 *a : around) CFont::PrintString(textLeft + a[0]*edgeX, textTop + a[1]*edgeY, wide);
+	CFont::SetColor(CRGBA(160, 205, 240, 255));
+	CFont::PrintString(textLeft, textTop, wide);
+	static uint32 said;	// style-ok: function-static, a log line's throttle
+	if(coopAudit && CoopEvery(said, 1000))
+		printf("[COOP] player tag at %.2f %.2f, %.0f m: '%s' health %d/%d armour %d/%d weapon %d icon %d\n", x/SCREEN_WIDTH, y/SCREEN_HEIGHT,
+			dist, text, bars ? v.health : -1, bars ? v.maxHealth : -1, bars ? v.armour : -1, bars ? v.maxArmour : -1, remote.weapon, icon);
+}

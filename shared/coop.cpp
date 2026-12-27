@@ -13,7 +13,9 @@
 
 static void LeaveHold(void);
 // the HUD text the co-op screens draw: proportional, left-justified, no backdrop (the caller sets alignment and style)
-static void HudFontPlain(void){
+void
+HudFontPlain(void)
+{
 	CFont::SetRightJustifyOff();
 	CFont::SetJustifyOff();
 	CFont::SetBackgroundOff();
@@ -837,12 +839,18 @@ DrawPanel(const char *tag, CRGBA colour, const char *head, const char *big, bool
 static const CRGBA tagCoop(190, 140, 245, 255), tagHost(120, 170, 250, 255), tagJoin(245, 205, 90, 255), tagLinked(120, 215, 130, 255),
 	tagOff(175, 175, 180, 255);
 
-// the world is on screen as itself: no cutscene, no letterbox, not faded, no big message (a mission title) over the panel's
-// corner (the READY panel's 15 s count from such a frame)
+// the world is on screen as itself: no cutscene, no letterbox, not faded
+bool
+HudWorldShown(void)
+{
+	return !CCutsceneMgr::IsRunning() && !TheCamera.m_WideScreenOn && !TheCamera.m_bFading && TheCamera.m_fFLOATingFade < 1.0f;
+}
+
+// ... and no big message (a mission title) over the panel's corner (the READY panel's 15 s count from such a frame)
 static bool
 HudClearView(void)
 {
-	if(CCutsceneMgr::IsRunning() || TheCamera.m_WideScreenOn || TheCamera.m_bFading || TheCamera.m_fFLOATingFade >= 1.0f) return false;
+	if(!HudWorldShown()) return false;
 	uint32 now = CTimer::GetTimeInMilliseconds();
 	for(int i = 0; i < NUMBIGMESSAGES; i++){
 		tMessage &m = CMessages::BIGMessages[i].m_Stack[0];
@@ -990,6 +998,7 @@ CCoop::DrawHud(void)
 		return;
 	}
 	case COOP_LINKED:
+		DrawPlayerTag();
 		if(CoopWithin(now, hudLinkedAt, 5000)) DrawPanel("LINKED", tagLinked, "PLAYING CO-OP WITH YOUR FRIEND", nil, false, nil, nil, nil);
 		return;
 	default:
@@ -1542,6 +1551,7 @@ ReadSettings(void)
 	CCoop::fpsSetting = !strcmp(v, "60");
 	CoopIniString("coop", "revive", "off", v, sizeof(v));
 	CCoop::reviveSetting = !strcmp(v, "on") || !strcmp(v, "ON") || !strcmp(v, "1");
+	TagReadSettings();
 }
 
 // both: the FRAME RATE setting (30 or 60) holds from the first frame, linked or not; a linked guest runs at the host's instead (the engine's

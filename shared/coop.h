@@ -80,6 +80,17 @@ public:
 	static void ReviveAfterHit(class CPed *ped, float lent);	// the lent health back; the player at 0 goes down
 	static void ReviveFrame(void);	// each frame, both sides: the down player's timer, the other one's CPR
 	static void ReviveFill(uint8 &bits, uint8 &downLeft, uint8 &seq);	// the state packet's revive fields
+	// PLAYER TAG row (coop_tag.cpp): 1 = the other player's name, health, armour and weapon are drawn over their head. Each player's own, saved as
+	// [coop] tag=on|off (on by default), read at the first frame
+	static int8 tagSetting;	// style-ok: function-static (a CCoop member, not a function static)
+	static char playerName[COOP_NAME_CHARS + 1];	// [coop] name=, "" for none; style-ok: function-static (a CCoop member, not a function static)
+	static const char *TagMenuText(void);	// the row's text
+	static void TagMenuNext(void);	// the row picked: on <-> off, saved
+	// PLAYER NAME row (coop_tag.cpp): picked, the name is typed into the row; Enter saves it as [coop] name=, Esc keeps the old one
+	static const char *NameMenuText(void);	// the row's text, while typing with what is typed so far
+	static void NameMenuPick(void);
+	static bool NameTyping(void);	// the keys are the name's: the menu and the cheats take none
+	static void NameMenuFrame(bool rowShown);	// every menu frame, after the menu's own; false: its page is gone, the typing stops
 	static int frameCap;	// the framerate co-op holds this game at (the setting; a linked guest: the host's), 0 = this game's own limiter and cap
 	static int FrameCap(void) { return frameCap; }
 	static void FramerateLock(void);	// each frame: FrameCap() from the setting (Process does it; a plugin that caps the main menu calls it there)

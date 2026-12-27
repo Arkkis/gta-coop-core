@@ -337,6 +337,17 @@ void CutsceneFollowerFrame(void);	// both, after the world step
 void CutsceneFollowerDrop(void);	// a link reset: the follower out of sight
 bool CutsceneInFrame(const CutPlan &p, int k, const CVector &at, float &x, float &y);	// a point on the plan's frame at sample k (-1 to 1)
 
+// ---- coop_tag.cpp: the other player's health, armour and weapon over their head
+void TagReadSettings(void);	// [coop] tag= and name=, once
+void DrawPlayerTag(void);	// CCoop::DrawHud, linked
+int FillVitalsBlock(uint8 *out, int cap);	// COOP_BLOCK_VITALS: this game's player's out, the other player's in
+void ApplyVitalsBlock(const uint8 *data, int len);
+int FillNameBlock(uint8 *out, int cap);	// COOP_BLOCK_NAME: this player's name out, the other player's in
+void ApplyNameBlock(const uint8 *data, int len);
+// coop.cpp, for the tag
+void HudFontPlain(void);
+bool HudWorldShown(void);
+
 // ---- coop_skins.cpp: the player's skin (players/<name>/), picked in the CO-OP menu and kept in coopplayer.txt
 bool IsSkinModel(const char *name);	// one of the skins' models (a skin, or a skin in an outfit)
 const char *SkinHere(const char *skin);	// that folder's skin model when this game has it, else nil
