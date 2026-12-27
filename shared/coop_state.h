@@ -653,6 +653,14 @@ struct CoopLink {	// both sides, reset at every link start (ResetLink)
 	uint16 lineIn;
 	uint8 lineSeqIn;
 	bool lineInHave;
+	// coop_tag.cpp: this player's vitals as last sent, when they changed and went; the other player's as its block has them (vitalsInHave: a
+	// block came this link; none without the feature on both sides)
+	BlockVitals vitalsOut;
+	uint32 vitalsChangedAt, vitalsSentAt;
+	BlockVitals vitalsIn;
+	bool vitalsInHave;
+	uint32 nameSentAt;	// FillNameBlock: when this player's name went
+	char nameIn[COOP_NAME_CHARS + 1];	// the other player's name ("": none came this link)
 	bool avatarHiddenForCutscene; uint32 afterCutsceneAt;	// the avatar hidden for a cutscene, and AfterCutsceneCheck due
 	uint8 ammoSlotOut;	// FillGuestVitals: the weapon slot the next state packet carries (CoopPacket.ammoSlot)
 	uint32 lastSend;	// SendDue: when the last state packet went

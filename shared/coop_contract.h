@@ -177,6 +177,9 @@ void GameProjGhost(int type, const class CVector &pos);
 // a vehicle that is no car: its tyres' states to (apply: from) a damage record's wheels (VC: a bike's two)
 void GameBikeWheels(class CVehicle *v, uint8 *wheels, bool apply);
 float GameMaxArmour(void);	// the local player's armour cap (VC: 150 with the perk)
+bool GameDrawWeaponIcon(int weapon, const class CRect &to);	// the HUD's own icon of a weapon, drawn there; false: it has none, or not loaded
+void GameFontNoShadow(void);	// the font without the drop shadow (SA: nor the edge) that the last text left on
+bool GameWorldToScreen(const class CVector &at, float &x, float &y);	// a place in the world as pixels of the screen; false: behind the camera
 void GameFixBike(class CVehicle *v);	// guest: the host's garage repaired the bike this guest rides: fix this game's copy (III has no bikes)
 void GameBurstTyre(class CVehicle *v, int wheel);	// burst this tyre (0..3 as the damage record counts them) as the engine does
 // event 63's flags past III's, for the car the guest drives (VC: 6 the tyres cannot burst, 7 frozen, 8 heavy, 9 anchored, 10 forward speed

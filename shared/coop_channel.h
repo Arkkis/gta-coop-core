@@ -5,6 +5,8 @@
 #include <string.h>
 #include "coop_types.h"	// the integer types
 
+#define COOP_NAME_CHARS 16	// a player's name (COOP_BLOCK_NAME)
+
 // ---------------------------------------------------------------- the event channel
 // Every one-off event (a hit, a pickup taken, an explosion, a window, a hit on an avatar) is numbered by its sender, rides in every
 // state packet until the other side acknowledges it (CoopPacket.eventAck: the highest seq applied in order) and is applied once, in

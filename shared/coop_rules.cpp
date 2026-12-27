@@ -366,3 +366,33 @@ CoopLinkLost(bool isHost, bool left, bool wasGuest, bool wasOnline)
 	r.rehostOnline = r.rehost && wasOnline;
 	return r;
 }
+
+// ---------------------------------------------------------------- the player tag
+float
+CoopTagFill(int value, int top)
+{
+	if(value <= 0 || top <= 0) return 0.0f;
+	return value >= top ? 1.0f : (float)value / top;
+}
+
+float
+CoopTagScale(float dist)
+{
+	const float nearM = 12.0f, farM = 60.0f, smallest = 0.65f;	// full size up to nearM, the smallest still readable size from farM on
+	if(dist <= nearM) return 1.0f;
+	if(dist >= farM) return smallest;
+	return 1.0f - (1.0f - smallest)*(dist - nearM)/(farM - nearM);
+}
+
+void
+CoopTagName(const char *in, char *out, int size)
+{
+	int n = 0;
+	for(; *in && n < size - 1; in++){
+		char c = *in;
+		bool letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+		if(letter || c == '-' || c == '.' || c == '\'' || (c == ' ' && n > 0)) out[n++] = c;
+	}
+	while(n > 0 && out[n - 1] == ' ') n--;
+	out[n] = 0;
+}

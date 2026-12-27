@@ -89,6 +89,13 @@ that does not know it puts one back 1.5 s after the last list that named it: the
 The script's car events (`CUT_CAR_FLAG`, `CUT_CAR_HEALTH`, `CUT_CAR_PROOFS`) carry the host's car handle in `id2`; the guest skips one that
 names another car than its own. 0 (an older host) names none.
 
+## The vitals and name blocks
+Block 3 (`COOP_BLOCK_VITALS`, `BlockVitals`, 8 bytes) behind feature bit 16 (`COOP_FEAT_VITALS`): the sender's player's health and
+armour with their tops, for the tag over its head (`coop_tag.cpp`). It goes in the state packets of the 200 ms after a change and
+every 500 ms otherwise. Block 4 (`COOP_BLOCK_NAME`, 16 bytes, zeros after the name) behind feature bit 32 (`COOP_FEAT_NAME`): the name
+the sender chose, every 2 s; the receiver keeps only the characters its font draws (`CoopTagName`). Without them the tag shows PLAYER 1
+or 2 and the weapon.
+
 ## Bye
 `bye` (`COOP_BYE_MAGIC`, `ByeHeader`: the head alone) goes 3 times, unreliable, when the player disconnects, loads or starts a game,
 or quits (`SendBye`, an `atexit` for the quit). The other side drops the link that frame as on a timeout (rejoin or rehost as then)
