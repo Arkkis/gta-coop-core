@@ -215,7 +215,7 @@ DrawPlayerTag(void)
 	float dist = (at - TheCamera.GetPosition()).Magnitude(), x, y;
 	if(dist > COOP_TAG_RANGE_M || !TagInSight(at) || !GameWorldToScreen(at, x, y)) return;
 
-	const float barWidth = 46.0f, barHeight = 4.5f, barStep = 6.5f, iconSize = 15.0f, iconGap = 3.0f, textHeight = 11.0f;	// in the HUD's 640x448 units
+	const float barWidth = 46.0f, barHeight = 4.5f, barStep = 6.5f, iconSize = 13.0f, iconGap = 3.0f, textHeight = 16.0f;	// in the HUD's 640x448 units
 	float scale = CoopTagScale(dist);
 	float ux = SCREEN_SCALE_X(scale), uy = SCREEN_SCALE_Y(scale);
 	float edgeX = Max(ux, 1.0f), edgeY = Max(uy, 1.0f);	// a border and an outline of at least a pixel
@@ -235,11 +235,12 @@ DrawPlayerTag(void)
 	static wchar wide[COOP_NAME_CHARS + 8];	// style-ok: function-static, the font keeps the pointer until the frame is drawn
 	AsciiToUnicode(text, wide);
 	HudFontPlain();
+	GameFontNoShadow();
 	CFont::SetCentreOff();
 	CFont::SetFontStyle(COOP_HUD_FONT);
 	CFont::SetScale(SCREEN_SCALE_X(0.4f*scale), SCREEN_SCALE_Y(0.8f*scale));
 	float textLeft = x - CFont::GetStringWidth(wide, true)/2;
-	float textTop = (armour ? armourTop : bars ? healthTop : y - iconSize*uy) - (textHeight + 1.0f)*uy;
+	float textTop = y - (iconSize + textHeight)*uy;	// above the icon, which a name wider than the bars would run into
 	static const int8 around[][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };	// style-ok: function-static, a constant table
 	CFont::SetColor(CRGBA(0, 0, 0, 235));
 	for(const int8 *a : around) CFont::PrintString(textLeft + a[0]*edgeX, textTop + a[1]*edgeY, wide);
