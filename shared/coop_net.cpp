@@ -136,7 +136,7 @@ static WireBlockType blockTypes[COOP_WIRE_BLOCK_TYPES] = {
 	{ COOP_BLOCK_VITALS, COOP_FEAT_VITALS, "vitals", FillVitals, ApplyVitals, nil },
 	{ COOP_BLOCK_NAME, COOP_FEAT_NAME, "name", FillName, ApplyName, nil },
 };
-static int numBlockTypes = 3;
+static int numBlockTypes = 4;
 // a range of optional event kinds another plugin applies (CoopRegisterEvents)
 struct WireEventRange {
 	int first, count;
