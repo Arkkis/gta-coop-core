@@ -285,6 +285,14 @@ SwapGuestTexts(void)
 
 bool CCoop::GuestTexts(void) { return host.sideTexts; }
 
+// the engine clears its messages as it loads a mission's text table (they point into the old one's buffer): those out of its sight too
+void
+CCoop::MissionTextLoaded(void)
+{
+	memset(host.link.guestBrief, 0, sizeof(host.link.guestBrief));
+	memset(host.link.guestBig, 0, sizeof(host.link.guestBig));
+}
+
 // a help text (nil: cleared) of the guest's own taxi job: held for the guest, the one on this screen stays
 bool
 CCoop::GuestHelp(const wchar *msg, bool quick)
