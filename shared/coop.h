@@ -479,6 +479,8 @@ public:
 	// host: whether the host (guest false) or the guest is on a mission as its map shows it: a taxi job is its driver's alone, and the
 	// other's contact icons stay (one flag in the script for both)
 	static bool OnMissionFor(bool guest);
+	static void ContactHintFrame(void);	// says why a contact starts nothing while the other player drives its own taxi job
+	static bool GuestHelp(const wchar *msg, bool quick);	// host: true when the help text is the guest's own taxi job's: taken
 	static bool GuestTexts(void);	// host: the guest's own taxi job's message queues are in (SideBegin)
 	static bool HostAloneCommand(void);	// host: this script command shows, sounds and holds on the host's side only
 	static bool GuestTaxiCommand(void);	// host: this script command is the guest's own taxi job's

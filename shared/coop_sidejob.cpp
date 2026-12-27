@@ -260,6 +260,7 @@ CCoop::SwapSideContexts(void)
 	COnscreenTimer tm = CUserDisplay::OnscnTimer;
 	CUserDisplay::OnscnTimer = host.side2.timer;
 	host.side2.timer = tm;
+	GameSwapStoredCar(host.side2.storedCar, host.side2.storedTraffic);
 	host.sideSwapped = !host.sideSwapped;
 }
 
@@ -283,6 +284,21 @@ SwapGuestTexts(void)
 }
 
 bool CCoop::GuestTexts(void) { return host.sideTexts; }
+
+// a help text (nil: cleared) of the guest's own taxi job: held for the guest, the one on this screen stays
+bool
+CCoop::GuestHelp(const wchar *msg, bool quick)
+{
+	if(!host.sideTexts) return false;
+	auto &h = host.link.guestHelp;
+	h.at = msg ? NowMs() | 1 : 0;
+	h.quick = quick;
+	h.seq++;
+	int i = 0;
+	for(; msg && i < (int)ARRAY_SIZE(h.text) - 1 && msg[i]; i++) h.text[i] = msg[i];
+	h.text[i] = 0;
+	return true;
+}
 
 // a queue's first message ran its time out: the next one shows from now (CMessages::Process does it for the engine's own)
 static void
@@ -430,6 +446,19 @@ FailParamedicPartnerOut(void)
 	}
 }
 
+// the first job's blip handles in a new second job's variables (they start as copies): the script takes its old fare's and destination's
+// blips off without having made one, and the first job's marker went off its driver's map
+static void
+ForgetFirstJobsBlips(void)
+{
+	for(auto &v : host.side2.vars){
+		int slot = v & 0xFFFF;
+		if(slot < NUMRADARBLIPS && CRadar::ms_RadarTrace[slot].m_bInUse && BlipOwnerOf(slot)
+			&& v == (int32)(CRadar::ms_RadarTrace[slot].m_BlipIndex << 16 | slot))
+			v = -1;
+	}
+}
+
 // Host: a second taxi job, for the guest when otherGuest, else for the host (the host's takes the real context, the guest's the second).
 static void
 StartSecondTaxiJob(bool otherGuest)
@@ -444,8 +473,11 @@ StartSecondTaxiJob(bool otherGuest)
 	host.side2.hold = false;
 	host.side2.mask = 0;
 	for(int i = 0; i < (int)ARRAY_SIZE(taxiGlobals); i++) host.side2.vars[i] = *CTheScripts::GetPointerToScriptVariable(taxiGlobals[i]*4);
+	ForgetFirstJobsBlips();
 	host.side2.cleanup.Init();
 	host.side2.timer.Init();
+	host.side2.storedCar = -1;
+	host.side2.storedTraffic = true;
 	// the host's job takes the real context, the guest's goes to the second
 	if(!otherGuest){
 		CCoop::SwapSideContexts();
@@ -453,6 +485,18 @@ StartSecondTaxiJob(bool otherGuest)
 		SideFlags();
 	}
 	printf("[COOP] taxi: a second job for the %s, beside the %s's\n", otherGuest ? "guest" : "host", otherGuest ? "host" : "guest");
+}
+
+// a main script the other player set off (an interior door's walk) ends with the on-a-mission flag off: the taxi job's key to end it asks for the
+// flag, and the job could not be ended any more. The job itself takes it off only in the frame it ends
+static void
+KeepTaxiMissionFlag(void)
+{
+	if(!CCoop::sideMission || host.sideNum != COOP_SIDE_TAXI || !CTheScripts::OnAMissionFlag) return;
+	int32 &flag = *(int32*)&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag];
+	if(flag) return;
+	flag = 1;
+	printf("[COOP] taxi: another script took the on-a-mission flag off: on again\n");	// always on
 }
 
 void
@@ -468,6 +512,7 @@ CCoop::Side2Frame(void)
 	}
 	if(!IsHostLinked()) return;
 	GuestTextsFrame();
+	KeepTaxiMissionFlag();
 	CPad *pad = CPad::GetPad(0);
 	bool keys[2] = { (pad->Mode == 3 ? pad->NewState.Square : pad->NewState.RightShock) != 0, (remote.act & COOP_ACT_MISSIONKEY) != 0 };
 	// on the key's release, as the story's trigger: held into the job, the taxi script took it as "end the job" at once
@@ -487,6 +532,26 @@ CCoop::Side2Frame(void)
 	bool press = released[otherGuest ? 1 : 0];
 	if(!press || !v || !v->IsTaxi() || v == own) return;
 	StartSecondTaxiJob(otherGuest);
+}
+
+// One mission script at a time in the engine: a contact starts nothing while the other player's own taxi job runs. Its icon stays on this
+// player's map, so the player who walks up to it is told why
+void
+CCoop::ContactHintFrame(void)
+{
+	enum { CONTACT_BLIP = 5 };	// BLIP_CONTACT_POINT
+	static bool said;
+	bool waits = isHost ? IsHostLinked() && CTheScripts::IsPlayerOnAMission() && !OnMissionFor(false)
+		: guest.guestActive && guest.link.hostsTaxiJob;
+	CPlayerPed *me = waits && !CCutsceneMgr::IsRunning() ? RealHostPed() : nil;
+	bool at = false;
+	for(int i = 0; me && i < NUMRADARBLIPS && !at; i++){
+		sRadarTrace &t = CRadar::ms_RadarTrace[i];
+		at = t.m_bInUse && (int)t.m_eBlipType == CONTACT_BLIP
+			&& (CVector2D(PedOrCarPos(me)) - CVector2D(t.m_vecPos)).MagnitudeSqr() < SQR(3.0f);
+	}
+	if(at && !said) Say("THE MISSION CAN START WHEN YOUR FRIEND'S TAXI JOB IS OVER.");
+	said = at;
 }
 
 // an odd job (VC 79-96) starts: GameOddJobCommand runs its commands for both players (also from a test's launch, which skips the launcher)

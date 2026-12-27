@@ -259,6 +259,8 @@ struct CoopHost {
 		int32 vars[ARRAY_SIZE(taxiGlobals)];
 		CMissionCleanup cleanup;
 		COnscreenTimer timer;
+		int32 storedCar;	// GameSwapStoredCar
+		bool storedTraffic;
 	} side2;
 	bool sideSwapped;	// the second job's context is in the real place now
 	// per garage, who it serves: 0 host, 1 guest. Kept while that player's controls are under the garage lock (the garage sets
@@ -385,6 +387,11 @@ struct CoopHost {
 		// (SwapGuestTexts)
 		tMessage guestBrief[ARRAY_SIZE(CMessages::BriefMessages)];
 		tBigMessage guestBig[NUMBIGMESSAGES];
+		struct {
+			wchar text[256];
+			uint32 at, seq;
+			bool quick;
+		} guestHelp;	// its help text, at 0 none (CCoop::GuestHelp)
 		CoopListGate textHeaderGate;	// SendText: the counters and the clock
 		CoopClockWatch textClock;
 		uint32 dmgListAt, brkListAt;	// when either list last went, full or partial
@@ -463,6 +470,7 @@ struct CoopGuest {
 		// GuestFollowHost: a new host far from the old one was a warp (jumpNear: follow from 5 m, not 40: VC's GuestAreaFrame after a host
 		// scene)
 		CVector lastRemote; uint32 jumpUntil, hostDownAt; bool jumpNear;
+		bool hostsTaxiJob;	// only the host's own taxi job runs (MiscGame.onMission 2)
 		uint32 shownTextId[COOP_TEXT_CHANNELS];	// HandleTextPacket: a restarted host's ids start over
 		// HandleTextPacket: the text list arriving in several parts (round+1, 0 none), the parts so far (bit each), the channels they hold
 		uint16 textRound; uint8 textGot; bool textPresent[COOP_TEXT_CHANNELS];

@@ -1417,6 +1417,7 @@ HostLinkedFrame(uint32 now)
 	CCoop::RcFrame();
 	PendingSeatFrame();
 	CCoop::Side2Frame();
+	CCoop::ContactHintFrame();
 	LogScriptDrivenHostCar(now);
 	LogHostCarContacts(now);
 	AuditGuestHorn();

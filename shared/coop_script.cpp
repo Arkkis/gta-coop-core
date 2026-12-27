@@ -135,7 +135,17 @@ AddSmallText(TextEntry *ent, int n, uint32 now)
 static int
 AddHelpText(TextEntry *ent, int n)
 {
-	if(CHud::m_HelpMessage[0] && CHud::m_HelpFor != 1 && n < COOP_TEXT_CHANNELS){
+	auto &own = host.link.guestHelp;
+	enum { GUEST_HELP_MS = 10000 };	// the guest's screen ends it before
+	if(own.at && (int32)(NowMs() - own.at) > GUEST_HELP_MS) own.at = 0;
+	if(own.at && n < COOP_TEXT_CHANNELS){
+		TextEntry &e = ent[n++];
+		memset(&e, 0, sizeof(e));
+		e.kind = TEXTK_HELP;
+		e.quick = own.quick;
+		TextOut(e, own.text);
+		e.id = TextId(own.seq, e.text);
+	}else if(CHud::m_HelpMessage[0] && CHud::m_HelpFor != 1 && n < COOP_TEXT_CHANNELS){
 		TextEntry &e = ent[n++];
 		memset(&e, 0, sizeof(e));
 		// flag: it stays until cleared
@@ -2355,7 +2365,7 @@ FillMiscGame(MiscGame &gm)
 	gm.saveSeq = host.saveSeq;
 	for(int i = 0; i < 10; i++) gm.radioPos[i] = i < NUM_RADIOS ? MusicManager.RadioPosNow(i) : 0;
 	for(int i = 0; i < 50 && i < NUMPHONES; i++) gm.phoneState[i] = gPhoneInfo.m_aPhones[i].m_nState;
-	gm.onMission = CCoop::OnMissionFor(true);
+	gm.onMission = CCoop::OnMissionFor(true) ? 1 : CTheScripts::IsPlayerOnAMission() ? 2 : 0;	// 2: the host's own taxi job
 	gm.onMissionOff = (uint16)CTheScripts::OnAMissionFlag;
 	GameFillMiscGame(gm);	// III: the bridge; VC: the open interior doors
 	const char *w;
@@ -2433,10 +2443,12 @@ TakeHostMissionFlag(const MiscGame &gm)
 			gm.onMissionOff);
 	}
 	// its own script does not run: the flag the radar reads is the host's
-	if(CTheScripts::OnAMissionFlag && CTheScripts::IsPlayerOnAMission() != (gm.onMission != 0)){
-		*(int32*)&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag] = gm.onMission;
+	bool on = gm.onMission == 1;
+	guest.link.hostsTaxiJob = gm.onMission == 2;
+	if(CTheScripts::OnAMissionFlag && CTheScripts::IsPlayerOnAMission() != on){
+		*(int32*)&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag] = on;
 		wroteHostMission = true;
-		printf("[COOP] host %s a mission\n", gm.onMission ? "is on" : "is off");
+		printf("[COOP] host %s a mission\n", on ? "is on" : "is off");
 	}
 }
 
