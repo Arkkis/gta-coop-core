@@ -62,7 +62,7 @@ CCoop::NameMenuText(void)
 {
 	TagReadSettings();
 	static char text[64];	// style-ok: function-static, the caller copies it or the game keeps the returned text
-	if(nameState == NAME_OPEN) snprintf(text, sizeof(text), "TYPE NAME, THEN ENTER: %s%s", nameEntry, NowMs()/400 % 2 ? "-" : "");
+	if(nameState == NAME_OPEN) snprintf(text, sizeof(text), "TYPE NAME: %s%s", nameEntry, NowMs()/400 % 2 ? "-" : "");
 	else snprintf(text, sizeof(text), "PLAYER NAME: %s", playerName[0] ? playerName : "NOT SET");
 	return text;
 }
