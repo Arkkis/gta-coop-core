@@ -1484,6 +1484,8 @@ HandleStatePacket(const uint8 *buf, int n)
 		guest.lastEvictSeq = p.evictSeq;
 		if(p.evictVeh >= 0 && p.evictVeh == LocalClaim()){
 			guest.forceExit = true;
+			guest.link.evictedVeh = p.evictVeh;
+			guest.link.evictedAt = NowMs() | 1;
 			CPed *me = FindPlayerPed();
 			// a passenger in the host's car (Chaperone's end); a driver pulled off its own car (a cop's arrest drag) stays where it is
 			bool rode = me && me->m_pMyVehicle && me->m_pMyVehicle->pDriver != me;

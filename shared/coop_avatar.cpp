@@ -923,6 +923,14 @@ DetectGuestEvicted(CVehicle *cur)
 		printf("[COOP] guest pulled out of vehicle %d by the host (seat %d, in seat list %d, avatar state %d inVeh %d myVeh %p; seats %s) at wall %u\n",
 			host.guestCurVeh, host.guestCurSeat, (int)seated, proxy->m_nPedState, (int)proxy->bInVehicle, (void*)proxy->m_pMyVehicle,
 			st, NowMs());
+		// its seat was taken with no drag (the host was already getting on the bike behind it when the key turned that into a steal): out at
+		// once. Left "in" the bike, it stood there on this screen until the guest's own game had let go of it
+		if(!seated && proxy->m_nPedState == COOP_PED_DRIVING){
+			SeatRemove(cur, proxy);
+			ClearPuppetAnims(proxy);
+			proxy->SetPedState(COOP_PED_NONE);
+			proxy->bUsesCollision = false;
+		}
 		host.guestCurVeh = -1;
 		return true;
 	}
@@ -996,25 +1004,7 @@ ClearDriverSeatForGuest(CVehicle *v)
 		if(!host.link.jackWaitSince) host.link.jackWaitSince = NowMs();
 		return false;	// its drag (the guest's jack, UpdateProxy) puts it out: retried until then
 	}else{
-		SeatRemove(v, d);
-		d->bUsesCollision = true;
-		d->SetPedState(COOP_PED_IDLE);
-		d->SetMoveSpeed(0.0f, 0.0f, 0.0f);
-		// out of the seat as WARP_PLAYER_FROM_CAR_TO_COORD takes a player (the sitting anims and the car's height left it in the
-		// ground)
-		d->RemoveInCarAnims();
-		if(d->m_pVehicleAnim) d->m_pVehicleAnim->blendDelta = -1000.0f;
-		d->m_pVehicleAnim = nil;
-		CAnimManager::BlendAnimation(d->GetClump(), d->m_animGroup, COOP_ANIM_IDLE, 100.0f);
-		// the driver's side, where the guest's own jack threw it out (on the far side the guest drove off over the host's copy of the
-		// ped and killed it)
-		CVector at = v->GetPosition() - v->GetRight()*2.5f;
-		bool ground = false;
-		float gz = CWorld::FindGroundZFor3DCoord(at.x, at.y, at.z + 2.0f, &ground);
-		if(ground) at.z = gz + d->GetDistanceFromCentreOfMassToBaseOfModel();
-		CWorld::Remove(d);
-		d->SetPosition(at);
-		CWorld::Add(d);
+		PutPedOutOfCar(v, d);
 		printf("[COOP] the guest jacked ped %d: put out beside the car on the host\n", CPools::GetPedPool()->GetIndex(d));
 	}
 	return true;
@@ -1245,6 +1235,8 @@ UpdateSteal(void)
 	if(!watchStart || (int32)(NowMs() - watchStart) > COOP_STEAL_HOLD_MS){
 		me->SetObjective(OBJECTIVE_ENTER_CAR_AS_DRIVER, watchVeh);
 		printf("[COOP] key held: stealing the driver seat\n");
+		// the key is still down when the thief sits: the engine reads a held key as "get out", so it left the car the moment it had it
+		CCoop::exitKeyHeldAtWarp = true;
 		coopLink.stoleVeh = watchVehRef;
 		stoleAt = NowMs();
 		watchVehRef = -1;

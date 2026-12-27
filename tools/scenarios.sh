@@ -823,7 +823,7 @@ scn_twin_gate_far(){	# Arms Shortage's hospital gate slid 7.5 m open on the host
 }
 scn_warp_exit_held(){	# the script warps the host into a car while the exit key (which also skips cutscenes) is still held: it stays in (JM4: the host got out of the Sentinel at once and it was never driven out)
 	RUN -t 40 -d "host:test: warped into the car with the exit key held;host:frame dumped#0" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_FREECONTROLS=1 COOP_WARPHOLD=+3000"
-	EXPECT host "exit key still down from before the script's warp into the car: ignored"
+	EXPECT host "exit key still down from before .*: ignored"
 	REJECT host "I send: .* exiting 1"	# (no line says "player objective")
 }
 scn_safehouse_save_guest(){	# the guest alone on the safehouse's save spot: no save menu, and the script's moves, holds, camera and fade are the guest's, not the host's (the host was locked and teleported to the door while the guest stood on the spot and the script ran again for ever)

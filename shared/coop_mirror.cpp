@@ -397,7 +397,19 @@ DropReference(CEntity *e, CEntity **pent)
 		}
 }
 
-// WarpPedIntoCar puts passengers in the first free slot and doesn't count them; do both properly
+// Every passenger slot of v that still names the ped is emptied, except `keep` (-1: none). WarpPedIntoCar seats a bike's passenger twice (in the
+// rider's slot behind the driver and in the next free one), and RemovePassenger clears the first slot only, and none past the bike's own
+// count: an avatar that once rode pillion stayed aboard for good, one slot more each ride, and its player died when that bike blew up
+static void
+ClearPassengerSlots(CVehicle *v, CPed *ped, int keep)
+{
+	for(int i = 0; i < (int)ARRAY_SIZE(v->pPassengers); i++)
+		if(i != keep && v->pPassengers[i] == ped){
+			v->pPassengers[i] = nil;
+			DropReference(ped, (CEntity**)&v->pPassengers[i]);
+		}
+}
+
 // The passenger slot (0 = the front seat beside the driver) below `count` that holds the ped, the last one if two do, else -1
 int
 PassengerSlotOf(CVehicle *v, CPed *ped, int count)
@@ -434,16 +446,20 @@ SeatNow(CPed *ped)
 	if(ped->bInVehicle && ped->m_pMyVehicle) RefitSeated(ped);
 }
 
+// WarpPedIntoCar puts passengers in the first free slot and doesn't count them; do both properly
 void
 WarpSeat(CPed *ped, CVehicle *v, int seat)	// 0 = driver, n = passenger slot n-1
 {
+	ClearPassengerSlots(v, ped, -1);
 	ped->m_objective = seat == 0 ? OBJECTIVE_ENTER_CAR_AS_DRIVER : OBJECTIVE_ENTER_CAR_AS_PASSENGER;
 	ped->WarpPedIntoCar(v);
 	if(seat == 0){
 		SeatNow(ped);
 		return;
 	}
-	int want = seat - 1, at = PassengerSlotOf(v, ped, (int)ARRAY_SIZE(v->pPassengers));
+	int want = seat - 1;
+	if(want < (int)ARRAY_SIZE(v->pPassengers) && v->pPassengers[want] == ped) ClearPassengerSlots(v, ped, want);	// (a bike's second slot)
+	int at = PassengerSlotOf(v, ped, (int)ARRAY_SIZE(v->pPassengers));
 	// WarpPedIntoCar looks at the first four slots only (vanilla): a Coach's back rows
 	if(at < 0 && want >= 0 && want < v->m_nNumMaxPassengers && want < (int)ARRAY_SIZE(v->pPassengers) && !v->pPassengers[want]){
 		// (seats 5-8) left the ped "in" the car with no seat, so the host's list and the guest's copy never had them
@@ -513,6 +529,7 @@ SeatRemove(CVehicle *v, CPed *p)
 {
 	if(v->pDriver == p) v->RemoveDriver();
 	else v->RemovePassenger(p);
+	ClearPassengerSlots(v, p, -1);
 	p->bInVehicle = false;
 	p->m_pMyVehicle = nil;
 }
@@ -614,6 +631,29 @@ EjectPedBesideCar(CVehicle *v, CPed *p)
 	p->SetPedState(COOP_PED_IDLE);
 	CWorld::Remove(p);
 	p->SetPosition(v->GetPosition() + v->GetRight()*2.5f);
+	CWorld::Add(p);
+}
+
+// A ped, seated or not, out of the car at once, as WARP_PLAYER_FROM_CAR_TO_COORD takes a player out (the sitting anims and the car's height left it
+// in the ground), standing on the driver's side, where a jack throws the driver out (on the far side the guest drove off over the host's copy of the
+// ped and killed it)
+void
+PutPedOutOfCar(CVehicle *v, CPed *p)
+{
+	SeatRemove(v, p);
+	p->bUsesCollision = true;
+	p->SetPedState(COOP_PED_IDLE);
+	p->SetMoveSpeed(0.0f, 0.0f, 0.0f);
+	p->RemoveInCarAnims();
+	if(p->m_pVehicleAnim) p->m_pVehicleAnim->blendDelta = -1000.0f;
+	p->m_pVehicleAnim = nil;
+	CAnimManager::BlendAnimation(p->GetClump(), p->m_animGroup, COOP_ANIM_IDLE, 100.0f);
+	CVector at = v->GetPosition() - v->GetRight()*2.5f;
+	bool ground = false;
+	float gz = CWorld::FindGroundZFor3DCoord(at.x, at.y, at.z + 2.0f, &ground);
+	if(ground) at.z = gz + p->GetDistanceFromCentreOfMassToBaseOfModel();
+	CWorld::Remove(p);
+	p->SetPosition(at);
 	CWorld::Add(p);
 }
 

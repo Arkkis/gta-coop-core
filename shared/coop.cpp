@@ -1873,6 +1873,31 @@ GuestSeatAgreement(uint32 now)
 	}
 }
 
+#define COOP_EVICT_EXIT_MS 1500	// an evicted guest's own exit starts within this, else it is put out
+
+// guest: the host has this player out of the car already (evicted), and the exit asked for did not start within COOP_EVICT_EXIT_MS (the engine drops
+// the order, or the car moves): out at once. Waiting for it, the guest rode on by itself for 15 s on a bike the host had taken
+static void
+GuestEvictedStillSeated(uint32 now)
+{
+	CPed *me = FindPlayerPed();
+	CVehicle *v = guest.link.evictedAt ? FindPlayerVehicle() : nil;
+	if(!v || HandleOfVehicle(v) != guest.link.evictedVeh || me->m_nPedState == COOP_PED_EXIT_CAR || me->m_nPedState == COOP_PED_DRAG_FROM_CAR
+		|| me->DyingOrDead()){
+		guest.link.evictedAt = 0;
+		return;
+	}
+	if((int32)(now - guest.link.evictedAt) < COOP_EVICT_EXIT_MS) return;
+	guest.link.evictedAt = 0;
+	guest.forceExit = false;
+	printf("[COOP] still in vehicle %d though the host pulled me out (state %d, objective %d, can get out %d): put out beside it\n",
+		HandleOfVehicle(v), me->m_nPedState, me->m_objective, (int)CoopCanExitCar(v));
+	bool drove = v->pDriver == me;
+	PutPedOutOfCar(v, me);
+	if(drove && v->GetStatus() == STATUS_PLAYER) v->SetStatus(STATUS_ABANDONED);
+	me->SetObjective(OBJECTIVE_NONE);
+}
+
 // guest: the host pulled us out: leave the car, or wait up to 3 s while the host's avatar here does the same carjack
 static void
 GuestForcedExit(uint32 now)
@@ -2097,6 +2122,7 @@ CCoop::Process(void)
 	}
 	CoopTest::BothPlaced();
 	GuestForcedExit(now);
+	GuestEvictedStillSeated(now);
 	// the state packet and the 30 Hz list go out after the world step (PostWorld): positions fresh from this frame's physics, not last frame's
 	if(LinkLostFrame(now)) return;
 	if(coopState == COOP_LINKED){

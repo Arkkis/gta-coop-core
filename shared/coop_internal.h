@@ -430,6 +430,7 @@ void ExpireMirrors(void);
 void ForgetPed(CPed *p);
 void ReleaseMirrorPed(MirrorPed *mp);
 void EjectPedBesideCar(CVehicle *v, CPed *p);
+void PutPedOutOfCar(CVehicle *v, CPed *p);	// off its seat and standing on the driver's side, no exit played
 void RefitSeated(CPed *ped);
 void SeatedPeds(CVehicle *v, CPed *(&seated)[COOP_VEH_SEATS], int count);
 int PassengerSlotOf(CVehicle *v, CPed *ped, int count);

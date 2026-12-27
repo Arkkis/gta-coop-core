@@ -113,7 +113,7 @@ public:
 	static bool BlowUpBlocked(class CVehicle *v, void *caller);
 	static bool IsGuestCar(class CVehicle *v);	// host: the vehicle the guest sits in (its seat is the host's copy of a car)
 	// a script warped the local player into a car: its exit key does nothing until let go (the key that skipped the cutscene would take the host
-	// out of the car the same frame)
+	// out of the car the same frame), or the held key just stole the driver's seat
 	static bool exitKeyHeldAtWarp;
 	// host: the script has the player's controls off (SET_PLAYER_CONTROL 0); sent every packet, the guest is held with it
 	static bool scriptHoldsPlayer;
