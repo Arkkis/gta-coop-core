@@ -32,29 +32,6 @@ TestWanted(void)
 	return true;
 }
 
-// 2. taxi_shift_shared, taxi_both_money_once
-static bool
-TestTaxi(void)
-{
-	int32 real = 2, bank = 0, lr = 2, lb = 0;	// the host's job has 2 fares; the guest's starts and resets its copy to 0
-	bank = 0; lb = 5;	// its start wrote 0 over what was there
-	CHECK(CoopShareTotal(real, bank, lr, lb) && real == 2 && bank == 2, "a job's reset joins the running shift: real %d bank %d", real, bank);
-	lr = real; lb = bank; real++;	// the host's fare: 3
-	CoopShareTotal(real, bank, lr, lb); lr = real; lb = bank;
-	CHECK(real == 3 && bank == 3, "the shift's fares 3: %d/%d", real, bank);
-	bank++;	// the guest drops a fare off: 4 for both
-	CoopShareTotal(real, bank, lr, lb);
-	CHECK(real == 4 && bank == 4, "the shift's fares 4: %d/%d", real, bank);
-	lr = real; lb = bank;
-	CHECK(!CoopShareTotal(real, bank, lr, lb), "no change reported as one");
-	int32 reg = 0;
-	CHECK(CoopTaxiRegister(500, reg) == 500, "the first job's end registers the shift's $500");
-	CHECK(CoopTaxiRegister(500, reg) == 0, "the second job's end registers it again");
-	CHECK(CoopTaxiRegister(650, reg) == 150, "a later total: only what is new");
-	CHECK(CoopTaxiRegister(80, reg) == 80, "a new shift below the old total: all of it");
-	return true;
-}
-
 // 3. guest_dies_late_hits, guest_dies_late_blast, guest_busted_late_hits, guest_dies_after_crimes (the crime part)
 static bool
 TestPastLife(void)
@@ -459,7 +436,6 @@ TestLimiterFlag(void)
 
 const NetTest rulesTests[] = {
 	{ "wanted_accomplice, wanted_same_car: the shared wanted level (CoopShareWanted)", TestWanted },
-	{ "taxi_shift_shared, taxi_both_money_once: the shift's total and its registration", TestTaxi },
 	{ "guest_dies/busted_late_*: an event from the guest's past life (CoopEventPastLife)", TestPastLife },
 	{ "kills_survive_relink: the guest's kill count never falls back", TestKills },
 	{ "version_mismatch, join_key, join_key_wrong: the version and the session key", TestVersion },

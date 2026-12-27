@@ -13,7 +13,7 @@
 // What each file of shared/<game>/ holds for the shared files:
 //   coop_game.h            every key and macro helper below, the inline helper functions, the side state types
 //                          CoopHostGame, CoopGuestGame, CoopGuestLinkGame, CoopLinkGame (host.game, guest.game, guest.link.game,
-//                          coopLink.game: coop_state.h), the taxi script's tables taxiGlobals and taxiShared (int16 global numbers)
+//                          coopLink.game: coop_state.h), the taxi script's table taxiGlobals (int16 global numbers)
 //   coop_game.cpp          the extern functions below and the CCoop members of coop.h's last section
 //   coop_anim_game.cpp     beside coop_anim.cpp: the anim group functions
 //   coop_mirror_game.cpp   beside coop_mirror.cpp: CoopGuestRcAt and the RC car's CCoop members
@@ -132,7 +132,7 @@ static_assert(COOP_MISC_TEXT_LEN > 0 && COOP_MISC_TEXTS > 0 && COOP_MISC_BLIPS >
 	"the game's wire sizes (coop_game.h) must be positive counts");
 // the side state types (coop_state.h holds them in host, guest, guest.link and coopLink)
 static_assert(sizeof(CoopHostGame) && sizeof(CoopGuestGame) && sizeof(CoopGuestLinkGame) && sizeof(CoopLinkGame), "the game's side state");
-static_assert(sizeof(taxiGlobals) > 0 && sizeof(taxiShared) > 0, "the game's coop_game.h must define taxiGlobals and taxiShared");
+static_assert(sizeof(taxiGlobals) > 0, "the game's coop_game.h must define taxiGlobals");
 
 // ---- helper functions: inline in coop_game.h, or defined in the game's code and declared only here (a declaration here checks the return
 // type of an inline one; a missing one fails at the link)
@@ -313,6 +313,8 @@ void GameApplyMiscGame(const MiscGame &gm);	// guest: the host's game fields of 
 void GameGuestMiscFrame(void);	// guest, each frame: what the misc packet set and must be held
 // coop_sidejob_game.cpp
 int GameSideCarrier(void);	// the paramedic: who carries a patient now (bit 1 host, 2 guest)
+// host: the number the guest is shown for the on-screen counter at this script offset (value: the script's, which the host's screen shows)
+int32 GameGuestCounter(uint32 off, int32 value);
 bool GameOddJob(int n);	// mission script n is an odd job
 const TaxiDest &GameTaxiDest(int region, int k);	// extra destination k (< COOP_TAXI_EXTRAS) of a region
 int GameTaxiRegion(int lo, int hi);	// the region the script's draw lo..hi is the destination draw of; -1: not that draw

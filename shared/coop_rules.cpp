@@ -40,26 +40,6 @@ CoopShareWanted(int h, int g, int lastH, int lastG, bool same, bool wasSame, boo
 	return r;
 }
 
-// ---------------------------------------------------------------- 2
-bool
-CoopShareTotal(int32 &real, int32 &bank, int32 lastReal, int32 lastBank)
-{
-	int32 dReal = real - lastReal, dBank = bank - lastBank;
-	if(dReal > 0) bank += dReal;
-	if(dBank > 0) real += dBank;
-	if(dReal < 0) real = bank;
-	if(dBank < 0) bank = real;
-	return dReal || dBank;
-}
-
-int32
-CoopTaxiRegister(int32 total, int32 &registered)
-{
-	int32 add = total >= registered ? total - registered : total;
-	registered = total;
-	return add;
-}
-
 // ---------------------------------------------------------------- 3
 bool
 CoopEventPastLife(uint8 life, uint8 cur, uint8 lifeMin, uint32 minAt, bool alive, uint32 now, bool *giveUp)

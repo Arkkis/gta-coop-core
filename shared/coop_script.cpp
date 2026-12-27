@@ -168,7 +168,8 @@ FillTextHeader(TextHeader &h)
 	h.timerOff = t.COOP_CLOCK_OFF;
 	h.counterOff = tc.m_nCounterOffset;
 	h.timerVal = t.COOP_CLOCK_OFF ? *CTheScripts::GetPointerToScriptVariable(t.COOP_CLOCK_OFF) : 0;
-	h.counterVal = tc.m_nCounterOffset ? *CTheScripts::GetPointerToScriptVariable(tc.m_nCounterOffset) : 0;
+	h.counterVal = tc.m_nCounterOffset
+		? GameGuestCounter(tc.m_nCounterOffset, *CTheScripts::GetPointerToScriptVariable(tc.m_nCounterOffset)) : 0;
 	h.counterType = tc.m_nType;
 	// the host's own taxi job's clock stays here (the other side jobs' show on both)
 	h.timerDisabled = CUserDisplay::OnscnTimer.m_bDisabled || (CCoop::SideOwner() == 0 && CCoop::SideTimerPrivate());

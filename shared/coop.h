@@ -469,9 +469,7 @@ public:
 	static bool GuestTaxiCommand(void);	// host: this script command is the guest's own taxi job's
 	static void ScriptBars(bool on);	// host: SWITCH_WIDESCREEN ran: whose letterbox it is
 	static bool CleanupIsGuests(void);	// host: the mission cleanup running now ends the guest's side job: the host's camera is not touched
-	// host: REGISTER_MONEY_MADE_TAXI of a shift two taxi jobs share: the part not registered yet
-	static int32 TaxiMoneyToRegister(int32 shiftTotal);
-	static bool ScriptPlayerPlaying(bool hostPlaying);	// host: IS_PLAYER_PLAYING 0: in a guest-owned side job, the guest
+	static bool ScriptPlayerPlaying(bool hostPlaying);	// host: IS_PLAYER_PLAYING 0: in a side job both players, in a taxi job its driver
 	static int SideOwner(void);	// -1 no side mission, 0 the host's, 1 the guest's
 	static bool OnDamage(class CEntity *victim, class CEntity *attacker, int weapon, float damage, int piece);	// true = swallowed
 	// host: a crime of the guest's stand-in or avatar while it is out of play (dead, busted): not reported

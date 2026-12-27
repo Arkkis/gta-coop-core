@@ -390,14 +390,14 @@ scn_sidemission_guest(){	# the guest in a taxi presses the side-mission key: the
 	REJECT guest "DESYNC"
 }
 
-scn_taxi_both(){	# both players in taxis: the host starts a taxi job, then the guest its own beside it (both take fares at once); the guest ends its job, the host's ends with it (one shift, 2026-12-02)
-	RUN -t 90 -d "host:side mission ended#2" -h "COOP_GOTO=runway COOP_SPAWNCAR=+500 COOP_SPAWNMODEL=taxi COOP_SPAWNHEADING=270 COOP_SPAWNAT2=-1228,-985,11,270 COOP_SPAWNMODEL2=taxi COOP_STEPS=+500:launch:-1;+3000:enter COOP_MISSIONKEY=+6000" -g "COOP_GOTO=runway,150,5 COOP_ENTERCAR=+2500 COOP_MISSIONKEY=+12000 COOP_REALEXIT=+30000 COOP_AUDIT=1"
+scn_taxi_both(){	# both players in taxis: the host starts a taxi job, then the guest its own beside it (both take fares at once); the guest ends its job, the host's goes on
+	RUN -t 60 -h "COOP_GOTO=runway COOP_SPAWNCAR=+500 COOP_SPAWNMODEL=taxi COOP_SPAWNHEADING=270 COOP_SPAWNAT2=-1228,-985,11,270 COOP_SPAWNMODEL2=taxi COOP_STEPS=+500:launch:-1;+3000:enter COOP_MISSIONKEY=+6000" -g "COOP_GOTO=runway,150,5 COOP_ENTERCAR=+2500 COOP_MISSIONKEY=+12000 COOP_REALEXIT=+30000 COOP_AUDIT=1"
 	EXPECT host "side mission 14 started by the host"
 	EXPECT host "taxi: a second job for the guest, beside the host's"
 	EXPECT host "guest's side mission taxi at"	# the guest's job runs, as the guest
-	EXPECT host "taxi: the second job ended: the host's ends with it"
-	EXPECT host "side mission ended" 2
-	REJECT host "player swap leaked|CRASH"
+	EXPECT host "taxi: the second job ended: the first goes on"
+	EXPECT host "side mission ended" 1
+	REJECT host "taxi: the first job ended|player swap leaked|CRASH"
 	REJECT guest "DESYNC|CRASH"
 }
 TAXIDEST_RUN(){	# $1 island 0-2, $2 host start x,y,z, $3 taxi spawn x,y,z,heading: every extra taxi destination of that island, a real fare each time (the test puts the taxi beside the customer, then stopped in the drop-off box)
@@ -421,23 +421,18 @@ scn_taxi_both_fares(){	# both players in taxis in Portland with peds about: each
 	REJECT guest "test: blip [0-9]+ type [24] .* at 1[23][0-9][0-9] -[89][0-9][0-9]"	# the guest has no blip at the host's fare in the harbour
 	REJECT host "player swap leaked|CRASH"
 }
-scn_taxi_shift_shared(){	# two taxi jobs share the shift's fares: the guest's job joins the host's running count (3), and a fare the guest drops off counts for both (4)
-	RUN -t 60 -d "host:the shift's fares 4" -h "COOP_GOTO=runway COOP_SPAWNCAR=+500 COOP_SPAWNMODEL=taxi COOP_SPAWNHEADING=270 COOP_SPAWNAT2=-1228,-985,11,270 COOP_SPAWNMODEL2=taxi COOP_STEPS=+500:launch:-1;+3000:enter COOP_MISSIONKEY=+6000 COOP_TAXISHIFT=+9000 COOP_TAXIDROP=+20000" -g "COOP_GOTO=runway,150,5 COOP_ENTERCAR=+2500 COOP_MISSIONKEY=+12000"
-	EXPECT host "taxi: a second job for the guest, beside the host's"
-	EXPECT host "taxi: the shift's fares 3 \\(both drivers\\)"
-	EXPECT host "taxi: the shift's fares 4 \\(both drivers\\)"
-}
 scn_taxi_destination_guest(){	# the guest's own taxi job: its customer boards and the guest gets the destination marker (it saw none)
 	RUN -t 150 -d "host:taxi fare for the guest;guest:test: my taxi put beside;guest:test: taxi destination shot;guest:test: script draw [0-9]+ type 4 at" -h "COOP_QUIET=0 COOP_SPAWNCAR=+500 COOP_SPAWNMODEL=taxi COOP_SPAWNAT=1300,-868,15,0 COOP_SPAWNAT2=1050,-440,15,0 COOP_SPAWNMODEL2=taxi COOP_STEPS=+500:launch:-1;+3000:enter COOP_MISSIONKEY=+6000 COOP_AUDIT=1 COOP_DRAWLOG=1" -g "COOP_QUIET=0 COOP_TELEPORT=1054,-440,15,90 COOP_ENTERCAR=+2500 COOP_MISSIONKEY=+12000 COOP_TAXIFETCH=+16000 COOP_AUDIT=1 COOP_SHOT=$root/tools/out/scn-$cur-guest"
 	EXPECT guest "test: my taxi put beside the customer"
 	EXPECT guest "test: taxi blip [0-9]+ type 4 display [23]"	# the destination: a coordinate blip (BLIP_COORD)
 	EXPECT guest "test: script draw [0-9]+ type 4 at"	# and its ground marker: the drop-off is a radar-only blip (display 2) plus the locate's area highlight (draw type 4), not a 3D marker
 }
-scn_taxi_both_handover(){	# the same, but the host ends its job first: the guest's ends with it (one shift, 2026-12-02)
-	RUN -t 90 -d "host:side mission ended#2" -h "COOP_GOTO=runway COOP_SPAWNCAR=+500 COOP_SPAWNMODEL=taxi COOP_SPAWNHEADING=270 COOP_SPAWNAT2=-1228,-985,11,270 COOP_SPAWNMODEL2=taxi COOP_STEPS=+500:launch:-1;+3000:enter;~24000:exit COOP_MISSIONKEY=+6000" -g "COOP_GOTO=runway,150,5 COOP_ENTERCAR=+2500 COOP_MISSIONKEY=+12000 COOP_AUDIT=1"
+scn_taxi_both_handover(){	# the same, but the host ends its job first: the guest's goes on, and ends when the guest gets out
+	RUN -t 90 -d "host:side mission ended#2" -h "COOP_GOTO=runway COOP_SPAWNCAR=+500 COOP_SPAWNMODEL=taxi COOP_SPAWNHEADING=270 COOP_SPAWNAT2=-1228,-985,11,270 COOP_SPAWNMODEL2=taxi COOP_STEPS=+500:launch:-1;+3000:enter;~24000:exit COOP_MISSIONKEY=+6000" -g "COOP_GOTO=runway,150,5 COOP_ENTERCAR=+2500 COOP_MISSIONKEY=+12000 COOP_REALEXIT=+45000 COOP_AUDIT=1"
 	EXPECT host "taxi: a second job for the guest, beside the host's"
-	EXPECT host "taxi: the first job ended: the guest's ends with it"
-	EXPECT host "taxi: the guest's dropped job cleans up as the guest's"
+	EXPECT host "taxi: the first job ended: the guest's goes on"
+	EXPECT host "side mission ended" 2
+	REJECT host "the second job is dropped"
 	REJECT host "player swap leaked|CRASH"
 }
 scn_vigilante_blips_guest(){	# the host's vigilante job: its target's blip reaches the guest's radar too (blips were the job driver's alone, as the taxi's)
@@ -2194,12 +2189,11 @@ scn_sidejob_guest_dies_host_job(){	# the guest dies in the host's paramedic job:
 	EXPECT host "mission ambulan failed: the guest was wasted"
 	REJECT host "goes on: the guest is out"
 }
-scn_sidejob_host_dies_guest_taxi(){	# the host dies in the guest's taxi job: the job fails for both (a failure fails both players in every mission, 2026-12-02)
-	RUN -t 45 -d "host:side mission ended" -h "COOP_STEPS=+500:launch:-1;+12000:diehost COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_SPAWNMODEL=taxi" -g "COOP_ENTERCAR=+2500 COOP_MISSIONKEY=+8000"
+scn_sidejob_host_dies_guest_taxi(){	# the host dies in the guest's taxi job: the job goes on (each taxi job is its driver's alone)
+	RUN -t 45 -h "COOP_STEPS=+500:launch:-1;+12000:diehost COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_SPAWNMODEL=taxi" -g "COOP_ENTERCAR=+2500 COOP_MISSIONKEY=+8000"
 	EXPECT host "side mission 14 started by the guest"
 	EXPECT host "test: step diehost"
-	EXPECT host "side mission ended"
-	REJECT host "goes on: the host is out"
+	REJECT host "side mission ended|IS_PLAYER_PLAYING"
 }
 scn_cleanup_guest_police_ignore(){	# a mission's SET_POLICE_IGNORE_PLAYER reaches the stand-in; the mission's cleanup (dropped here) puts it back for the guest too
 	RUN -t 40 -d "host:mission cleanup: the guest's stand-in" -h "COOP_STEPS=+1000:policeignore;~1000:launch:-1"

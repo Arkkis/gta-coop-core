@@ -3,7 +3,7 @@
 # (each test's title names the scenario it replaced; tools/scn-select.py --run runs this first).
 #   tools/nettest/nettest.cpp: the event channel (bursts and streams under loss and lag), the wallet's arithmetic, the order and life
 #     checks over a fake network, and the zero-run packing of coop_transport.cpp (round trip, hostile input).
-#   tools/nettest/rules.cpp: every decision in shared/coop_rules.cpp (shared wanted level, taxi shift, past-life events, kills, version
+#   tools/nettest/rules.cpp: every decision in shared/coop_rules.cpp (shared wanted level, past-life events, kills, version
 #     and key, mods and content, text and blip parts, special slots, pickups, garage wire, seat timers, seats, nearer player, police
 #     ownership, link loss, the log transfer), each against what its scenario checked.
 #   tools/nettest/link.cpp: NowMs across its 32-bit wrap (COOP_NOWOFFSET), PeerSilent, and UPnP (shared/coopupnp.cpp against

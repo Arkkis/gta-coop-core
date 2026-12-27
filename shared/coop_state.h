@@ -235,8 +235,6 @@ struct CoopHost {
 	// no second arrest of the guest while its BUSTED flow runs (10 s), whichever side arrested it (kept across a relink: a guest still in
 	// its fade would be arrested twice)
 	uint32 bustQuietUntil;
-	// the taxi shift's total registered so far (the first job's start begins one; a second job joins it)
-	int32 taxiRegistered;
 	// side missions (coop_standin.cpp): the job the host's script runs and whose it is. The script owns it, so a relink keeps all of it
 	// (StandinLinkLost hands a guest's job to the host); CCoop::Init clears the number and the second job's at a new or loaded game
 	int sideNum;
@@ -262,10 +260,6 @@ struct CoopHost {
 		COnscreenTimer timer;
 	} side2;
 	bool sideSwapped;	// the second job's context is in the real place now
-	// a taxi job ended inside the script loop: 1 the first (the second ends too), 2 the second (the first ends too); done at the next
-	// Side2Frame, outside the loop (the other job's script, dropped there, would be the loop's next and run from the idle list)
-	uint8 side2EndPending;
-	int32 sharedLastReal[ARRAY_SIZE(taxiShared)], sharedLastBank[ARRAY_SIZE(taxiShared)];
 	// per garage, who it serves: 0 host, 1 guest. Kept while that player's controls are under the garage lock (the garage sets
 	// PLAYERCONTROL_GARAGE when it starts working and clears it when done: the same side must see both), decided afresh otherwise (a
 	// mission garage idles closed, a Pay 'n' Spray open)

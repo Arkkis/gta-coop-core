@@ -21,13 +21,6 @@ enum {
 struct CoopWantedShare { int h, g, why; };
 CoopWantedShare CoopShareWanted(int h, int g, int lastH, int lastG, bool same, bool wasSame, bool outOfPlay);
 
-// ---------------------------------------------------------------- 2. the taxi shift two jobs share (coop_standin.cpp)
-// SideSyncShared: one shared variable as the real context (real) and the second job's bank (bank), with the values last seen. A rise on
-// one side is added to the other, a reset on one side takes the other's. Returns true when either changed since last seen.
-bool CoopShareTotal(int32 &real, int32 &bank, int32 lastReal, int32 lastBank);
-// TaxiMoneyToRegister: the shift's total to register, of which `registered` is already in; returns the part to add now
-int32 CoopTaxiRegister(int32 total, int32 &registered);
-
 // ---------------------------------------------------------------- 3. an event from the guest's past life (GuestEventFromPastLife)
 // cur: the guest's life now, lifeMin/minAt: the life the host expects next and since when (set when the host busts it), alive: the guest
 // is in play. *giveUp: the expected life never came after 3 s alive (the caller logs it and takes cur as the minimum).

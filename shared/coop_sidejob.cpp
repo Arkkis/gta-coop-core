@@ -19,32 +19,15 @@ static const char *const taxiDest = TestEnv("COOP_TAXIDEST");	// each taxi draw 
 // ---------------------------------------------------------------- a second taxi job: both players take fares at once
 // One side mission at a time in the engine: the taxi script keeps its job in globals and its fares in the one mission clean-up list. A second
 // copy of the same script (the code is already in mission space) runs for the other player with its own copy of the taxi's globals, its own
-// clean-up list, its own on-screen timer and side-mission state, all swapped in around each of its commands. The host's job always runs in the
-// real context (its timer is drawn there), the guest's in the second; when one job ends the other takes the real context over.
+// clean-up list, its own on-screen timer and side-mission state, all swapped in around each of its commands. With two jobs the host's runs in
+// the real context (its timer is drawn there), the guest's in the second. Each job is its driver's alone, its fares, money and clock too:
+// when the first ends the second goes on in the real context, when the second ends the first does not notice.
 void *CCoop::sideMission2;
-static void EndSide2(void);
 static int
 BankSlot(int16 g)
 {
 	for(int i = 0; i < (int)ARRAY_SIZE(taxiGlobals); i++) if(taxiGlobals[i] == g) return i;
 	return -1;
-}
-
-// after each command of either job (contexts not swapped): what one job added to the shift's total, the other gets too; a job that resets
-// it (its start) joins the running shift instead
-static void
-SideSyncShared(void)
-{
-	if(!CCoop::sideMission2 || host.sideSwapped) return;
-	for(int k = 0; k < (int)ARRAY_SIZE(taxiShared); k++){
-		int b = BankSlot(taxiShared[k]);
-		if(b < 0) continue;
-		int32 &real = *CTheScripts::GetPointerToScriptVariable(taxiShared[k]*4), &bank = host.side2.vars[b];
-		if(CoopShareTotal(real, bank, host.sharedLastReal[k], host.sharedLastBank[k]) && k == 0)
-			printf("[COOP] taxi: the shift's fares %d (both drivers)\n", real);
-		host.sharedLastReal[k] = real;
-		host.sharedLastBank[k] = bank;
-	}
 }
 
 CVehicle *
@@ -92,18 +75,21 @@ CCoop::ScriptBars(bool on)
 	host.link.ownBars = on && HostAloneCommand();
 }
 
-// host: IS_PLAYER_PLAYING 0 inside a side job asks both players: the job ends when either is out (a failure fails both; the
-// taxi has its death check off and ends on this alone: otherwise the host's death would end the guest's job, but the guest's never would)
+// host: IS_PLAYER_PLAYING 0 inside a side job: a job both play ends when either player is out; the taxi's (its death check is off and it ends
+// on this alone) asks its own driver, the other player's death is not its business
 bool
 CCoop::ScriptPlayerPlaying(bool hostPlaying)
 {
 	if(!IsHostLinked() || !host.inSide) return hostPlaying;
 	bool g = !GuestOutOfPlay() && !remote.guestDead;
-	bool r = hostPlaying && g;
+	bool own = host.sideNum == COOP_SIDE_TAXI;
+	bool r = !own ? hostPlaying && g : host.sideOwnerGuest ? g : hostPlaying;
 	// always on, once a time
 	static bool said;
-	if(!r && !said) printf("[COOP] side mission: IS_PLAYER_PLAYING: the %s is out of play, the job ends for both\n", g ? "host" : "guest");
-	said = !r;
+	if(!r && !said)
+		printf("[COOP] side mission: IS_PLAYER_PLAYING: the %s is out of play, %s\n", g ? "host" : "guest",
+			own ? "its own taxi job ends" : "the job ends for both");
+	if(!own || !r) said = !r;
 	return r;
 }
 
@@ -278,28 +264,18 @@ SideFlags(void)
 	if(CCoop::sideMission) CTheScripts::bAlreadyRunningAMissionScript = true;
 }
 
+// after a command of the first job (contexts not swapped): it ended and the second runs on: that one takes the real context over
 void
 CCoop::SideAfterCommand(void)
 {
-	SideSyncShared();
 	if(host.sideSwapped || sideMission || !sideMission2) return;
-	// always on
-	if(!host.side2EndPending)
-		printf("[COOP] taxi: the first job ended: the %s's ends with it (one shift: a job's end ends both)\n",
-			host.side2.ownerGuest ? "guest" : "host");
-	host.side2EndPending = 1;
-}
-
-// the job in the bank is ended as if it ended by itself: its cleanup, its script gone, nobody on a mission
-static void
-EndSide2(void)
-{
-	CCoop::DropSide2();
-	CTheScripts::bAlreadyRunningAMissionScript = false;
-	if(CTheScripts::OnAMissionFlag) *(int32*)&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag] = 0;
-	host.sideNum = 0;
-	guestMissionHold = false;
-	printf("[COOP] side mission ended\n");
+	SwapSideContexts();
+	host.sideSwapped = false;	// (the contexts stay as they are now: the ended job's is the empty second one)
+	host.side2.num = 0;
+	host.side2.hold = false;
+	host.side2.timer.Init();
+	SideFlags();
+	printf("[COOP] taxi: the first job ended: the %s's goes on\n", host.sideOwnerGuest ? "guest" : "host");	// always on
 }
 
 // whose a side job's blips are: the fare, the destination of one driver's job are that driver's alone (two taxi jobs at once: each sees only
@@ -408,20 +384,6 @@ FailParamedicPartnerOut(void)
 	}
 }
 
-// Host: a side job asked to end (side2EndPending) ends: the first job into the bank first when it is the one ending, then the second job.
-static void
-EndPendingSide2(void)
-{
-	uint8 p = host.side2EndPending;
-	host.side2EndPending = 0;
-	// the first into the bank, where DropSide2 takes a job from
-	if(p == 2 && CCoop::sideMission && !CCoop::sideMission2){
-		CCoop::SwapSideContexts();
-		host.sideSwapped = false;
-	}
-	if(CCoop::sideMission2 && !CCoop::sideMission) EndSide2();
-}
-
 // Host: a second taxi job, for the guest when otherGuest, else for the host (the host's takes the real context, the guest's the second).
 static void
 StartSecondTaxiJob(bool otherGuest)
@@ -438,21 +400,11 @@ StartSecondTaxiJob(bool otherGuest)
 	for(int i = 0; i < (int)ARRAY_SIZE(taxiGlobals); i++) host.side2.vars[i] = *CTheScripts::GetPointerToScriptVariable(taxiGlobals[i]*4);
 	host.side2.cleanup.Init();
 	host.side2.timer.Init();
-	for(int k = 0; k < (int)ARRAY_SIZE(taxiShared); k++){
-		int b = BankSlot(taxiShared[k]);
-		host.sharedLastReal[k] = *CTheScripts::GetPointerToScriptVariable(taxiShared[k]*4);
-		host.sharedLastBank[k] = b >= 0 ? host.side2.vars[b] : 0;
-	}
 	// the host's job takes the real context, the guest's goes to the second
 	if(!otherGuest){
 		CCoop::SwapSideContexts();
 		host.sideSwapped = false;
 		SideFlags();
-		for(int k = 0; k < (int)ARRAY_SIZE(taxiShared); k++){
-			int32 t = host.sharedLastReal[k];
-			host.sharedLastReal[k] = host.sharedLastBank[k];
-			host.sharedLastBank[k] = t;
-		}
 	}
 	printf("[COOP] taxi: a second job for the %s, beside the %s's\n", otherGuest ? "guest" : "host", otherGuest ? "host" : "guest");
 }
@@ -464,7 +416,6 @@ CCoop::Side2Frame(void)
 	// the paramedic: the partner carrying a patient got out of its ambulance: the job fails for both, as the owner's leaving ends it (a
 	// failure fails both)
 	if(sideMission && host.sideNum == COOP_SIDE_PARAMEDIC) FailParamedicPartnerOut();
-	if(host.side2EndPending) EndPendingSide2();
 	if(sideMission2 && !IsHostLinked()){
 		DropSide2();
 		return;
@@ -501,22 +452,9 @@ OddJobLaunched(void *script, int n)
 	if(host.oddJob) printf("[COOP] odd job %d started by the %s\n", n, host.oddJobByGuest ? "guest" : "host");	// always on
 }
 
-// The two taxi jobs' shift total ($1455) is one (SideSyncShared); each job's end registers it (REGISTER_MONEY_MADE_TAXI): else the second adds the first's
-// again
-int32
-CCoop::TaxiMoneyToRegister(int32 total)
-{
-	if(!isHost || (!IsHostLinked() && !host.taxiRegistered)) return total;
-	int32 add = CoopTaxiRegister(total, host.taxiRegistered);
-	// always on
-	if(add != total) printf("[COOP] taxi: the shift's $%d registered, $%d of it already by the other job\n", total, total - add);
-	return add;
-}
-
 void
 CCoop::SideMissionLaunched(void *script, int n)
 {
-	host.taxiRegistered = 0;	// a job from the launcher starts a shift (the second taxi job starts in Side2Frame, inside the first's)
 	sideMission = nil;
 	host.sideCarVar = nil;
 	guestMissionHold = false;
@@ -1407,15 +1345,7 @@ CCoop::RunScriptCommand(CRunningScript *s)
 		SwapSideContexts();
 		// always on
 		if(cmd == COMMAND_TERMINATE_THIS_SCRIPT)
-			printf("[COOP] taxi: the second job's TERMINATE: first %d second %d pending %d swapped %d\n",
-				sideMission != nil, sideMission2 != nil, host.side2EndPending, (int)host.sideSwapped);
-		SideAfterCommand();	// the shift's shared total
-		if(sideMission && !sideMission2 && !host.side2EndPending){	// the second job ended by itself: the first ends with it
-			// always on
-			printf("[COOP] taxi: the second job ended: the %s's ends with it (one shift: a job's end ends both)\n",
-				host.sideOwnerGuest ? "guest" : "host");
-			host.side2EndPending = 2;
-		}
+			printf("[COOP] taxi: the second job ended%s\n", sideMission ? ": the first goes on" : "");
 		return r;
 	}
 	if(s == sideMission) return RunSideCommand(s, at, cmd);
@@ -1524,7 +1454,6 @@ ResetStoryState(void)
 	host.side2.num = 0;
 	host.side2.hold = false;
 	host.sideSwapped = false;
-	host.side2EndPending = 0;
 	CCoop::missionByGuest = false;
 	guest.profileLoaded = false;	// a new or loaded game: the guest's profile is given again at its next entry
 	startClaim = nil;

@@ -675,30 +675,6 @@ Hook_COOP_TAXIDELIVER(void)
 }
 
 bool
-Hook_COOP_TAXISHIFT(void)
-{
-	// test only: the host's job has 3 fares this shift (before the guest's starts)
-	if(getenv("COOP_TAXISHIFT") && isHost && frames == EnvFrame("COOP_TAXISHIFT") && CCoop::sideMission){
-		*CTheScripts::GetPointerToScriptVariable(taxiShared[0]*4) = 3;
-		printf("[COOP] test: the host's shift at 3 fares\n");
-	}
-	return false;
-}
-
-bool
-Hook_COOP_TAXIDROP(void)
-{
-	// test only: a fare dropped off in the guest's job (as its script's ADD_VAL_TO_INT_VAR on the fares global, taxiShared[0])
-	if(getenv("COOP_TAXIDROP") && isHost && frames == EnvFrame("COOP_TAXIDROP") && CCoop::GuestSideInBank()){
-		CCoop::SwapSideContexts();
-		(*CTheScripts::GetPointerToScriptVariable(taxiShared[0]*4))++;
-		CCoop::SwapSideContexts();
-		printf("[COOP] test: the guest's job dropped off a fare\n");
-	}
-	return false;
-}
-
-bool
 Hook_COOP_TESTWANTEDSTORE(void)
 {
 	// test only: what YD1 does around its scene: store, clear, restore (the host at 2 stars, the guest at 4)
