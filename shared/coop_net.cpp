@@ -123,14 +123,17 @@ struct WireBlockType {
 };
 static int FillLineBlock(uint8 *out, int cap, void *) { return FillPlayerLineBlock(out, cap); }
 static void ApplyLineBlock(const uint8 *data, int len, void *) { ApplyPlayerLineBlock(data, len); }
+static int FillVitals(uint8 *out, int cap, void *) { return FillVitalsBlock(out, cap); }
+static void ApplyVitals(const uint8 *data, int len, void *) { ApplyVitalsBlock(data, len); }
 static int FillLinkBlock(uint8 *out, int cap, void *);
 static void ApplyLinkBlock(const uint8 *data, int len, void *);
 #define COOP_WIRE_BLOCK_TYPES 32
 static WireBlockType blockTypes[COOP_WIRE_BLOCK_TYPES] = {
 	{ COOP_BLOCK_PLAYER_LINE, COOP_FEAT_PLAYER_LINE, "player line", FillLineBlock, ApplyLineBlock, nil },
 	{ COOP_BLOCK_LINK, COOP_FEAT_LINK, "link", FillLinkBlock, ApplyLinkBlock, nil },
+	{ COOP_BLOCK_VITALS, COOP_FEAT_VITALS, "vitals", FillVitals, ApplyVitals, nil },
 };
-static int numBlockTypes = 2;
+static int numBlockTypes = 3;
 // a range of optional event kinds another plugin applies (CoopRegisterEvents)
 struct WireEventRange {
 	int first, count;
@@ -146,7 +149,8 @@ static uint32 pluginFeatures;	// the feature bits other plugins registered
 static WireAdvert
 MyWire(void)
 {
-	WireAdvert w = { COOP_PROTOCOL, COOP_PROTOCOL_MIN, COOP_FEAT_PLAYER_LINE | COOP_FEAT_BUG_REPORT | COOP_FEAT_LINK | COOP_FEAT_LINES_AGAIN | pluginFeatures };
+	WireAdvert w = { COOP_PROTOCOL, COOP_PROTOCOL_MIN,
+		COOP_FEAT_PLAYER_LINE | COOP_FEAT_BUG_REPORT | COOP_FEAT_LINK | COOP_FEAT_LINES_AGAIN | COOP_FEAT_VITALS | pluginFeatures };
 	CoopTest::Advertise(w.protocol, w.protocolMin, w.features);
 	return w;
 }

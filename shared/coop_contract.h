@@ -177,6 +177,8 @@ void GameProjGhost(int type, const class CVector &pos);
 // a vehicle that is no car: its tyres' states to (apply: from) a damage record's wheels (VC: a bike's two)
 void GameBikeWheels(class CVehicle *v, uint8 *wheels, bool apply);
 float GameMaxArmour(void);	// the local player's armour cap (VC: 150 with the perk)
+const char *GameWeaponName(int weapon);	// a weapon's name for the player tag, in capitals; "" for one no player holds
+bool GameWorldToScreen(const class CVector &at, float &x, float &y);	// a place in the world as pixels of the screen; false: behind the camera
 void GameFixBike(class CVehicle *v);	// guest: the host's garage repaired the bike this guest rides: fix this game's copy (III has no bikes)
 void GameBurstTyre(class CVehicle *v, int wheel);	// burst this tyre (0..3 as the damage record counts them) as the engine does
 // event 63's flags past III's, for the car the guest drives (VC: 6 the tyres cannot burst, 7 frozen, 8 heavy, 9 anchored, 10 forward speed

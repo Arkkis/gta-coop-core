@@ -985,13 +985,15 @@ enum {
 // feature bits below COOP_FEAT_PLUGIN_SHIFT are the core's, the rest other plugins' (CoopRegisterBlock).
 enum {	// the core's block tags
 	COOP_BLOCK_PLAYER_LINE = 1,
-	COOP_BLOCK_LINK = 2
+	COOP_BLOCK_LINK = 2,
+	COOP_BLOCK_VITALS = 3
 };
 enum {	// the core's feature bits (CoopHandshake.features)
 	COOP_FEAT_PLAYER_LINE = 1,	// the player line block: the other player's avatar says the lines its player says
 	COOP_FEAT_BUG_REPORT = 2,	// EV_BUG_REPORT: a bug report asks the other game for its log
 	COOP_FEAT_LINK = 4,	// the link block: each side numbers its state packets and reports back what it received of the other's
-	COOP_FEAT_LINES_AGAIN = 8	// a seated or guest-owned ped's line repeated in the next lists is one line (a game without it says it each time)
+	COOP_FEAT_LINES_AGAIN = 8,	// a seated or guest-owned ped's line repeated in the next lists is one line (a game without it says it each time)
+	COOP_FEAT_VITALS = 16	// the vitals block: the other player's tag shows health, armour and ammo
 };
 enum {	// the core's optional event kinds (from COOP_EV_OPTIONAL)
 	EV_BUG_REPORT = COOP_EV_OPTIONAL	// EvBugReport, behind COOP_FEAT_BUG_REPORT
@@ -1002,6 +1004,13 @@ enum {	// the core's optional event kinds (from COOP_EV_OPTIONAL)
 struct BlockPlayerLine {
 	uint16 line;
 	uint8 seq, pad;
+};
+// COOP_BLOCK_VITALS: the sender's player's health and armour with their tops, and the ammo of the weapon in its hand (in the clip, and in
+// all), for the tag over its head. For a moment after a change and twice a second otherwise (coop_tag.cpp)
+struct BlockVitals {
+	uint16 health, maxHealth;
+	uint16 armour, maxArmour;
+	uint16 ammoClip, ammoTotal;
 };
 // COOP_BLOCK_LINK: in every state packet while both have the feature. seq numbers the sender's state packets that carry it; the rest is the
 // sender's count of the other side's packets over its last closed second (window counts those seconds): per mille lost and come out of
