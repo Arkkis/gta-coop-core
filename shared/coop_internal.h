@@ -256,6 +256,8 @@ bool CopCarModel(int model);	// coop_ownership.cpp
 bool IsProxyEntity(CEntity *e);
 bool BothInWorld(void);	// coop.cpp: linked, and the other player is in this world too
 void Say(const char *text);
+extern int cutOnlyFor;	// CutEvent: for this guest alone (its context + 1), 0 as the script says
+CVector GuestSpot(const CVector &at);	// host: the guest's own spot beside where a script puts the host
 CVector BesideHost(void);	// a spot beside the host, clear of its model (the guest's arrival and respawn)
 CVector TeleportBesideHost(CPed *p);	// the ped is set down beside the host (the ground around it loaded first); returns the spot
 

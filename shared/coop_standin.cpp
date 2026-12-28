@@ -5,6 +5,7 @@
 #include <unistd.h>
 #endif
 #include "coop_internal.h"
+#include "coop_multi.h"
 #ifdef _WIN32
 #include <direct.h>	// _mkdir
 #else
@@ -1513,6 +1514,26 @@ static uint32 sentAt;
 void
 CCoop::ScriptMovesHost(const CVector &pos)
 {
+	CoopMultiEach(ScriptMovesHostFor, pos);
+}
+
+// the guests stand round the host, not in one spot: the second player where the only guest always went, the third on the host's other side,
+// the fourth behind; one whose own side has a wall goes where the second player does
+CVector
+GuestSpot(const CVector &at)
+{
+	CVector first = at + CVector(1.5f, 0.0f, 0.0f);
+	int num = CoopGuestNum();
+	if(num <= 2) return first;
+	CVector to = at + (num == 3 ? CVector(-1.5f, 0.0f, 0.0f) : CVector(0.0f, -1.5f, 0.0f));
+	CVector up(0.0f, 0.0f, 0.8f);
+	if(CWorld::GetIsLineOfSightClear(at + up, to + up, true, false, false, true, false, false, false)) return to;
+	return CVector(first.x, first.y + (num == 3 ? 0.8f : -0.8f), first.z);
+}
+
+void
+CCoop::ScriptMovesHostFor(const CVector &pos)
+{
 	if(isHost && coopState == COOP_LINKED) GameScriptMovesHost(pos);
 	CVector g;
 	if(!isHost || !host.sensor || !GuestWorldPos(&g)) return;
@@ -1524,10 +1545,12 @@ CCoop::ScriptMovesHost(const CVector &pos)
 		if(g.x < Min(b[0], b[1]) || g.x > Max(b[0], b[1]) || g.y < Min(b[2], b[3]) || g.y > Max(b[2], b[3]) || g.z < b[4] - 1.0f
 			|| g.z > b[5] + 1.0f)
 			continue;
-		CVector to = pos + CVector(1.5f, 0.0f, 0.0f);
+		CVector to = GuestSpot(pos);
 		printf("[COOP] script moves the host to %.0f %.0f %.0f; the guest, shut in garage %d (state %d), goes along\n",
 			pos.x, pos.y, pos.z, i, gr.m_eGarageState);
+		cutOnlyFor = CoopMultiCur() + 1;
 		CutEvent(CUT_PLAYER_COORDINATES, 0, 0, 0, &to);
+		cutOnlyFor = 0;
 		return;
 	}
 	// a door marker's move (VC's Treacherous Swine: the hotel's door to its roof, 32 m off): a guest on foot beside a host on foot goes
@@ -1542,10 +1565,12 @@ CCoop::ScriptMovesHost(const CVector &pos)
 	// a mission takes its player to another part of the map (102 flies it from Las Venturas to Los Santos): the guest comes wherever it is
 	if(CTheScripts::IsPlayerOnAMission() && (pos - FindPlayerCoors()).Magnitude() > COOP_SCRIPTMOVE_SCENE_M
 		&& (g - pos).Magnitude() > COOP_SCRIPTMOVE_SCENE_M){
-		CVector to = pos + CVector(1.5f, 0.0f, 0.0f);
+		CVector to = GuestSpot(pos);
 		printf("[COOP] mission moves the host %.0f m to %.0f %.0f %.0f: the guest, %.0f m away, comes too\n",
 			(pos - FindPlayerCoors()).Magnitude(), pos.x, pos.y, pos.z, (g - FindPlayerCoors()).Magnitude());
+		cutOnlyFor = CoopMultiCur() + 1;
 		CutEvent(CUT_PLAYER_COORDINATES, 1, 0, 0, &to);	// 1: stood on the ground there, the host's height may be a jump's
+		cutOnlyFor = 0;
 		sentTo = to;
 		sentAt = NowMs();
 		return;
@@ -1556,10 +1581,12 @@ CCoop::ScriptMovesHost(const CVector &pos)
 	if((g - from).Magnitude() > COOP_SCRIPTMOVE_WITH_M
 		|| ((pos - from).Magnitude() < COOP_SCRIPTMOVE_MIN_M && Abs(pos.z - from.z) < COOP_SCRIPTMOVE_UP_M))
 		return;
-	CVector to = pos + CVector(1.5f, 0.0f, 0.0f);
+	CVector to = GuestSpot(pos);
 	printf("[COOP] script moves the host %.0f m to %.0f %.0f %.0f; the guest %.0f m beside it on foot goes along\n",
 		(pos - from).Magnitude(), pos.x, pos.y, pos.z, (g - from).Magnitude());
+	cutOnlyFor = CoopMultiCur() + 1;
 	CutEvent(CUT_PLAYER_COORDINATES, 0, 0, 0, &to);
+	cutOnlyFor = 0;
 	sentTo = to;
 	sentAt = NowMs();
 }
@@ -1575,10 +1602,12 @@ CCoop::ScriptWarpsFromCar(const CVector &pos)
 	// the stand-in leaves the car with the guest's next state
 	if(host.link.warpOutSent && (int32)(now - host.link.warpOutSent) < 1000) return;
 	host.link.warpOutSent = now;
-	CVector to = pos + CVector(1.5f, 0.0f, 0.0f);
+	CVector to = GuestSpot(pos);
 	printf("[COOP] script warps the player out of its car to %.0f %.0f %.0f: the guest is the one in a car, it gets out there\n",
 		pos.x, pos.y, pos.z);
+	cutOnlyFor = CoopMultiCur() + 1;
 	CutEvent(CUT_PLAYER_COORDINATES, 0, 0, 0, &to);
+	cutOnlyFor = 0;
 }
 
 bool

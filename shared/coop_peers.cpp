@@ -15,6 +15,12 @@ FillPeersBlock(uint8 *out, int cap)
 	static uint32 sentAt[PEERS_MAX];
 	int me = CoopMultiCur(), n = 0;
 	if(!isHost || !CoopMultiMany() || me >= PEERS_MAX || !CoopLongAgo(NowMs(), sentAt[me], PEERS_SEND_MS)) return 0;
+	// first the guest itself: its own number, no ped
+	PeerWire own;
+	memset(&own, 0, sizeof(own));
+	own.num = (uint8)(me + 2);
+	if((int)sizeof(own) > cap) return 0;
+	memcpy(out + n++*sizeof(own), &own, sizeof(own));
 	for(int c = 0; c < PEERS_MAX; c++){
 		PlayerLook p;
 		int32 id = c == me ? 0 : CoopMultiLook(c, p);
@@ -32,7 +38,7 @@ FillPeersBlock(uint8 *out, int cap)
 		w.num = (uint8)p.num;
 		memcpy(out + n++*sizeof(w), &w, sizeof(w));
 	}
-	if(n) sentAt[me] = NowMs();
+	sentAt[me] = NowMs();
 	return n*sizeof(PeerWire);
 }
 
@@ -45,6 +51,16 @@ static struct Peer {
 	int model;
 	char worn[24];
 } peers[PEERS_MAX];
+
+static int myNum;	// guest: its own player number as last told, 0 never
+static uint32 myNumAt;
+
+int
+CoopGuestNum(void)
+{
+	if(isHost) return CoopMultiCur() + 2;
+	return myNum && CoopWithin(NowMs(), myNumAt, PEERS_LOST_MS) ? myNum : 2;
+}
 
 static void
 Name(char *out, const char *in, int n)	// a name off the wire: ends, and only what a file name has
@@ -63,6 +79,11 @@ ApplyPeersBlock(const uint8 *data, int len)
 		PeerWire w;
 		memcpy(&w, data + i, sizeof(w));
 		int k = w.num - 2;
+		if(!w.id && k >= 0 && k < PEERS_MAX){
+			if(myNum != w.num) printf("[COOP] I am player %d\n", w.num);
+			myNum = w.num;
+			myNumAt = now;
+		}
 		if(!w.id || k < 0 || k >= PEERS_MAX) continue;
 		Peer &p = peers[k];
 		if(p.id != w.id) printf("[COOP] player %d is ped %d of the host's\n", w.num, w.id);

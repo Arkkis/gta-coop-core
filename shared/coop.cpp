@@ -1,5 +1,6 @@
 // Co-op core: link state machine, the frame (CCoop::Process), menu hold, HUD, joining, the calls into the test hooks (coop_test.h).
 #include "coop_internal.h"
+#include "coop_multi.h"
 #ifdef __linux__
 #include <stdarg.h>
 #endif
@@ -478,11 +479,21 @@ BesideHost(void)
 			if((CVector2D(p) - CVector2D(car)).MagnitudeSqr() > COOP_BESIDE_MIN_M*COOP_BESIDE_MIN_M){
 				printf("[COOP] the host sits in a car: the guest goes to the pavement %.0f m off\n",
 					(CVector2D(p) - CVector2D(car)).Magnitude());
+				// more guests: next to each other along the car, not in one spot
+				int num = CoopGuestNum();
+				if(num > 2) p += CVector(-Sin(h), Cos(h), 0.0f)*(num == 3 ? 1.3f : -1.3f);
 				return p + CVector(0.0f, 0.0f, 1.0f);
 			}
 		}
 	}
-	return CVector(remote.x + Cos(h)*3.0f + Sin(h)*1.0f, remote.y + Sin(h)*3.0f - Cos(h)*1.0f, remote.z + 0.8f);
+	CVector right(Cos(h), Sin(h), 0.0f), back(Sin(h), -Cos(h), 0.0f), up(0.0f, 0.0f, 0.8f), at(remote.x, remote.y, remote.z);
+	CVector spot = at + right*3.0f + back*1.0f + up;
+	int num = CoopGuestNum();
+	if(num <= 2) return spot;
+	// the third player on the host's other side, the fourth behind it; a wall between: a step from the second player's spot
+	CVector to = num == 3 ? at - right*3.0f + back*1.0f + up : at + back*3.0f + up;
+	if(CWorld::GetIsLineOfSightClear(at + up, to, true, false, false, true, false, false, false)) return to;
+	return spot + back*(num == 3 ? 1.2f : -1.2f);
 }
 // the ped is set down beside the host (the ground around it loaded first); returns the spot
 CVector

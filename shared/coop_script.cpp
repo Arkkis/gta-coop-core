@@ -543,6 +543,7 @@ LoadWeaponModel(int model)
 }
 
 static CutEv cutRing[COOP_CUT_RING];
+int cutOnlyFor;
 static uint8 cutFor[COOP_CUT_RING];	// the one guest it is for: its context + 1, 0 every guest
 static uint32 cutTime[COOP_CUT_RING], cutSeq, cutClearSeq, cutLoadSeq;
 // the guest's ack last logged as fallen behind the ring (once per stall)
@@ -689,7 +690,7 @@ CCoop::CutEvent(int type, int a, int id, int id2, const CVector *v, const char *
 	}
 	e.col = col;
 	cutTime[(cutSeq - 1) % COOP_CUT_RING] = NowMs();
-	cutFor[(cutSeq - 1) % COOP_CUT_RING] = IsHostLinked() && GuestScript() ? CoopMultiCur() + 1 : 0;
+	cutFor[(cutSeq - 1) % COOP_CUT_RING] = cutOnlyFor ? cutOnlyFor : IsHostLinked() && GuestScript() ? CoopMultiCur() + 1 : 0;
 	if(type == CUT_LOAD_CUTSCENE) cutLoadSeq = cutSeq;
 	// the guest wears it once it replays this
 	if(type == 15 && name && IsHostLinked()){
