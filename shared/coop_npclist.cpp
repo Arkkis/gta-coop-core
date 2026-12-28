@@ -1395,7 +1395,7 @@ FillNpcVeh(CVehicle *v, NpcVeh &e)
 	e.occOwned = 0;
 	for(int k = 0; k < COOP_ENTRY_SEATS; k++){
 		CPed *o = k == 0 ? v->pDriver : v->pPassengers[k - 1];
-		if(o && IsProxyEntity(o)) o = nil;	// the guest's own avatar: the guest seats itself, mirroring it would show it twice
+		if(o && o == proxy) o = nil;	// the guest's own avatar: the guest seats itself, mirroring it would show it twice
 		if(o && isHost && FindOwnedPed(o)) e.occOwned |= 1 << k;
 		e.occ[k] = o ? WireModelOf(o) : -1;
 		e.occId[k] = o ? CPools::GetPedRef(o) : -1;
@@ -1458,7 +1458,7 @@ FillNpcCrew(CVehicle *v, NpcCrew &c)
 	bool any = false;
 	for(int k = 0; k < COOP_VEH_SEATS; k++){
 		CPed *o = k == 0 ? v->pDriver : v->pPassengers[k - 1];
-		if(o && IsProxyEntity(o)) o = nil;	// the guest's own avatar: the guest seats itself (FillNpcVeh)
+		if(o && o == proxy) o = nil;	// the guest's own avatar: the guest seats itself (FillNpcVeh)
 		c.sound[k] = SOUND_NO_SOUND;
 		// the line it queued since the last list that carried this car (SnapPedSounds); a ped on foot goes in its own entry
 		if(o && !o->IsPlayer()){
@@ -1513,7 +1513,7 @@ ListablePed(CPed *p, const CVector &me, bool &forGuest)
 	// trains are each game's own: a rider is sent as a ped and put on the guest's copy
 	bool rider = p->bInVehicle && p->m_pMyVehicle && p->m_pMyVehicle->IsTrain();
 	// no model or hidden: a cutscene/script hides it
-	if(p->IsPlayer() || IsProxyEntity(p) || (p->bInVehicle && !rider) || !p->m_rwObject || !p->bIsVisible) return false;
+	if(p->IsPlayer() || p == proxy || (p->bInVehicle && !rider) || !p->m_rwObject || !p->bIsVisible) return false;
 	forGuest = (haveRemote && GuestDist2(p->GetPosition()) < r2) || NearCutscene(p->GetPosition());
 	return forGuest || (p->GetPosition() - me).MagnitudeSqr() <= r2;
 }
@@ -1551,7 +1551,7 @@ SayPedListing(int np, int nearGuest)
 	if(CoopEvery(lastSaid, 5000)){
 		int total = 0, nearG = 0;
 		ForEachPed([&](CPed *p){
-			if(p->IsPlayer() || IsProxyEntity(p)) return;
+			if(p->IsPlayer() || p == proxy) return;
 			total++;
 			if(haveRemote && GuestDist2(p->GetPosition()) < r2) nearG++;
 		});
@@ -1559,7 +1559,7 @@ SayPedListing(int np, int nearGuest)
 			total, nearG, np, nearGuest, COOP_NPC_MAX_PEDS);
 		// a mission ped by the guest the list leaves out: why
 		ForEachPed([&](CPed *p){
-			if(p->IsPlayer() || IsProxyEntity(p) || p->CharCreatedBy != MISSION_CHAR || !haveRemote
+			if(p->IsPlayer() || p == proxy || p->CharCreatedBy != MISSION_CHAR || !haveRemote
 				|| GuestDist2(p->GetPosition()) >= r2)
 				return;
 			if(p->bInVehicle || !p->m_rwObject || !p->bIsVisible)

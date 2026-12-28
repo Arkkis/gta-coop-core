@@ -340,6 +340,7 @@ static const char *EvName(int kind) {
 void
 QueueEvent(CoopEvent &e)
 {
+	if(e.kind == EV_EXPL || e.kind == EV_GLASS) CoopMultiRelay(e);
 	// the guest's life it was made in: from a past one, the host applies it as nobody's (GuestEventFromPastLife)
 	e.life = isHost ? 0 : guest.lifeEpoch;
 	if(uint32 dropped = ev.Queue(e, NowMs()))
@@ -387,6 +388,7 @@ ApplyEvent(const CoopEvent &e)
 		break;
 	case EV_EXPL:
 		ApplyExpl(e.expl);
+		CoopMultiRelay(e);
 		break;
 	case EV_GLASS:
 		if(isHost) ApplyGlass(e.glass);

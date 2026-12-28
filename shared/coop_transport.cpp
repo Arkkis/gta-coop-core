@@ -402,6 +402,8 @@ Out(const void *raw, int rawLen)
 		if(netThreadOn) pthread_mutex_unlock(&netLock);
 		return;
 	}
+	extern void CoopMultiSent(int bytes);
+	CoopMultiSent(len);
 	sendto(sock, (const char*)buf, len, 0, (sockaddr*)&peer, sizeof(peer));
 }
 
@@ -599,6 +601,16 @@ PeerSilent(uint32 now)
 	return true;
 }
 
+int CoopMultiCur(void);	// coop_multi.cpp
+void
+CoopTransportScratch(char *&lag, int &lagLen, char *&rx, int &rxLen)
+{
+	lag = (char*)lagQueue;
+	lagLen = sizeof(lagQueue);
+	rx = (char*)rxRing;
+	rxLen = sizeof(rxRing);
+}
+
 bool
 OpenSocket(bool bindPort)
 {
@@ -613,7 +625,7 @@ OpenSocket(bool bindPort)
 		memset(&a, 0, sizeof(a));
 		a.sin_family = AF_INET;
 		a.sin_addr.s_addr = htonl(INADDR_ANY);
-		a.sin_port = htons(COOP_PORT);
+		a.sin_port = htons(COOP_PORT + CoopMultiCur());
 		if(bind(sock, (sockaddr*)&a, sizeof(a)) < 0){
 			CloseSocket();
 			return false;

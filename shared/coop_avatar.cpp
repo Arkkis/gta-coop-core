@@ -72,6 +72,7 @@ bool CCoop::ApplyingRemoteHit(void) { return applyingRemoteHit; }
 bool
 CCoop::AvatarHit(CPed *victim, CEntity *by, int weapon, float damage, int piece, int dir)
 {
+	if(victim && victim != proxy && isHost && CoopMultiOtherHit(victim, by, weapon, damage, piece, dir)) return true;
 	if(applyingRemoteHit || !IsLinked() || !proxy || victim != proxy) return false;
 	CPed *me = CCoop::RealHostPed();
 	bool fromPlayer = by && me && (by == me || (me->bInVehicle && by == me->m_pMyVehicle));

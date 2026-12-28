@@ -501,7 +501,7 @@ GuestArrestedThere(void)
 bool
 CCoop::IsSensor(CEntity *e)
 {
-	return e && e == host.sensor;
+	return e && (e == host.sensor || CoopMultiIsSensor(e));
 }
 
 // each ped or car closer to the guest than to the host sees the guest as the player while it thinks
@@ -543,6 +543,13 @@ CCoop::AiBegin(CEntity *e)
 	CVector ep = e->GetPosition();
 	CVector hp = PedOrCarPos(hostPed);
 	float dg = (host.sensor->GetPosition() - ep).MagnitudeSqr(), dh = (hp - ep).MagnitudeSqr();
+	// EXPERIMENT: another guest is the nearest player (its cops go by distance only)
+	CPlayerPed *other = CoopMultiSensorFor(e, host.sensor);
+	if(other != host.sensor && (other->GetPosition() - ep).MagnitudeSqr() < dh){
+		PlayerPush(other, PS_PED);
+		aiPushed = true;
+		return;
+	}
 	if(copLog && e->IsPed() && ((CPed*)e)->m_nPedType == PEDTYPE_COP){
 		static uint32 said;
 		if(CoopEvery(said, 500)){
@@ -1766,11 +1773,23 @@ CCoop::PointOnGuestScreen(const CVector &pos, float radius)
 }
 
 // run the host's population, traffic and streaming a second time as if the guest were the player, when it is far away
+static bool PassBeginOne(bool forPolice);
+
 bool
 CCoop::PassBegin(bool forPolice)
 {
+	if(passActive || PlayerSwapped()) return false;
+	CoopMultiPassIn();
+	if(PassBeginOne(forPolice)) return true;
+	CoopMultiPassOut();
+	return false;
+}
+
+static bool
+PassBeginOne(bool forPolice)
+{
 	CVector g;
-	if(passActive || IsQuiet() || !GuestWorldPos(&g) || !FindPlayerPed()) return false;
+	if(passActive || CCoop::IsQuiet() || !GuestWorldPos(&g) || !FindPlayerPed()) return false;
 	CVector h = FindPlayerCoors();
 	// the normal pass already covers the place, but it brings police for the host's stars: a wanted guest beside an unwanted host would get no
 	// police car at all
@@ -1789,7 +1808,7 @@ CCoop::PassBegin(bool forPolice)
 	SetCoopArea(remote.area);
 	// beside the host the police cars of both come on one clock
 	// the police and pedestrians generated there answer to the guest's wanted level
-	PlayerPush(host.sensor, PS_PED | (LawApart() ? PS_LAWCLOCK : 0) | PS_CAMERA);
+	PlayerPush(host.sensor, PS_PED | (CCoop::LawApart() ? PS_LAWCLOCK : 0) | PS_CAMERA);
 	return true;
 }
 
@@ -1799,6 +1818,7 @@ CCoop::PassEnd(void)
 	passActive = false;
 	SetCoopArea(passHostArea);
 	PlayerPop();
+	CoopMultiPassOut();
 }
 
 // host: the pass around the guest runs in another area than this game's (VC: the guest outside, the host inside)
@@ -1832,7 +1852,9 @@ CCoop::NearestPlayer(const CVector &pos, const CVector &hostPos)
 	if(!GuestWorldPos(&g) || !FindPlayerPed()) return hostPos;
 	CPlayerPed *me = FindPlayerPed();
 	CVector h = PedOrCarPos(me);
-	return (g - pos).Magnitude2D() < (h - pos).Magnitude2D() ? g : h;
+	CVector best = (g - pos).Magnitude2D() < (h - pos).Magnitude2D() ? g : h;
+	CoopMultiNearest(pos, best);
+	return best;
 }
 
 // peds made around a fast guest's car reach 75 m out: removing them by the host's (on foot) 51 m would fade them in front of the guest

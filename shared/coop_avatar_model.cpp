@@ -180,7 +180,7 @@ DropAvatarLookalikes(void)
 	CPed *me = FindPlayerPed();
 	static int said;
 	ForEachPed([&](CPed *p){
-		if(p == me || p == proxy || p->IsPlayer() || p->GetModelIndex() != COOP_MODEL_COOPAVATAR || p->CharCreatedBy == MISSION_CHAR
+		if(p == me || p == proxy || CoopMultiIsProxy(p) || p->IsPlayer() || p->GetModelIndex() != COOP_MODEL_COOPAVATAR || p->CharCreatedBy == MISSION_CHAR
 			|| p->bInVehicle || FindMirrorPed(p))
 			return;
 		if(said < 20){	// always on, the first 20

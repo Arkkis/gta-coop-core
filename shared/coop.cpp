@@ -1105,7 +1105,7 @@ CCoop::RadarTrace(float x, float y, uint8 r, uint8 g, uint8 b)
 bool
 CCoop::IsProxy(CEntity *e)
 {
-	return e && e == proxy;
+	return e && (e == proxy || CoopMultiIsProxy(e));
 }
 
 bool
@@ -1517,8 +1517,10 @@ FramePrelude(void)
 		printf("[COOP] draw distance back to my own %.2f\n", CRenderer::ms_lodDistScale);
 	}
 	if(isHost) SwapLeakCheck();
+	if(!CoopMultiCur()){
 	MissionStartFrame();
 	MissionApartFrame();
+	}
 	// this process's last frame (the frame-gap line spans links and games
 	static uint32 lastCall;
 	{
@@ -1527,7 +1529,7 @@ FramePrelude(void)
 		lastCall = t;
 	}
 	++frames;
-	CoopTest::RecordFrame();
+	if(!CoopMultiCur()) CoopTest::RecordFrame();
 	{
 		char link[256];
 		LinkSummary(link, sizeof(link));
@@ -2118,9 +2120,11 @@ CCoop::Process(void)
 	CoopPluginsStart();	// the extras register before co-op's first frame can host or join
 	AfterReceivePoint point;
 	FramePrelude();
-	CoopTest::Frame();
-	StuckBlackScreen(NowMs());
-	BugReportFrame(CPad::GetPad(0));
+	if(!CoopMultiCur()){
+		CoopTest::Frame();
+		StuckBlackScreen(NowMs());
+		BugReportFrame(CPad::GetPad(0));
+	}
 	if(IsQuiet() && !keepWanted && FindPlayerPed() && FindPlayerPed()->m_pWanted && FindPlayerPed()->m_pWanted->GetWantedLevel() > 0)
 		FindPlayerPed()->SetWantedLevel(0);
 	static bool once;

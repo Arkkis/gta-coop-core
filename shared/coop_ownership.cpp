@@ -136,6 +136,7 @@ int
 OwnRefusal(int32 id, bool isVeh)
 {
 	if(OwnCooling(id, isVeh)) return OWN_COOLING;
+	if(CoopMultiOwned(id, isVeh)) return OWN_PLAYER_SIDE;
 	if(host.numOwned >= COOP_MAX_OWNED) return OWN_NO_ROOM;
 	if(isVeh){
 		CVehicle *v = SafeVehAt(id);
@@ -144,7 +145,7 @@ OwnRefusal(int32 id, bool isVeh)
 		if(CCoop::IsGuestRc(v)) return OWN_OK;
 		if(v->VehicleCreatedBy == MISSION_VEHICLE) return OWN_MISSION_ENTITY;
 		CPed *hp = CCoop::RealHostPed();
-		if(CCoop::IsGuestCar(v) || (hp && hp->m_pMyVehicle == v) || v->IsTrain() || v->IsPlane() || v->IsHeli()) return OWN_PLAYER_SIDE;
+		if(CCoop::IsGuestCar(v) || CoopMultiIsProxy(v->pDriver) || (hp && hp->m_pMyVehicle == v) || v->IsTrain() || v->IsPlane() || v->IsHeli()) return OWN_PLAYER_SIDE;
 		// a wreck is never granted (the list says so): the guest taking a blown-up cop car would have its AI drive the burnt wreck after it
 		// and its fire pay out every frame
 		if(v->GetStatus() == STATUS_WRECKED) return OWN_PLAYER_SIDE;
@@ -166,7 +167,7 @@ OwnRefusal(int32 id, bool isVeh)
 	CPed *p = SafePedAt(id);
 	if(!p) return OWN_NO_SUCH_ENTITY;
 	if(p->CharCreatedBy == MISSION_CHAR) return OWN_MISSION_ENTITY;
-	if(p->IsPlayer() || p == proxy || p == host.sensor) return OWN_PLAYER_SIDE;
+	if(p->IsPlayer() || p == proxy || p == host.sensor || CoopMultiIsProxy(p) || CoopMultiIsSensor(p)) return OWN_PLAYER_SIDE;
 	// a medic or fireman at work: its patient or fire is this side's, and the duty state does not travel (it would drop the job where it
 	// stood)
 	if(p->m_nPedType == PEDTYPE_EMERGENCY || p->m_nPedType == PEDTYPE_FIREMAN){

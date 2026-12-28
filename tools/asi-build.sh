@@ -38,7 +38,7 @@ eng=(/std:c++17 -w -Wno-c++11-narrowing $TH ${CCDEFS:-} "/DCOOP_VERSION=\"$versi
 pids=()
 # the shared ones, then every .cpp of the game's shared/<game>/ (coop_game.cpp, coop_<area>_game.cpp: each compiled on its own); the test
 # hooks (core/shared/cooptest*.cpp, the game's cooptest_game.cpp) only with COOP_TESTHOOKS: a release object holds no test code (coop_test.h)
-src=("$X"/coop{,_anim,_audit,_avatar,_avatar_model,_bugreport,_content,_cutfollow,_doors,_mirror,_net,_npclist,_ownership,_profile,_remote_state,_script,_script_car,_sidejob,_skins,_revive,_tag,_standin,_vehgun,_world,upnp}.cpp)
+src=("$X"/coop{,_anim,_audit,_avatar,_avatar_model,_bugreport,_content,_cutfollow,_doors,_mirror,_multi,_net,_npclist,_ownership,_profile,_remote_state,_script,_script_car,_sidejob,_skins,_revive,_tag,_standin,_vehgun,_world,upnp}.cpp)
 for s in "$G"/*.cpp; do case "$(basename "$s")" in cooptest*) ;; *) src+=("$s");; esac; done
 [ -z "$TH" ] || { src+=("$X"/cooptest*.cpp); for s in "$G"/cooptest*.cpp; do [ ! -e "$s" ] || src+=("$s"); done; }
 for s in "${src[@]}"; do
@@ -51,6 +51,11 @@ if [ -n "${ASI_OBJDIR:-}" ]; then	# objects only: the core's and the game direct
   bad=0; for p in "${pids[@]}"; do wait "$p" || bad=1; done; [ $bad = 0 ] || { echo "BUILD FAILED: a file did not compile" >&2; exit 1; }
   echo "OBJECTS OK ($(ls *.obj | wc -l) in $out)"; exit 0
 fi
+# EXPERIMENT: the files whose variables are kept once per guest lie together, between two markers (shared/coop_multi.cpp)
+per=" coop_transport coop_channel coop coop_avatar coop_avatar_model coop_doors coop_mirror coop_net coop_npclist coop_ownership coop_remote_state coop_standin coop_tag coop_vehgun coop_world "
+inn=(); outn=(); for o in "${objs[@]}"; do case "$per" in *" ${o%.obj} "*) inn+=("$o");; *) outn+=("$o");; esac; done
+for f in coop_multi_begin coop_multi_end; do "${cc[@]}" /c "$X/$f.cpp" /Fo:"$f.obj"; done
+objs=(coop_multi_begin.obj "${inn[@]}" coop_multi_end.obj "${outn[@]}")
 "${cc[@]}" "${dllf[@]}" /LD "$core"/src/*.cpp "$root/$game"/*.cpp "${objs[@]}" /Fe:$dll.asi /link "${lib[@]}" ws2_32.lib iphlpapi.lib user32.lib winhttp.lib gdi32.lib advapi32.lib shell32.lib /nologo /errorlimit:0 /map:$dll.map
 echo "BUILD OK (${out#$root/}/$dll.asi, $(stat -c %s $dll.asi) bytes)"
 [ "$1" = selftest ] || exit 0

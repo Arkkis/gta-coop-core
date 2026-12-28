@@ -718,3 +718,4 @@ int8 RunPlayerCheck(CRunningScript *s, const CommandStart &at);	// a player chec
 
 // guest: a copy of the car the host drives further than this from the state packet's place is not placed from it: the list puts it there first
 constexpr float COOP_HOST_CAR_LOST_M = 30.0f;
+#include "coop_multi.h"	// EXPERIMENT: more than one guest
