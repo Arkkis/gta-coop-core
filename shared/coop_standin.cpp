@@ -1459,6 +1459,16 @@ CCoop::AttackTarget(CPed *p)
 CEntity *
 CCoop::LeaderTarget(CPed *leader)
 {
+	if(leader && leader != host.sensor && CoopMultiIsSensor(leader)){	// another guest's follower: the one that guest fights
+		struct Ask { CPed *leader; CEntity **t; };
+		CEntity *t = nil;
+		Ask ask = { leader, &t };
+		CoopMultiEach([](const void *a){
+			const Ask &ask = *(const Ask*)a;
+			if(ask.leader == host.sensor) *ask.t = LeaderTarget(ask.leader);
+		}, &ask);
+		return t;
+	}
 	if(!isHost || coopState != COOP_LINKED || !leader || leader != host.sensor || !host.link.fightAt
 		|| (int32)(NowMs() - host.link.fightAt) > 4000)
 		return nil;
@@ -1517,10 +1527,57 @@ SharedCarDriver(void)
 	return gv->pDriver == hp ? 1 : host.guestCurSeat == 0 ? 2 : 0;
 }
 
+// which player a leader is: 1 the host, 2 and up the guests, 0 none of them
+static int
+LeaderNum(CPed *l)
+{
+	CoopPlace at;
+	if(l && l == CCoop::RealHostPed()) return 1;
+	for(int i = 0; l && i < MULTI_MAX; i++)
+		if(CoopMultiPlace(i, at) && at.sensor == l) return i + 2;
+	return 0;
+}
+
+// Four players: the leader of a follower on foot is the nearest player, where one who drives a car with room counts COOP_LEAD_DRIVER_M nearer:
+// a follower boards only its leader's car, and with three guests round the car one on foot is nearly always the nearest. A passenger never
+// leads, the driver of its car does. now: its leader today, left only for a clear 5 m (nil: chosen afresh)
+#define COOP_LEAD_DRIVER_M 10.0f
+static CPed *
+LeaderOfMany(CPed *p, CPed *now)
+{
+	CPed *best = nil;
+	float bestD = 0.0f;
+	for(int i = -1; i < MULTI_MAX; i++){
+		CPed *a = nil, *body = nil;	// the player, and the avatar that may sit in its place
+		CoopPlace at;
+		if(i < 0) a = CCoop::RealHostPed();
+		else if(CoopMultiPlace(i, at) && !at.dead && !at.outOfPlay){ a = at.sensor; body = at.proxy; }
+		if(!a || a->DyingOrDead()) continue;
+		float d = ((i < 0 ? PedOrCarPos(a) : at.at) - p->GetPosition()).Magnitude();
+		CVehicle *v = a->bInVehicle ? a->m_pMyVehicle : nil;
+		if(v){
+			if(p->bInVehicle && p->m_pMyVehicle == v) d = 0.0f;
+			if(v->pDriver == a || (body && v->pDriver == body)){
+				if(v->m_nNumPassengers < v->m_nNumMaxPassengers) d -= COOP_LEAD_DRIVER_M;
+			}else if(v->pDriver && (v->pDriver->IsPlayer() || CoopMultiIsProxy(v->pDriver) || CoopMultiIsSensor(v->pDriver))) continue;
+		}
+		if(a == now) d -= 5.0f;
+		if(!best || d < bestD){ best = a; bestD = d; }
+	}
+	return best;
+}
+
 CPed*
 CCoop::GroupLeader(CPed *follower, CPed *player)
 {
 	CVector g;
+	if(CoopMultiMany() && IsHostLinked() && follower && player){
+		CPed *l = LeaderOfMany(follower, follower->m_leader);
+		if(!l) return player;
+		if(l != follower->m_leader) printf("[COOP] group: ped %d (model %d) follows player %d\n", CPools::GetPedPool()->GetIndex(follower), follower->GetModelIndex(),
+			LeaderNum(l));
+		return l;
+	}
 	if(!IsHostLinked() || !follower || !player || !GuestWorldPos(&g)) return player;
 	if(int d = SharedCarDriver()){
 		static int32 saidPed2 = -1;
@@ -1563,6 +1620,21 @@ CCoop::FollowNearerPlayer(CPed *p)
 	CVector g;
 	CPed *hp = RealHostPed();
 	CPed *si = GuestStandIn();
+	if(CoopMultiMany()){
+		if(!IsHostLinked() || !LeaderNum(p->m_leader) || p->bInVehicle || p->m_objective == OBJECTIVE_ENTER_CAR_AS_PASSENGER
+			|| p->m_objective == OBJECTIVE_ENTER_CAR_AS_DRIVER || !p->IsPedInControl() || SideOwned())
+			return;
+		if((PedOrCarPos(p->m_leader) - p->GetPosition()).MagnitudeSqr() <= 30.0f * 30.0f
+			&& (frames + CPools::GetPedPool()->GetJustIndex_NoFreeAssert(p)) % 30)
+			return;
+		CPed *l = LeaderOfMany(p, p->m_leader);
+		if(!l || l == p->m_leader) return;
+		printf("[COOP] group: ped %d (model %d) now follows player %d, not %d\n", CPools::GetPedPool()->GetIndex(p), p->GetModelIndex(),
+			LeaderNum(l), LeaderNum(p->m_leader));
+		p->SetLeader(l);
+		p->m_objectiveTimer = 0;
+		return;
+	}
 	if(!p->m_leader || !hp || !si || (p->m_leader != hp && p->m_leader != si)) return;
 	if(!IsHostLinked() || !GuestWorldPos(&g) || remote.guestDead || SideOwned()) return;
 	CPed *ld = p->m_leader;
