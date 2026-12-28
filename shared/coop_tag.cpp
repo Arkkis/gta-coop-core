@@ -1,8 +1,10 @@
-// The player tag: over the other player's head (or the car they sit in) their name, a white armour bar over a red health bar, and beside
-// the bars the icon of the weapon in their hand. Each player's own choice (the CO-OP page's PLAYER TAG row, [coop] tag=on|off), on by
-// default. The host's health and armour are not in the state packet, so each side sends its own in a block (COOP_BLOCK_VITALS), and its
-// name ([coop] name=) in another (COOP_BLOCK_NAME); from a build without them the tag shows PLAYER 1 or 2 and the weapon.
+// The player tag: over the other player's head (or the car they sit in) their wanted level as a row of stars, their name, a white armour
+// bar over a red health bar, and beside the bars the icon of the weapon in their hand. Each player's own choice (the CO-OP page's PLAYER
+// TAG row, [coop] tag=on|off), on by default. The host's health and armour are not in the state packet, so each side sends its own in a
+// block (COOP_BLOCK_VITALS), and its name ([coop] name=) in another (COOP_BLOCK_NAME); from a build without them the tag shows PLAYER 1 or
+// 2 and the weapon.
 #include "coop_internal.h"
+#include "Wanted.h"
 
 #define COOP_VITALS_RESEND_MS 500	// unchanged vitals go again this often: heals a lost packet
 #define COOP_VITALS_CHANGE_MS 200	// and in every state packet this long after a change
@@ -10,6 +12,7 @@
 #define COOP_TAG_SIGHT_MS 300	// the tag stays this long after a wall came between: a pillar passed does not make it flicker
 #define COOP_TAG_HEAD_M 1.15f	// over the ped's middle, clear of a hat
 #define COOP_TAG_ROOF_M 0.4f	// over the car's highest point
+#define COOP_TAG_STARS 6	// the games' highest wanted level
 
 int8 CCoop::tagSetting = 1;
 char CCoop::playerName[COOP_NAME_CHARS + 1];
@@ -196,6 +199,26 @@ TagText(char *out, size_t n)
 	else snprintf(out, n, "%s", coopLink.nameIn[0] ? coopLink.nameIn : isHost ? "PLAYER 2" : "PLAYER 1");
 }
 
+// the other player's wanted level: the host keeps the guest's on its stand-in, the guest gets the host's in the state packet
+static int
+TagStars(void)
+{
+	int level = remote.hostWanted;
+	if(isHost) level = host.sensor && host.sensor->m_pWanted ? host.sensor->m_pWanted->GetWantedLevel() : 0;
+	return Clamp(level, 0, COOP_TAG_STARS);
+}
+
+// a text with a black outline, in the font and scale set before; the font keeps the pointer until the frame is drawn
+static void
+TagPrint(float left, float top, float edgeX, float edgeY, wchar *text, const CRGBA &colour, float fade)
+{
+	static const int8 around[][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };	// style-ok: function-static, a constant table
+	CFont::SetColor(CRGBA(0, 0, 0, (uint8)(235*fade)));
+	for(const int8 *a : around) CFont::PrintString(left + a[0]*edgeX, top + a[1]*edgeY, text);
+	CFont::SetColor(CRGBA(colour.r, colour.g, colour.b, (uint8)(colour.a*fade)));
+	CFont::PrintString(left, top, text);
+}
+
 // a bar with its dark border (edge) around it: a dim shade of the colour for what is gone, the colour for what is left; fade: CoopTagFade
 static void
 TagBar(float left, float top, float width, float height, float edgeX, float edgeY, float fill, const CRGBA &colour, float fade)
@@ -217,6 +240,7 @@ DrawPlayerTag(void)
 	if(fade <= 0.0f || !TagInSight(at) || !GameWorldToScreen(at, x, y)) return;
 
 	const float barWidth = 46.0f, barHeight = 4.5f, barStep = 6.5f, iconSize = 13.0f, iconGap = 3.0f, textHeight = 16.0f;	// in the HUD's 640x448 units
+	const float starStep = 12.0f, starHeight = 12.0f;
 	float scale = CoopTagScale(dist);
 	float ux = SCREEN_SCALE_X(scale), uy = SCREEN_SCALE_Y(scale);
 	float edgeX = Max(ux, 1.0f), edgeY = Max(uy, 1.0f);	// a border and an outline of at least a pixel
@@ -242,13 +266,20 @@ DrawPlayerTag(void)
 	CFont::SetScale(SCREEN_SCALE_X(0.4f*scale), SCREEN_SCALE_Y(0.8f*scale));
 	float textLeft = x - CFont::GetStringWidth(wide, true)/2;
 	float textTop = y - (iconSize + textHeight)*uy;	// above the icon, which a name wider than the bars would run into
-	static const int8 around[][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };	// style-ok: function-static, a constant table
-	CFont::SetColor(CRGBA(0, 0, 0, (uint8)(235*fade)));
-	for(const int8 *a : around) CFont::PrintString(textLeft + a[0]*edgeX, textTop + a[1]*edgeY, wide);
-	CFont::SetColor(CRGBA(160, 205, 240, (uint8)(255*fade)));
-	CFont::PrintString(textLeft, textTop, wide);
+	TagPrint(textLeft, textTop, edgeX, edgeY, wide, CRGBA(160, 205, 240, 255), fade);
+
+	int stars = TagStars();
+	if(stars > 0){
+		static wchar star[2];	// style-ok: function-static, the font keeps the pointer until the frame is drawn
+		star[0] = COOP_HUD_STAR;
+		CFont::SetFontStyle(COOP_HUD_STAR_FONT);
+		CFont::SetScale(SCREEN_SCALE_X(0.38f*scale), SCREEN_SCALE_Y(0.68f*scale));
+		float starLeft = x - ((stars - 1)*starStep*ux + CFont::GetStringWidth(star, true))/2;
+		for(int i = 0; i < stars; i++)
+			TagPrint(starLeft + i*starStep*ux, textTop - starHeight*uy, edgeX, edgeY, star, CRGBA(COOP_HUD_STAR_COLOUR, 255), fade);
+	}
 	static uint32 said;	// style-ok: function-static, a log line's throttle
 	if(coopAudit && CoopEvery(said, 1000))
-		printf("[COOP] player tag at %.2f %.2f, %.0f m: '%s' health %d/%d armour %d/%d weapon %d icon %d\n", x/SCREEN_WIDTH, y/SCREEN_HEIGHT,
-			dist, text, bars ? v.health : -1, bars ? v.maxHealth : -1, bars ? v.armour : -1, bars ? v.maxArmour : -1, remote.weapon, icon);
+		printf("[COOP] player tag at %.2f %.2f, %.0f m: '%s' health %d/%d armour %d/%d weapon %d icon %d stars %d\n", x/SCREEN_WIDTH, y/SCREEN_HEIGHT,
+			dist, text, bars ? v.health : -1, bars ? v.maxHealth : -1, bars ? v.armour : -1, bars ? v.maxArmour : -1, remote.weapon, icon, stars);
 }
