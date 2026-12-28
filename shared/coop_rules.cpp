@@ -378,10 +378,18 @@ CoopTagFill(int value, int top)
 float
 CoopTagScale(float dist)
 {
-	const float nearM = 12.0f, farM = 60.0f, smallest = 0.65f;	// full size up to nearM, the smallest still readable size from farM on
+	const float nearM = 6.0f, farM = 35.0f, smallest = 0.35f;	// smallest where CoopTagFade has it gone
 	if(dist <= nearM) return 1.0f;
 	if(dist >= farM) return smallest;
 	return 1.0f - (1.0f - smallest)*(dist - nearM)/(farM - nearM);
+}
+
+float
+CoopTagFade(float dist)
+{
+	const float fullM = 20.0f, goneM = 35.0f;
+	if(dist <= fullM) return 1.0f;
+	return dist >= goneM ? 0.0f : (goneM - dist)/(goneM - fullM);
 }
 
 void

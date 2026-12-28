@@ -7,7 +7,6 @@
 #define COOP_VITALS_RESEND_MS 500	// unchanged vitals go again this often: heals a lost packet
 #define COOP_VITALS_CHANGE_MS 200	// and in every state packet this long after a change
 #define COOP_NAME_RESEND_MS 2000	// the name goes this often: heals a lost packet
-#define COOP_TAG_RANGE_M 80.0f	// farther than this from the camera there is no tag
 #define COOP_TAG_SIGHT_MS 300	// the tag stays this long after a wall came between: a pillar passed does not make it flicker
 #define COOP_TAG_HEAD_M 1.15f	// over the ped's middle, clear of a hat
 #define COOP_TAG_ROOF_M 0.4f	// over the car's highest point
@@ -197,13 +196,14 @@ TagText(char *out, size_t n)
 	else snprintf(out, n, "%s", coopLink.nameIn[0] ? coopLink.nameIn : isHost ? "PLAYER 2" : "PLAYER 1");
 }
 
-// a bar with its dark border (edge) around it: a dim shade of the colour for what is gone, the colour for what is left
+// a bar with its dark border (edge) around it: a dim shade of the colour for what is gone, the colour for what is left; fade: CoopTagFade
 static void
-TagBar(float left, float top, float width, float height, float edgeX, float edgeY, float fill, const CRGBA &colour)
+TagBar(float left, float top, float width, float height, float edgeX, float edgeY, float fill, const CRGBA &colour, float fade)
 {
-	CSprite2d::DrawRect(CRect(left - edgeX, top - edgeY, left + width + edgeX, top + height + edgeY), CRGBA(0, 0, 0, 235));
-	CSprite2d::DrawRect(CRect(left, top, left + width, top + height), CRGBA(colour.r/4, colour.g/4, colour.b/4, 235));
-	if(fill > 0.0f) CSprite2d::DrawRect(CRect(left, top, left + width*fill, top + height), colour);
+	uint8 back = (uint8)(235*fade);
+	CSprite2d::DrawRect(CRect(left - edgeX, top - edgeY, left + width + edgeX, top + height + edgeY), CRGBA(0, 0, 0, back));
+	CSprite2d::DrawRect(CRect(left, top, left + width, top + height), CRGBA(colour.r/4, colour.g/4, colour.b/4, back));
+	if(fill > 0.0f) CSprite2d::DrawRect(CRect(left, top, left + width*fill, top + height), CRGBA(colour.r, colour.g, colour.b, (uint8)(colour.a*fade)));
 }
 
 void
@@ -213,7 +213,8 @@ DrawPlayerTag(void)
 	if(!proxy || !PedAlive(proxy, proxyRef) || !proxy->bIsVisible) return;
 	CVector at = TagAnchor();
 	float dist = (at - TheCamera.GetPosition()).Magnitude(), x, y;
-	if(dist > COOP_TAG_RANGE_M || !TagInSight(at) || !GameWorldToScreen(at, x, y)) return;
+	float fade = CoopTagFade(dist);
+	if(fade <= 0.0f || !TagInSight(at) || !GameWorldToScreen(at, x, y)) return;
 
 	const float barWidth = 46.0f, barHeight = 4.5f, barStep = 6.5f, iconSize = 13.0f, iconGap = 3.0f, textHeight = 16.0f;	// in the HUD's 640x448 units
 	float scale = CoopTagScale(dist);
@@ -222,12 +223,12 @@ DrawPlayerTag(void)
 	const BlockVitals &v = coopLink.vitalsIn;
 	bool bars = coopLink.vitalsInHave, armour = bars && v.armour > 0;
 	float left = x - barWidth*ux/2, healthTop = y - barHeight*uy, armourTop = healthTop - barStep*uy;	// the health bar stays put when the armour goes
-	if(armour) TagBar(left, armourTop, barWidth*ux, barHeight*uy, edgeX, edgeY, CoopTagFill(v.armour, v.maxArmour), CRGBA(255, 255, 255, 245));
-	if(bars) TagBar(left, healthTop, barWidth*ux, barHeight*uy, edgeX, edgeY, CoopTagFill(v.health, v.maxHealth), CRGBA(215, 45, 60, 245));
+	if(armour) TagBar(left, armourTop, barWidth*ux, barHeight*uy, edgeX, edgeY, CoopTagFill(v.armour, v.maxArmour), CRGBA(255, 255, 255, 245), fade);
+	if(bars) TagBar(left, healthTop, barWidth*ux, barHeight*uy, edgeX, edgeY, CoopTagFill(v.health, v.maxHealth), CRGBA(215, 45, 60, 245), fade);
 	bool icon = false;
 	if(remote.weapon < COOP_WEAPON_TYPES){
 		float iconLeft = bars ? left + (barWidth + iconGap)*ux : x - iconSize*ux/2;	// without bars it stands under the name
-		icon = GameDrawWeaponIcon(remote.weapon, CRect(iconLeft, y - iconSize*uy, iconLeft + iconSize*ux, y));
+		icon = GameDrawWeaponIcon(remote.weapon, CRect(iconLeft, y - iconSize*uy, iconLeft + iconSize*ux, y), (uint8)(255*fade));
 	}
 
 	char text[COOP_NAME_CHARS + 8];
@@ -242,9 +243,9 @@ DrawPlayerTag(void)
 	float textLeft = x - CFont::GetStringWidth(wide, true)/2;
 	float textTop = y - (iconSize + textHeight)*uy;	// above the icon, which a name wider than the bars would run into
 	static const int8 around[][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };	// style-ok: function-static, a constant table
-	CFont::SetColor(CRGBA(0, 0, 0, 235));
+	CFont::SetColor(CRGBA(0, 0, 0, (uint8)(235*fade)));
 	for(const int8 *a : around) CFont::PrintString(textLeft + a[0]*edgeX, textTop + a[1]*edgeY, wide);
-	CFont::SetColor(CRGBA(160, 205, 240, 255));
+	CFont::SetColor(CRGBA(160, 205, 240, (uint8)(255*fade)));
 	CFont::PrintString(textLeft, textTop, wide);
 	static uint32 said;	// style-ok: function-static, a log line's throttle
 	if(coopAudit && CoopEvery(said, 1000))

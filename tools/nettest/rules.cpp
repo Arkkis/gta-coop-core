@@ -454,8 +454,10 @@ TestPlayerTag(void)
 {
 	CHECK(CoopTagFill(50, 100) == 0.5f && CoopTagFill(100, 100) == 1.0f, "a bar's share");
 	CHECK(CoopTagFill(200, 100) == 1.0f && CoopTagFill(-5, 100) == 0.0f && CoopTagFill(50, 0) == 0.0f, "never past its ends");
-	CHECK(CoopTagScale(2.0f) == 1.0f && CoopTagScale(500.0f) > 0.5f, "full size near, still readable far");
-	CHECK(CoopTagScale(20.0f) > CoopTagScale(40.0f) && CoopTagScale(40.0f) > CoopTagScale(60.0f), "smaller with the distance");
+	CHECK(CoopTagScale(2.0f) == 1.0f && CoopTagScale(500.0f) > 0.3f, "full size near, never nothing");
+	CHECK(CoopTagScale(10.0f) > CoopTagScale(20.0f) && CoopTagScale(20.0f) > CoopTagScale(30.0f), "smaller with the distance");
+	CHECK(CoopTagFade(20.0f) == 1.0f && CoopTagFade(35.0f) == 0.0f, "whole near, gone far");
+	CHECK(CoopTagFade(25.0f) > CoopTagFade(30.0f) && CoopTagFade(30.0f) > 0.0f, "fades between");
 	char name[17];
 	CoopTagName("Cavalier", name, sizeof(name));
 	CHECK(!strcmp(name, "Cavalier"), "a plain name: %s", name);

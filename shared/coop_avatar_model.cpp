@@ -257,6 +257,23 @@ CutsceneFollowerModel(bool byGuest)
 	return ModelReady(m) ? m : -1;
 }
 
+// The ped shows this model: the model's first geometry is among the ped's own. Not the ped's first against the model's: III hangs the
+// weapon in hand in the ped's clump, and a gun taken for a new outfit had the avatar re-dressed without it
+static RpAtomic *
+FindGeometry(RpAtomic *a, void *data)
+{
+	void **want = (void **)data;
+	if(RpAtomicGetGeometry(a) == want[0]) want[1] = a;
+	return a;
+}
+static bool
+WearsModel(CPed *ped, RwObject *model)
+{
+	void *want[2] = { RpAtomicGetGeometry(GetFirstAtomic((RpClump*)model)), nil };
+	RpClumpForAllAtomics((RpClump*)ped->m_rwObject, FindGeometry, want);
+	return want[1] != nil;
+}
+
 // both: the avatar's model requested when it has none, put back after an undress, re-dressed when the player's outfit or skin changed
 void
 DressAvatar(void)
@@ -288,11 +305,11 @@ DressAvatar(void)
 	}
 	// the script changed the player's outfit (both sides replay it) or a player its skin: dress the avatar alike
 	if(proxy && proxy->m_rwObject && skin && !proxy->bInVehicle
-		&& (proxy->GetModelIndex() != avModel
-			|| RpAtomicGetGeometry(GetFirstAtomic((RpClump*)proxy->m_rwObject)) != RpAtomicGetGeometry(GetFirstAtomic((RpClump*)skin)))){
+		&& (proxy->GetModelIndex() != avModel || !WearsModel(proxy, skin))){
 		proxy->DeleteRwObject();
 		proxy->m_modelIndex = -1;
 		proxy->SetModelIndex(avModel);
 		printf("[COOP] avatar re-dressed as %s\n", CModelInfo::GetModelInfo(avModel)->GetModelName());
+		if(proxyWeapon > 0) HoldWeapon(proxy, proxyWeapon);	// III: the weapon went with the old clump
 	}
 }
