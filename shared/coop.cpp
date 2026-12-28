@@ -2076,6 +2076,39 @@ struct AfterReceivePoint {
 	~AfterReceivePoint() { CoopPluginsFrame(COOP_POINT_AFTER_RECEIVE); }
 };
 
+#define COOP_DARK_KEY_MS 1500	// black this long, the pause key brings the picture back
+#define COOP_DARK_MAX_MS 12000	// black this long with nothing going on, it comes back by itself
+
+// host: a black screen that nothing ends. A script fades out, and what should fade back in may never come (its other half ran as the
+// guest's, its mission never started); the exe opens no pause menu until the screen is back, so the player could only kill the game.
+// A cutscene, a death and an arrest have their own fades.
+static struct {
+	uint32 last;	// the last frame's time
+	int32 ms;	// black for this long
+	bool shared;	// a friend was linked at some time in this dark
+} dark;
+static void
+StuckBlackScreen(uint32 now)
+{
+	int32 step = dark.last ? Min(CoopElapsed(now, dark.last), 100) : 0;	// (a load counts as one short frame)
+	dark.last = now;
+	if(CCoop::off || !FindPlayerPed() || FrontEndMenuManager.m_bMenuActive || CCutsceneMgr::IsRunning()
+		|| CWorld::Players[0].m_WBState != WBSTATE_PLAYING || TheCamera.GetScreenFadeStatus() != FADE_2){
+		dark.ms = 0;
+		dark.shared = false;
+		return;
+	}
+	if(CCoop::IsHostLinked()) dark.shared = true;
+	if(!dark.shared) return;
+	dark.ms += step;
+	bool key = CPad::NewKeyState.ESC && !CPad::OldKeyState.ESC;
+	if(!(key && dark.ms >= COOP_DARK_KEY_MS) && dark.ms < COOP_DARK_MAX_MS) return;
+	printf("[COOP] the screen was black for %d ms with nothing to end it: it fades in%s\n", dark.ms, key ? " and the pause menu opens" : "");
+	TheCamera.Fade(key ? 0.0f : 0.5f, FADE_IN);
+	if(key) FrontEndMenuManager.RequestFrontEndStartUp();
+	dark.ms = 0;
+}
+
 void
 CCoop::Process(void)
 {
@@ -2086,6 +2119,7 @@ CCoop::Process(void)
 	AfterReceivePoint point;
 	FramePrelude();
 	CoopTest::Frame();
+	StuckBlackScreen(NowMs());
 	BugReportFrame(CPad::GetPad(0));
 	if(IsQuiet() && !keepWanted && FindPlayerPed() && FindPlayerPed()->m_pWanted && FindPlayerPed()->m_pWanted->GetWantedLevel() > 0)
 		FindPlayerPed()->SetWantedLevel(0);

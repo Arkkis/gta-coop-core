@@ -115,7 +115,8 @@ StepFnType Step_tp, Step_toother, Step_enter, Step_exit, Step_spawn, Step_spawnp
 	Step_burns, Step_fire, Step_arm, Step_shootobj, Step_detonate, Step_auto, Step_launch, Step_launchguest, Step_launchmenu, Step_aimlock,
 	Step_timer, Step_cutskip, Step_wake, Step_cue, Step_blips, Step_tpguest, Step_fkey, Step_clock, Step_ground, Step_loaded, Step_tophone,
 	Step_lid, Step_helptext, Step_nowtext, Step_money, Step_shot, Step_wanted, Step_guestwanted, Step_listobj, Step_carsin, Step_logglobal,
-	Step_setglobal, Step_toobj, Step_shoot, Step_cross, Step_scripthide, Step_engineshow, Step_key, Step_toblip_2, Step_grenade, Step_say,
+	Step_setglobal, Step_toobj, Step_shoot, Step_cross, Step_scripthide, Step_fadeout, Step_esc,
+	Step_engineshow, Step_key, Step_toblip_2, Step_grenade, Step_say,
 	Step_where, Step_scriptdriver, Step_hide, Step_armalarm, Step_seatfire;
 // cooptest_cars.cpp
 HookFn Hook_COOP_LOCALCAR, Hook_Soak, Hook_COOP_HITGUESTCAR, Hook_AuditSkyJumps, Hook_AuditHostCars, Hook_COOP_PEDCARLOG,

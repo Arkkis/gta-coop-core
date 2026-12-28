@@ -2085,6 +2085,22 @@ Step_scripthide(CPed *me, const char *verb, char *args)
 	}
 }
 
+// the screen fades out, as a script does that never fades it in again
+void
+Step_fadeout(CPed *me, const char *verb, char *args)
+{
+	TheCamera.SetFadeColour(0, 0, 0);
+	TheCamera.Fade(0.5f, FADE_OUT);
+}
+
+// the Esc key pressed in this frame
+void
+Step_esc(CPed *me, const char *verb, char *args)
+{
+	CPad::OldKeyState.ESC = 0;
+	CPad::NewKeyState.ESC = 1;
+}
+
 // the player shown by the engine, not the script (a cutscene's end)
 void
 Step_engineshow(CPed *me, const char *verb, char *args)

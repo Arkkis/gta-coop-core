@@ -112,6 +112,8 @@ static const StepRow stepTable[] = {
 	{ "shoot", Step_shoot, "shoot:heli|plane (either side)" },
 	{ "cross", Step_cross, "cross[:ms]" },
 	{ "scripthide", Step_scripthide, "scripthide" },
+	{ "fadeout", Step_fadeout, "fadeout" },
+	{ "esc", Step_esc, "esc" },
 	{ "engineshow", Step_engineshow, "engineshow" },
 	{ "key", Step_key, "key:triangle|left|right|lookleft|lookright|circle[:ms] (hold that button: a shop menu's keys, a pizza throw, a car's gun)" },
 	{ "toblip", Step_toblip_2, "toblip (never reached: the first toblip row wins)" },

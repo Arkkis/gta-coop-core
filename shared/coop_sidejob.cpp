@@ -1031,13 +1031,17 @@ StoresGuestsCar(CRunningScript *s, int32 cmd)
 // and not in a boat"), so "either player passes" answers for the wrong one: the host flying overhead would refuse the guest's car at the marker, the guest's
 // boat end the host's stunt bonuses. It is asked of one player: the one this script's last passed check named this frame, else the host when it rides
 // anything, else the guest. The main script's stunt polls with both players riding (each every other pass, StoresGuestsCar) ask the one whose pass it
-// is, and a pass the answer is yes to (the script drops it there) makes the next one the other's.
+// is, and a pass the answer is yes to (the script drops it there) makes the next one the other's. An interior door's script is always the
+// host's: it asks for a bike once its fade is black, and the guest's, ridden elsewhere, was taken for the host's: deleted under the guest,
+// the guest moved to the door, and the host left in the dark (the rest of the script ran as the guest's).
 static int8
 RunKindCheck(CRunningScript *s, const CommandStart &at)
 {
 	bool sensorIn = host.sensor && host.sensor->bInVehicle && host.sensor->m_pMyVehicle;
-	bool poll = !s->m_bIsMissionScript && sensorIn && FindPlayerVehicle();
-	bool asGuest = poll ? !s->m_coop.stuntTurn
+	bool doors = CCoop::DoorScript();
+	bool poll = !doors && !s->m_bIsMissionScript && sensorIn && FindPlayerVehicle();
+	bool asGuest = doors ? false
+		: poll ? !s->m_coop.stuntTurn
 		: host.link.checkSubject.s == s && host.link.checkSubject.frame == (uint32)frames ? host.link.checkSubject.guest
 		: !FindPlayerVehicle();
 	int8 r;
