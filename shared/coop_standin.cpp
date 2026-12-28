@@ -446,7 +446,8 @@ GuestOutOfPlayFrom(const char *why)
 bool
 CCoop::GuestCrimeBlocked(CEntity *criminal)
 {
-	if(!isHost || !criminal || !host.sensor || (criminal != host.sensor && criminal != proxy) || !GuestOutOfPlay()) return false;
+	CoopPlace g;
+	if(!isHost || !CoopMultiGuestOf(criminal, g) || !g.sensor || !g.outOfPlay) return false;
 	static uint32 said;
 	if(CoopEvery(said, 1000)){
 		printf("[COOP] a crime of the guest's while it is out of play (dead or busted): not reported\n");
@@ -507,10 +508,18 @@ CCoop::IsSensor(CEntity *e)
 
 // each ped or car closer to the guest than to the host sees the guest as the player while it thinks
 // wanted both: the first slot is the host's, the second the guest's, wherever they are (by distance both would fly to one player and the other have none)
-static bool
-HeliSlotIsGuests(CEntity *heli)
+static CPlayerPed *
+HeliOwner(bool second)
 {
-	return heli == CHeli::pHelis[HELI_RANDOM1];
+	CPlayerPed *hostPed = CCoop::RealHostPed(), *first = nil;
+	if(hostPed && hostPed->m_pWanted && hostPed->m_pWanted->NumOfHelisRequired() > 0) first = hostPed;
+	CoopPlace p;
+	for(int i = 0; i < MULTI_MAX; i++){
+		if(!CoopMultiPlace(i, p) || !p.sensor || !p.sensor->m_pWanted || p.sensor->m_pWanted->NumOfHelisRequired() <= 0) continue;
+		if(first && second) return p.sensor;
+		if(!first) first = p.sensor;
+	}
+	return first;
 }
 
 // where a ped is: its car's place when it sits in one
@@ -528,10 +537,41 @@ CopsChase(CWanted *wanted)
 }
 
 static void
-AiPush(void)
+AiPush(CPlayerPed *sensor)
 {
-	PlayerPush(host.sensor, PS_PED);
+	PlayerPush(sensor, PS_PED);
 	aiPushed = true;
+}
+
+static bool
+OnCopList(CWanted *wanted, CCopPed *cop)
+{
+	for(int i = 0; i < (int)ARRAY_SIZE(wanted->m_pCops); i++) if(wanted->m_pCops[i] == cop) return true;
+	return false;
+}
+
+// The guest who may be this one's player: the one a cop is after, else for the police the nearest wanted one, else the nearest
+static CPlayerPed *
+AiGuest(CEntity *e)
+{
+	CCopPed *cop = e->IsPed() && ((CPed*)e)->m_nPedType == PEDTYPE_COP ? (CCopPed*)e : nil;
+	bool law = cop || (e->IsVehicle() && ((CVehicle*)e)->bIsLawEnforcer);
+	CPlayerPed *best = nil;
+	float bestD = 0.0f;
+	bool bestWanted = false;
+	CoopPlace p;
+	for(int i = 0; i < MULTI_MAX; i++){
+		if(!CoopMultiPlace(i, p) || !p.sensor) continue;
+		CWanted *w = p.sensor->m_pWanted;
+		if(cop && w && cop->m_bIsInPursuit && OnCopList(w, cop)) return p.sensor;
+		bool wanted = law && w && CopsChase(w);
+		float d = (p.sensor->GetPosition() - e->GetPosition()).MagnitudeSqr();
+		if(best && (wanted != bestWanted ? bestWanted : d >= bestD)) continue;
+		best = p.sensor;
+		bestD = d;
+		bestWanted = wanted;
+	}
+	return best;
 }
 
 void
@@ -540,35 +580,26 @@ CCoop::AiBegin(CEntity *e)
 	if(PlayerSwapped() || !host.sensor || !isHost || coopState != COOP_LINKED || !haveRemote || !e) return;
 	if(!(e->IsPed() || e->IsVehicle())) return;
 	CPlayerPed *hostPed = CWorld::Players[CWorld::PlayerInFocus].m_pPed;
-	if(!hostPed || e == hostPed || e == host.sensor || IsProxyEntity(e)) return;
+	if(!hostPed || e == hostPed || e == host.sensor || IsProxyEntity(e) || CoopMultiIsSensor(e)) return;
+	CPlayerPed *sensor = AiGuest(e);
+	if(!sensor) return;
 	CVector ep = e->GetPosition();
 	CVector hp = PedOrCarPos(hostPed);
-	float dg = (host.sensor->GetPosition() - ep).MagnitudeSqr(), dh = (hp - ep).MagnitudeSqr();
-	// EXPERIMENT: another guest is the nearest player (its cops go by distance only)
-	CPlayerPed *other = CoopMultiSensorFor(e, host.sensor);
-	if(other != host.sensor && (other->GetPosition() - ep).MagnitudeSqr() < dh){
-		PlayerPush(other, PS_PED);
-		aiPushed = true;
-		return;
-	}
+	float dg = (sensor->GetPosition() - ep).MagnitudeSqr(), dh = (hp - ep).MagnitudeSqr();
 	if(copLog && e->IsPed() && ((CPed*)e)->m_nPedType == PEDTYPE_COP){
 		static uint32 said;
 		if(CoopEvery(said, 500)){
 			printf("[COOP] aibegin cop %d: dg %.1f dh %.1f, wanted ptrs %d %d, sensor at %.0f %.0f, cop at %.0f %.0f\n",
-				CPools::GetPedPool()->GetIndex((CPed*)e), Sqrt(dg), Sqrt(dh), host.sensor->m_pWanted != nil, hostPed->m_pWanted != nil,
-				host.sensor->GetPosition().x, host.sensor->GetPosition().y, ep.x, ep.y);
+				CPools::GetPedPool()->GetIndex((CPed*)e), Sqrt(dg), Sqrt(dh), sensor->m_pWanted != nil, hostPed->m_pWanted != nil,
+				sensor->GetPosition().x, sensor->GetPosition().y, ep.x, ep.y);
 		}
 	}
 	// a cop: its chase is one player's (CopAI reads that player's stars and keeps its pursuit on that player's cop list); by distance alone
 	// a cop chasing the guest would read the host's 0 stars whenever the host came nearer and drop the chase
-	if(e->IsPed() && ((CPed*)e)->m_nPedType == PEDTYPE_COP && host.sensor->m_pWanted && hostPed->m_pWanted){
+	if(e->IsPed() && ((CPed*)e)->m_nPedType == PEDTYPE_COP && sensor->m_pWanted && hostPed->m_pWanted){
 		CCopPed *cop = (CCopPed*)e;
-		bool onGuest = false, onHost = false;
-		for(int i = 0; i < (int)ARRAY_SIZE(host.sensor->m_pWanted->m_pCops); i++){
-			if(host.sensor->m_pWanted->m_pCops[i] == cop) onGuest = true;
-			if(hostPed->m_pWanted->m_pCops[i] == cop) onHost = true;
-		}
-		CWanted *gwd = host.sensor->m_pWanted, *hwd = hostPed->m_pWanted;
+		bool onGuest = OnCopList(sensor->m_pWanted, cop), onHost = OnCopList(hostPed->m_pWanted, cop);
+		CWanted *gwd = sensor->m_pWanted, *hwd = hostPed->m_pWanted;
 		bool gWants = CopsChase(gwd), hWants = CopsChase(hwd);
 		if(copLog && dg < 30.0f*30.0f){
 			static uint32 said;
@@ -581,37 +612,32 @@ CCoop::AiBegin(CEntity *e)
 			}
 		}
 		if(cop->m_bIsInPursuit && (onGuest || onHost)){
-			if(onGuest) AiPush();
+			if(onGuest) AiPush(sensor);
 			return;
 		}
 		// only the guest is one: the cop's player, as far as the population keeps cops
 		if(gWants && !hWants && dg < 150.0f*150.0f){
-			AiPush();
+			AiPush(sensor);
 			return;
 		}
 		if(hWants && !gWants) return;
 	}
 	// a police heli follows the player the stars are on, nearer or not
-	if(e->IsVehicle() && ((CVehicle*)e)->IsHeli() && host.sensor->m_pWanted && hostPed->m_pWanted){
-		bool gWants = host.sensor->m_pWanted->NumOfHelisRequired() > 0, hWants = hostPed->m_pWanted->NumOfHelisRequired() > 0;
-		if(gWants && !hWants){
-			AiPush();
-			return;
-		}
-		if(hWants && !gWants) return;
-		if(gWants && hWants){
-			if(HeliSlotIsGuests(e)) AiPush();
+	if(e->IsVehicle() && ((CVehicle*)e)->IsHeli()){
+		CPlayerPed *owner = HeliOwner(e == CHeli::pHelis[HELI_RANDOM1]);
+		if(owner){
+			if(owner != hostPed) AiPush(owner);
 			return;
 		}
 	}
 	// a police car thinks as the player it chases: UpdateCarAI drops a chase as soon as "the player" has no stars, so a car after the guest
 	// gave up whenever the host came nearer
-	if(e->IsVehicle() && host.sensor->m_pWanted && hostPed->m_pWanted){
+	if(e->IsVehicle() && sensor->m_pWanted && hostPed->m_pWanted){
 		CVehicle *v = (CVehicle*)e;
 		uint8 mission = v->AutoPilot.m_nCarMission;
 		bool chasing = IsChaseMission(mission);
 		if(v->bIsLawEnforcer){
-			CWanted *gwd = host.sensor->m_pWanted, *hwd = hostPed->m_pWanted;
+			CWanted *gwd = sensor->m_pWanted, *hwd = hostPed->m_pWanted;
 			bool gWants = CopsChase(gwd), hWants = CopsChase(hwd);
 			if(gWants && !hWants && (chasing || dg < 150.0f*150.0f)){
 				if(chasing && dh < dg && copLog){
@@ -621,13 +647,13 @@ CCoop::AiBegin(CEntity *e)
 							CPools::GetVehiclePool()->GetIndex(v), mission, Sqrt(dg), Sqrt(dh));
 					}
 				}
-				AiPush();
+				AiPush(sensor);
 				return;
 			}
 			if(hWants && !gWants) return;
 		}
 	}
-	if(dg < dh) AiPush();
+	if(dg < dh) AiPush(sensor);
 }
 
 // A police heli is told to come by the host's stars alone (UpdateHelis, the model request) and a heli in the air thinks as the nearer player's:
@@ -635,15 +661,15 @@ CCoop::AiBegin(CEntity *e)
 static bool
 GuestNeedsHeli(void)
 {
-	return isHost && host.sensor && host.sensor->m_pWanted && coopState == COOP_LINKED && haveRemote
-		&& host.sensor->m_pWanted->NumOfHelisRequired() > 0;
+	return HeliOwner(false) && (HeliOwner(false) != CCoop::RealHostPed() || HeliOwner(true) != CCoop::RealHostPed());
 }
 
 int
 CCoop::HelisRequired(void)
 {
 	int n = FindPlayerPed()->m_pWanted->NumOfHelisRequired();
-	if(GuestNeedsHeli()) n += host.sensor->m_pWanted->NumOfHelisRequired();	// each player's own: two wanted players apart cannot share one
+	CoopPlace p;	// each player's own: two wanted players apart cannot share one
+	for(int i = 0; i < MULTI_MAX; i++) if(CoopMultiPlace(i, p) && p.sensor && p.sensor->m_pWanted) n += p.sensor->m_pWanted->NumOfHelisRequired();
 	return Min(n, 2);	// the two random heli slots
 }
 
@@ -654,10 +680,17 @@ CCoop::GuestKeepsHelis(void)
 }
 
 bool
+CCoop::GuestLawRequired(bool (CWanted::*need)(void))
+{
+	CoopPlace p;
+	for(int i = 0; i < MULTI_MAX; i++) if(CoopMultiPlace(i, p) && p.sensor && p.sensor->m_pWanted && (p.sensor->m_pWanted->*need)()) return true;
+	return false;
+}
+
+bool
 CCoop::LawRequired(bool (CWanted::*need)(void))
 {
-	if((FindPlayerPed()->m_pWanted->*need)()) return true;
-	return isHost && coopState == COOP_LINKED && host.sensor && host.sensor->m_pWanted && (host.sensor->m_pWanted->*need)();
+	return (FindPlayerPed()->m_pWanted->*need)() || GuestLawRequired(need);
 }
 
 static uint8 passHostArea;	// PassBegin: this game's area, back at PassEnd
@@ -667,10 +700,56 @@ static uint8 passHostArea;	// PassBegin: this game's area, back at PassEnd
 bool
 CCoop::LawApart(void)
 {
-	CVector g;
+	if(!passActive) return PlayerGroups() > 1;
+	CVector g;	// a pass: its own guest
 	CPlayerPed *hostPed = IsHostLinked() ? CCoop::RealHostPed() : nil;
 	if(!hostPed || !host.sensor || !GuestWorldPos(&g)) return false;
-	return (g - hostPed->GetPosition()).Magnitude2D() >= 60.0f || remote.area != (passActive ? passHostArea : CoopArea());
+	return (g - hostPed->GetPosition()).Magnitude2D() >= COOP_TOGETHER_M || remote.area != passHostArea;
+}
+
+// every player's place: the host first, then the guests
+struct LawPlayer {
+	CWanted *wanted;
+	CVector at;
+	int area;
+};
+
+static int
+LawPlayers(LawPlayer *all)
+{
+	CPlayerPed *hostPed = CCoop::IsHostLinked() ? CCoop::RealHostPed() : nil;
+	if(!hostPed) return 0;
+	int n = 1;
+	all[0].wanted = hostPed->m_pWanted;
+	all[0].at = PedOrCarPos(hostPed);
+	all[0].area = passActive ? passHostArea : CoopArea();
+	CoopPlace p;
+	for(int i = 0; i < MULTI_MAX; i++){
+		if(!CoopMultiPlace(i, p) || !p.sensor) continue;
+		all[n].wanted = p.sensor->m_pWanted;
+		all[n].at = p.at;
+		all[n++].area = p.area;
+	}
+	return n;
+}
+
+static bool
+LawTogether(const LawPlayer &a, const LawPlayer &b)
+{
+	return a.area == b.area && (a.at - b.at).Magnitude2D() < COOP_TOGETHER_M;
+}
+
+int
+CCoop::PlayerGroups(void)
+{
+	LawPlayer all[1 + MULTI_MAX];
+	int n = LawPlayers(all), groups = 0;
+	for(int i = 0; i < n; i++){
+		bool first = true;
+		for(int j = 0; j < i; j++) if(LawTogether(all[i], all[j])) first = false;
+		if(first) groups++;
+	}
+	return Max(groups, 1);
 }
 
 // Story missions start with both players together: a contact's trigger refuses while the other player is over COOP_MISSION_NEAR m away or
@@ -771,28 +850,36 @@ MissionApartFrame(void)
 	CCoop::textFor = was;
 }
 
-// where the two players stand when they are apart, and whether the wanted level `w` is the guest's
+// the players, and which of them share the street (and so the police) with the one whose wanted level it is
 struct LawSides {
-	CVector guestPos, hostPos;
-	bool forGuest;
+	LawPlayer all[1 + MULTI_MAX];
+	bool with[1 + MULTI_MAX];
+	int n, owner;
 };
 
-// false when the players are not apart (or the guest has no place): the law is then counted for the world as one
+// false when they all do: the law is then counted for the world as one
 static bool
 LawSidesApart(CWanted *w, LawSides &sides)
 {
-	if(!host.sensor || !CCoop::LawApart() || !GuestWorldPos(&sides.guestPos)) return false;
-	CPlayerPed *hostPed = CCoop::RealHostPed();
-	sides.hostPos = PedOrCarPos(hostPed);
-	sides.forGuest = w == host.sensor->m_pWanted;
-	return true;
+	sides.n = LawPlayers(sides.all);
+	sides.owner = 0;
+	for(int i = 1; i < sides.n; i++) if(sides.all[i].wanted == w) sides.owner = i;
+	bool apart = false;
+	for(int i = 0; i < sides.n; i++){
+		sides.with[i] = i == sides.owner || LawTogether(sides.all[i], sides.all[sides.owner]);
+		if(!sides.with[i]) apart = true;
+	}
+	return apart;
 }
 
-// whether `pos` is nearer the guest than the host, and the wanted level counted is the guest's (or the reverse for the host's)
+// whether the player nearest `pos` is one of those
 static bool
 LawOnSide(const LawSides &sides, const CVector &pos)
 {
-	return ((sides.guestPos - pos).MagnitudeSqr() < (sides.hostPos - pos).MagnitudeSqr()) == sides.forGuest;
+	int best = 0;
+	for(int i = 1; i < sides.n; i++)
+		if((sides.all[i].at - pos).MagnitudeSqr() < (sides.all[best].at - pos).MagnitudeSqr()) best = i;
+	return sides.with[best];
 }
 
 int
@@ -824,8 +911,7 @@ CCoop::CopCount(CWanted *w)
 	}
 	static uint32 said;	// (a log throttle) always on, every 10 s while a wanted player apart asks
 	if(CoopEvery(said, 10000)){
-		printf("[COOP] street cops for the %s: %d of the world's %d (the players apart)\n",
-			sides.forGuest ? "guest" : "host", n, (int)CPopulation::ms_nNumCop);
+		printf("[COOP] street cops for player %d: %d of the world's %d (the players apart)\n", sides.owner + 1, n, (int)CPopulation::ms_nNumCop);
 	}
 	return n;
 }
@@ -837,16 +923,17 @@ CCoop::LawCarMade(const char *what, CVehicle *v)
 	// always on
 	printf("[COOP] %s %d (%s) for the guest at %.0f %.0f, %.0f m from it, guest wanted %d\n",
 		what, CPools::GetVehiclePool()->GetIndex(v), CModelInfo::GetModelInfo(v->GetModelIndex())->GetModelName(), v->GetPosition().x,
-		v->GetPosition().y, (v->GetPosition() - FindPlayerCoors()).Magnitude2D(), host.sensor->m_pWanted->GetWantedLevel());
+		v->GetPosition().y, (v->GetPosition() - FindPlayerCoors()).Magnitude2D(), FindPlayerPed()->m_pWanted->GetWantedLevel());
 }
 
 CVector
 CCoop::HeliTarget(void)
 {
 	bool second = CHeli::pHelis[HELI_RANDOM0] != nil;	// the slot this heli is about to take
-	if(GuestNeedsHeli() && (FindPlayerPed()->m_pWanted->NumOfHelisRequired() == 0 || second)){
-		printf("[COOP] police heli made for the guest (its stars, the host is clean)\n");	// always on
-		return host.sensor->GetPosition();
+	CPlayerPed *owner = HeliOwner(second);
+	if(owner && owner != CCoop::RealHostPed()){
+		printf("[COOP] police heli made for the guest at %.0f %.0f (its stars)\n", owner->GetPosition().x, owner->GetPosition().y);	// always on
+		return owner->GetPosition();
 	}
 	return FindPlayerCoors();
 }
@@ -854,13 +941,14 @@ CCoop::HeliTarget(void)
 void
 CCoop::HeliShot(CEntity *heli)
 {
-	if(!host.sensor || FindPlayerPed() != host.sensor) return;
+	CPlayerPed *at = FindPlayerPed();
+	if(!at || (at != host.sensor && !CoopMultiIsSensor(at))) return;
 	static uint32 said;
 	if(CoopWithin(NowMs(), said, 2000)) return;
 	said = NowMs();
 	// always on
 	printf("[COOP] heli %d shoots at the guest, %.0f m away\n",
-		CPools::GetVehiclePool()->GetIndex((CVehicle*)heli), (host.sensor->GetPosition() - heli->GetPosition()).Magnitude());
+		CPools::GetVehiclePool()->GetIndex((CVehicle*)heli), (at->GetPosition() - heli->GetPosition()).Magnitude());
 }
 
 void
@@ -891,8 +979,8 @@ bool CCoop::InGuestPass(void) { return passActive; }
 CEntity *
 CCoop::FireSource(CEntity *src)
 {
-	if(isHost && src && src == proxy && host.sensor && IsLinked()) return host.sensor;
-	return src;
+	CoopPlace g;
+	return isHost && src && IsProxyEntity(src) && CoopMultiGuestOf(src, g) && g.sensor ? g.sensor : src;
 }
 
 // ---------------------------------------------------------------- host world around both players
@@ -1265,11 +1353,20 @@ CCoop::OtherPlayerAt(CVector *pos)
 CPed *
 CCoop::NearerPlayer(CEntity *from, CPed *player)
 {
-	CVector g;
-	if(!IsHostLinked() || !from || !player || !GuestStandIn() || !GuestWorldPos(&g) || remote.guestDead) return player;
+	if(!IsHostLinked() || !from || !player) return player;
 	// a side mission's player is its owner already (SideBegin): the host's taxi fare would walk to the nearer guest and the job end
 	if(SideOwned()) return player;
-	CVector p = PedOrCarPos(player);
+	CVector p = PedOrCarPos(player), g;
+	CoopPlace closest, one;
+	bool any = false;
+	for(int i = 0; i < MULTI_MAX; i++){
+		if(!CoopMultiPlace(i, one) || !one.sensor || one.dead) continue;
+		if(any && (one.at - from->GetPosition()).MagnitudeSqr() >= (g - from->GetPosition()).MagnitudeSqr()) continue;
+		closest = one;
+		g = one.at;
+		any = true;
+	}
+	if(!any) return player;
 	// (the gates above: usable)
 	if(!CoopGuestNearer(true, (from->GetPosition() - g).MagnitudeSqr(), (from->GetPosition() - p).MagnitudeSqr())) return player;
 	static uint32 lastSaid;
@@ -1279,11 +1376,11 @@ CCoop::NearerPlayer(CEntity *from, CPed *player)
 			fp ? CPools::GetPedPool()->GetIndex(fp) : -1, from->GetModelIndex(), (from->GetPosition() - g).Magnitude(),
 			(from->GetPosition() - p).Magnitude(), fp ? fp->m_objective : -1, fp ? fp->m_prevObjective : -1, fp ? fp->m_nPedState : -1,
 			fp ? (int)fp->bInVehicle : -1,
-			!fp || !fp->m_pedInObjective ? "none" : fp->m_pedInObjective == proxy ? "avatar"
-				: fp->m_pedInObjective == host.sensor ? "stand-in" : fp->m_pedInObjective->IsPlayer() ? "host" : "other");
+			!fp || !fp->m_pedInObjective ? "none" : fp->m_pedInObjective == closest.proxy ? "avatar"
+				: fp->m_pedInObjective == closest.sensor ? "stand-in" : fp->m_pedInObjective->IsPlayer() ? "host" : "other");
 	}
 	// the avatar: visible and solid, a ped can shoot it (the hidden stand-in is only aimed at), and its hits reach the guest
-	return proxy && PedAlive(proxy) && !proxy->DyingOrDead() ? (CPed*)proxy : (CPed*)GuestStandIn();
+	return closest.proxy && PedAlive(closest.proxy) && !closest.proxy->DyingOrDead() ? closest.proxy : (CPed*)closest.sensor;
 }
 
 // The engine skips peds, cars and boats on an island other than the one whose collision is loaded (ProcessControl returns at once), moves
@@ -1297,8 +1394,9 @@ bool
 CCoop::ScriptIslandHere(int level)
 {
 	if(level == CCollision::ms_collisionInMemory) return true;
-	CVector g;
-	return IsHostLinked() && GuestWorldPos(&g) && CTheZones::GetLevelFromPosition(&g) == level;
+	CoopPlace p;
+	for(int i = 0; i < MULTI_MAX; i++) if(CoopMultiPlace(i, p) && CTheZones::GetLevelFromPosition(&p.at) == level) return true;
+	return false;
 }
 
 bool
@@ -1311,21 +1409,23 @@ CCoop::LevelInMemory(int level)
 uint32
 CCoop::ThreatFlag(CPed *p)
 {
-	return isHost && p && (p == proxy || p == host.sensor) ? (uint32)COOP_PED_FLAG_PLAYER1 : CPedType::GetFlag(p->m_nPedType);
+	return isHost && p && (p == proxy || p == host.sensor || CoopMultiIsProxy(p) || CoopMultiIsSensor(p)) ? (uint32)COOP_PED_FLAG_PLAYER1 : CPedType::GetFlag(p->m_nPedType);
 }
 
 CWanted *
 CCoop::WantedOf(CPed *p)
 {
 	if(p && p->IsPlayer()) return ((CPlayerPed*)p)->m_pWanted;
-	return p && p == proxy && GuestStandIn() ? GuestStandIn()->m_pWanted : nil;
+	CoopPlace g;
+	return isHost && CoopMultiGuestOf(p, g) && g.sensor ? g.sensor->m_pWanted : nil;
 }
 
 CPed *
 CCoop::AttackTarget(CPed *p)
 {
-	if(!isHost || !p || p != host.sensor || !proxy || !PedAlive(proxy) || proxy->DyingOrDead()) return p;
-	return proxy;
+	CoopPlace g;
+	if(!isHost || !p || !p->IsPlayer() || !CoopMultiGuestOf(p, g) || !g.proxy || !PedAlive(g.proxy) || g.proxy->DyingOrDead()) return p;
+	return g.proxy;
 }
 
 // A follower copies its leader's fight: leader in PED_ATTACK, its look target the enemy. The guest's stand-in never attacks (the guest's
@@ -1494,6 +1594,21 @@ GuestCamMatrix(CMatrix &m)
 	m.GetForward() = f;
 	m.GetUp() = CrossProduct(r, f);
 	m.GetPosition() = WireVec(remote.cam);
+	return true;
+}
+
+bool
+CoopGuestPlace(CoopPlace &p)
+{
+	if(!GuestWorldPos(&p.at)) return false;
+	CVehicle *car = GuestCar();
+	p.sensor = host.sensor;
+	p.proxy = proxy;
+	p.area = remote.area;
+	p.dead = remote.guestDead;
+	p.outOfPlay = GuestOutOfPlay();
+	p.carSpeed = car ? car->m_vecMoveSpeed.Magnitude2D() : -1.0f;
+	p.hasCam = GuestCamMatrix(p.cam);
 	return true;
 }
 
@@ -1683,23 +1798,25 @@ CCoop::AvatarTookCar(CVehicle *v)
 bool
 CCoop::GuestCrime(CPed *criminal, int eventType, intptr crimeId, bool copsDontCare)
 {
-	if(!isHost || !criminal || !IsProxy(criminal) || !host.sensor) return false;
+	if(!isHost || !criminal || !IsProxy(criminal)) return false;
+	CoopPlace g;
+	if(!CoopMultiGuestOf(criminal, g) || !g.sensor) return false;
 	if(GuestCrimeBlocked(criminal)) return true;	// dead or busted: no crime (taken, not reported)
-	PlayerPush(host.sensor, PS_PED);
+	PlayerPush(g.sensor, PS_PED);
 	CEventList::ReportCrimeForEvent((eEventType)eventType, crimeId, copsDontCare);
 	PlayerPop();
 	int queued = 0;
-	if(host.sensor->m_pWanted) for(int i = 0; i < 16; i++) if(host.sensor->m_pWanted->m_aCrimes[i].m_nType != CRIME_NONE) queued++;
+	if(g.sensor->m_pWanted) for(int i = 0; i < 16; i++) if(g.sensor->m_pWanted->m_aCrimes[i].m_nType != CRIME_NONE) queued++;
 	// no police nearby: the crime waits in the queue until someone reports it, as for the host
 	printf("[COOP] guest crime (event %d): wanted %d chaos %d, %d crimes queued\n",
-		eventType, host.sensor->m_pWanted ? host.sensor->m_pWanted->GetWantedLevel() : -1,
-		host.sensor->m_pWanted ? host.sensor->m_pWanted->m_nChaos : -1, queued);
+		eventType, g.sensor->m_pWanted ? g.sensor->m_pWanted->GetWantedLevel() : -1,
+		g.sensor->m_pWanted ? g.sensor->m_pWanted->m_nChaos : -1, queued);
 	return true;
 }
 
 // ---- every player's view of the world, by player id (0 the host, then each guest). The engine tests what it makes and removes against one
 // camera, the player's it works for; these ask the other players'
-enum { COOP_VIEW_HOST, COOP_VIEW_GUEST, COOP_VIEWS };
+enum { COOP_VIEW_HOST, COOP_VIEW_GUEST, COOP_VIEWS = COOP_VIEW_GUEST + MULTI_MAX };
 #define COOP_VIEW_DELAY_WIDEN 0.3f	// a guest's camera is 100-200 ms old: a turning guest already looks ~15 degrees further, per metre of distance
 #define COOP_CAR_FADE_IN_M 90.0f	// the exe makes a car in view only this far out (times the generation distance), where it fades in
 struct PlayerView {
@@ -1727,9 +1844,12 @@ PlayerViews(PlayerView *views)
 	views[n].cam = HostCamMatrix();
 	views[n].area = passActive ? passHostArea : CoopArea();
 	views[n++].delayed = false;
-	if(GuestCamMatrix(views[n].cam)){
-		views[n].player = COOP_VIEW_GUEST;
-		views[n].area = remote.area;
+	CoopPlace p;
+	for(int i = 0; i < MULTI_MAX; i++){
+		if(!CoopMultiPlace(i, p) || !p.hasCam) continue;
+		views[n].player = COOP_VIEW_GUEST + i;
+		views[n].cam = p.cam;
+		views[n].area = p.area;
 		views[n++].delayed = true;
 	}
 	return n;
@@ -1747,17 +1867,16 @@ ViewSees(const PlayerView &view, const CVector &centre, float radius, bool widen
 static int
 ViewOfEngine(void)
 {
-	return passActive ? COOP_VIEW_GUEST : COOP_VIEW_HOST;
+	return passActive ? COOP_VIEW_GUEST + CoopMultiCur() : COOP_VIEW_HOST;
 }
 
 static bool
 GuestViewSees(const CVector &centre, float radius, bool widen)
 {
 	PlayerView views[COOP_VIEWS];
-	if(passActive) return false;
 	int n = PlayerViews(views);
 	for(int i = 0; i < n; i++)
-		if(views[i].player != COOP_VIEW_HOST && ViewSees(views[i], centre, radius, widen)) return true;
+		if(views[i].player != COOP_VIEW_HOST && views[i].player != ViewOfEngine() && ViewSees(views[i], centre, radius, widen)) return true;
 	return false;
 }
 
@@ -1783,8 +1902,8 @@ CCoop::SpawnInOtherView(const CVector &centre, float radius, float fadeInDist)
 		if(d >= fadeInDist || !ViewSees(views[i], centre, radius, true)) continue;
 		static uint32 lastSaid;
 		if(coopAudit && CoopEvery(lastSaid, 1000)){
-			printf("[COOP] spawn %s %.0f m from the %s's camera, in its view\n", spawnViewLogOnly ? "made" : "not made", d,
-				views[i].player == COOP_VIEW_HOST ? "host" : "guest");
+			printf("[COOP] spawn %s %.0f m from player %d's camera, in its view\n", spawnViewLogOnly ? "made" : "not made", d,
+				views[i].player + 1);
 		}
 		return !spawnViewLogOnly;	// test only: log, make it anyway
 	}
@@ -1810,7 +1929,7 @@ bool
 CCoop::PassBegin(bool forPolice)
 {
 	if(passActive || PlayerSwapped()) return false;
-	CoopMultiPassIn();
+	CoopMultiPassIn(forPolice);
 	if(PassBeginOne(forPolice)) return true;
 	CoopMultiPassOut();
 	return false;
@@ -1824,7 +1943,7 @@ PassBeginOne(bool forPolice)
 	CVector h = FindPlayerCoors();
 	// the normal pass already covers the place, but it brings police for the host's stars: a wanted guest beside an unwanted host would get no
 	// police car at all
-	if((g - h).Magnitude2D() < 60.0f && remote.area == CoopArea()){
+	if((g - h).Magnitude2D() < COOP_TOGETHER_M && remote.area == CoopArea()){
 		if(!forPolice || !host.sensor || host.sensor->m_pWanted->GetWantedLevel() <= FindPlayerPed()->m_pWanted->GetWantedLevel())
 			return false;
 	}
@@ -1863,8 +1982,9 @@ CCoop::PassOtherArea(void)
 bool
 CCoop::GuestOutdoorsOnly(void)
 {
-	CVector g;
-	return GuestWorldPos(&g) && remote.area == 0 && CoopArea() != 0;
+	CoopPlace p;
+	for(int i = 0; CoopArea() != 0 && i < MULTI_MAX; i++) if(CoopMultiPlace(i, p) && p.area == 0) return true;
+	return false;
 }
 
 bool
@@ -1876,26 +1996,38 @@ CCoop::PassPos(CVector *out)
 }
 
 // the player (host or guest) closest to pos: things near the guest must not be cleaned up just because the host is far away
+static CVector
+NearestPlace(const CVector &pos, const CVector &hostPos, float *carSpeed)
+{
+	CoopPlace p;
+	CVector best = hostPos;
+	bool any = false;
+	for(int i = 0; FindPlayerPed() && i < MULTI_MAX; i++){
+		if(!CoopMultiPlace(i, p)) continue;
+		if(!any) best = PedOrCarPos(FindPlayerPed());
+		any = true;
+		if((p.at - pos).Magnitude2D() >= (best - pos).Magnitude2D()) continue;
+		best = p.at;
+		*carSpeed = p.carSpeed;
+	}
+	return best;
+}
+
 CVector
 CCoop::NearestPlayer(const CVector &pos, const CVector &hostPos)
 {
-	CVector g;
-	if(!GuestWorldPos(&g) || !FindPlayerPed()) return hostPos;
-	CPlayerPed *me = FindPlayerPed();
-	CVector h = PedOrCarPos(me);
-	CVector best = (g - pos).Magnitude2D() < (h - pos).Magnitude2D() ? g : h;
-	CoopMultiNearest(pos, best);
-	return best;
+	float speed;
+	return NearestPlace(pos, hostPos, &speed);
 }
 
 // peds made around a fast guest's car reach 75 m out: removing them by the host's (on foot) 51 m would fade them in front of the guest
 float
 CCoop::PedDistMultiplier(const CVector &pos, float hostMult)
 {
-	CVector g;
-	if(!GuestWorldPos(&g) || !FindPlayerPed() || NearestPlayer(pos, FindPlayerCoors()) != g) return hostMult;
-	CVehicle *gv = GuestCar();
-	return gv ? Clamp(gv->m_vecMoveSpeed.Magnitude2D() - 0.1f + 1.0f, 1.0f, 1.5f) : 1.0f;	// as CPopulation::PedCreationDistMultiplier
+	float speed = -2.0f;	// the host's
+	NearestPlace(pos, FindPlayerCoors(), &speed);
+	if(speed < -1.5f) return hostMult;
+	return speed >= 0.0f ? Clamp(speed - 0.1f + 1.0f, 1.0f, 1.5f) : 1.0f;	// as CPopulation::PedCreationDistMultiplier
 }
 
 #ifndef _WIN32

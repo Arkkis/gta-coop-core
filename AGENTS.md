@@ -86,6 +86,13 @@ or a reference); split into this core and the two game repos on 2026-12-07.
 - **Side-owned state lives in two structs, `host` and `guest`** (top of `coop.cpp`): the stand-in player, held contact events, guest-seat bookkeeping on one side; mirrors and the guest's own copies on the other (the event channel's queue and ack are `coop_net.cpp` statics: both sides send and receive). Reading `guest.mirrorVehs` in host code is wrong by construction. State both sides write (`proxy`, `remote`, `otherClaim`, link state) stays a plain static. New state goes to the side that writes it; per-link state goes in `host.link`/`guest.link`/`coopLink`, never function statics; a game's own goes in their `.game` (`coop_game.h`), and what that header cannot size (it comes before `coop_packets.h`: `COOP_MIRROR_PEDS`) in one struct in the game's `coop_game.cpp`, cleared by `GameResetGuestLink()` (contract, called by `GuestEnter` after `guest.link`). A local named `host`/`guest` shadows the struct.
 - Engine hooks live in the plugin directories, never in shared files (see ASI version above): frame (`Process`, `PostWorld`), damage, car entry and the car search, vehicle deletion, explosions, pedals/horn/turret, the AI swap, script commands (`<game>/script.cpp` `GameScriptCommand`; the cases both games share are `shared/coop_script_cmds_before.inc`/`_after.inc`, included inside its two switches, their `OP_` names counted as each game's by `asi-opcodes.py`), menus, saves, radio.
 
+## Several guests (shared/coop_multi.cpp)
+- `COOP_GUESTS=n` on the host, up to 3. Every guest is a whole copy of the per-link variables: `CoopMultiProcess` swaps a guest's in, the one-guest code runs, the next one's come in. All guests join on one port.
+- Swapped: what is linked between `coop_multi_begin.obj` and `coop_multi_end.obj` (`per=` in `tools/asi-build.sh`). **Everything else is shared by all guests**, so state there that belongs to one guest needs an index (`CoopMultiCur()`), as `guestInOrOut` in VC's `veh.cpp`.
+- While the engine and the script hooks run, the first linked guest is in. Code there that asks about "the guest" (`proxy`, `remote`, `host.sensor`) sees only that one: ask `CoopMultiPlace(i, p)` for each guest or `CoopMultiGuestOf(entity, p)` for the guest an avatar or stand-in belongs to.
+- A further guest's variables start as a copy of the first one's, function statics and what was claimed at boot included.
+- Never swap inside a `PlayerPush` scope: the player stack is swapped too.
+
 ## Coding style and good practice
 Every change follows these.
 

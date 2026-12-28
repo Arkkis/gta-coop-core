@@ -436,7 +436,9 @@ public:
 	static int LawCarCount(class CWanted *w);
 	// street cops this player's limit (m_MaxCops) counts, as LawCarCount: apart the ones nearer to it, else CPopulation::ms_nNumCop
 	static int CopCount(class CWanted *w);
-	static bool LawApart(void);	// host: the players are over 60 m apart, each with its own police limit and clock
+	static bool GuestLawRequired(bool (CWanted::*need)(void));	// the same, the guests only
+	static bool LawApart(void);	// host: players over 60 m apart, each with its own police limit and clock (in a pass: its guest and the host)
+	static int PlayerGroups(void);	// host: how many streets the players are on, those within 60 m on one
 	static void LawCarMade(const char *what, class CVehicle *v);	// host: log a police car or road block made for the guest
 	static class CVector HeliTarget(void);	// where a new police heli is sent: the stand-in when only it needs one, else the host
 	static bool RedirectSensorDamage(class CPed *victim, class CEntity *by, int weapon, float damage, int piece, int dir);

@@ -2,7 +2,6 @@
 #include "coop_internal.h"
 #include "coop_multi.h"
 
-#define MULTI_MAX 3
 #define MULTI_EVENTS 32
 extern char coopMultiDataBegin[], coopMultiDataEnd[], coopMultiBssBegin[], coopMultiBssEnd[];
 void CoopTransportShared(char *&a, int &aLen, char *&b, int &bLen);	// coop_transport.cpp
@@ -19,6 +18,8 @@ static uint32 sent[MULTI_MAX];	// UDP payload bytes since the last line
 int CoopMultiCount(void) { return count; }
 void CoopMultiSent(int bytes) { sent[cur] += bytes; }
 struct KeptHit { int ctx, weapon, piece, dir; float damage; bool byPlayer; int32 by; bool byVeh; };
+static CoopPlace places[MULTI_MAX];
+static bool hasPlace[MULTI_MAX];
 static KeptHit hits[64];
 static int numHits;
 static CoopEvent relay[MULTI_MAX][MULTI_EVENTS];
@@ -211,6 +212,7 @@ Note(void)
 	g.at = CVector(remote.x, remote.y, remote.z);
 	g.area = remote.area;
 	g.act = remote.act;
+	hasPlace[cur] = CoopGuestPlace(places[cur]);
 	if(g.linked) OwnRemoteLook(looks[cur]);
 	NoteJobs();
 }
@@ -351,35 +353,53 @@ CoopMultiOtherHit(CEntity *victim, CEntity *by, int weapon, float damage, int pi
 	return false;
 }
 
-CPlayerPed *
-CoopMultiSensorFor(CEntity *e, CPlayerPed *own)
+bool
+CoopMultiPlace(int c, CoopPlace &p)
 {
-	CPlayerPed *best = own;
-	float d = (own->GetPosition() - e->GetPosition()).MagnitudeSqr();
+	if(c == cur) return CoopGuestPlace(p);
+	if(c < 0 || c >= count || !seen[c].linked || !hasPlace[c]) return false;
+	p = places[c];
+	if(!Live(c)) p.proxy = nil;
+	return true;
+}
+
+bool
+CoopMultiGuestOf(CEntity *e, CoopPlace &p)
+{
+	for(int i = 0; e && i < MULTI_MAX; i++) if(CoopMultiPlace(i, p) && (e == p.proxy || e == p.sensor)) return true;
+	return false;
+}
+
+static bool
+Together(const CVector &a, int areaA, const CVector &b, int areaB)
+{
+	return areaA == areaB && (a - b).Magnitude2D() < COOP_TOGETHER_M;
+}
+
+// The host's own pass covers the guests beside it, and one pass covers the guests beside each other. For police the most wanted of a
+// group stands for it: also beside the host, when it has more stars.
+void
+CoopMultiPassIn(bool forPolice)
+{
+	if(count < 2 || !FindPlayerPed()) return;
+	int need[MULTI_MAX], stars[MULTI_MAX], n = 0;
+	CoopPlace at[MULTI_MAX];
+	CVector h = FindPlayerCoors();
+	int hostStars = FindPlayerPed()->m_pWanted->GetWantedLevel();
 	for(int i = 0; i < count; i++){
-		if(i == cur || !seen[i].linked || !seen[i].sensor) continue;
-		float o = (seen[i].sensor->GetPosition() - e->GetPosition()).MagnitudeSqr();
-		if(o < d){
-			d = o;
-			best = seen[i].sensor;
-		}
+		if(!CoopMultiPlace(i, at[n])) continue;
+		stars[n] = forPolice && at[n].sensor && at[n].sensor->m_pWanted ? at[n].sensor->m_pWanted->GetWantedLevel() : 0;
+		if(Together(at[n].at, at[n].area, h, CoopArea()) && (!forPolice || stars[n] <= hostStars)) continue;
+		need[n++] = i;
 	}
-	return best;
-}
-
-void
-CoopMultiNearest(const CVector &pos, CVector &best)
-{
-	for(int i = 0; i < count; i++)
-		if(i != cur && seen[i].linked && (seen[i].at - pos).Magnitude2D() < (best - pos).Magnitude2D()) best = seen[i].at;
-}
-
-void
-CoopMultiPassIn(void)
-{
-	if(count < 2) return;
-	int c = (int)(NowMs()/2000 % count);	// two seconds each: the zone's ped and car models change with the guest
-	if(seen[c].linked) SwapTo(c);
+	int turn[MULTI_MAX], turns = 0;
+	for(int i = 0; i < n; i++){
+		bool covered = false;
+		for(int j = 0; j < n && !covered; j++)
+			covered = j != i && (stars[j] > stars[i] || (stars[j] == stars[i] && j < i)) && Together(at[i].at, at[i].area, at[j].at, at[j].area);
+		if(!covered) turn[turns++] = need[i];
+	}
+	if(turns) SwapTo(turn[NowMs()/2000 % turns]);	// two seconds each: the zone's ped and car models change with the guest
 }
 
 void

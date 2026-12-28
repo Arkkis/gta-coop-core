@@ -1,6 +1,7 @@
 // Test hooks about the script: missions, cutscenes, text, blips, the HUD, taxi jobs, garages and the wanted level.
 // A test build only (coop_test.h).
 #include "coop_internal.h"
+#include "coop_multi.h"
 #include "coop_test_access.h"
 #include "cooptest_internal.h"
 
@@ -1175,6 +1176,24 @@ Hook_COOP_COPLOG(void)
 			printf("[COOP] police by player: host cars %d helis %d, guest cars %d helis %d, %.0f m apart, world %d\n",
 				CCoop::LawCarCount(FindPlayerPed()->m_pWanted), helisH, CCoop::LawCarCount(host.sensor->m_pWanted), helisG,
 				(host.sensor->GetPosition() - FindPlayerCoors()).Magnitude2D(), CCarCtrl::NumLawEnforcerCars);
+			CoopPlace p;
+			for(int i = 0; CoopMultiMany() && i < MULTI_MAX; i++){
+				if(!CoopMultiPlace(i, p) || !p.sensor) continue;
+				int peds = 0, cars = 0;	// the street around it
+				for(int j = CPools::GetPedPool()->GetSize() - 1; j >= 0; j--){
+					CPed *q = CPools::GetPedPool()->GetSlot(j);
+					if(q && !q->IsPlayer() && (q->GetPosition() - p.at).Magnitude2D() < 100.0f) peds++;
+				}
+				for(int j = CPools::GetVehiclePool()->GetSize() - 1; j >= 0; j--){
+					CVehicle *v = CPools::GetVehiclePool()->GetSlot(j);
+					if(v && (v->GetPosition() - p.at).Magnitude2D() < 150.0f) cars++;
+				}
+				bool ground = false;
+				float z = CWorld::FindGroundZFor3DCoord(p.at.x, p.at.y, p.at.z + 1.0f, &ground);
+				printf("[COOP] player %d: at %.0f %.0f %.1f, ground %s %.1f, stars %d, police cars %d cops %d, peds %d cars %d near it, %d groups\n", i + 2,
+					p.at.x, p.at.y, p.at.z, ground ? "loaded" : "MISSING", z, p.sensor->m_pWanted->GetWantedLevel(),
+					CCoop::LawCarCount(p.sensor->m_pWanted), CCoop::CopCount(p.sensor->m_pWanted), peds, cars, CCoop::PlayerGroups());
+			}
 			for(int i = CPools::GetVehiclePool()->GetSize() - 1; i >= 0; i--){
 				CVehicle *v = CPools::GetVehiclePool()->GetSlot(i);
 				if(v && v->bIsLawEnforcer)
@@ -1196,10 +1215,14 @@ Hook_COOP_GUESTWANTED(void)
 	// test only: the guest becomes wanted
 	if(getenv("COOP_GUESTWANTED") && frames >= EnvFrame("COOP_GUESTWANTED") && !firedGuestWanted && host.sensor){
 		firedGuestWanted = true;
-		PlayerPush(host.sensor, PS_PED);
 		CWanted::SetMaximumWantedLevel(6);	// the story's first missions cap it at 4
-		host.sensor->SetWantedLevel(atoi(getenv("COOP_GUESTWANTEDLEVEL") ? getenv("COOP_GUESTWANTEDLEVEL") : "3"));
-		PlayerPop();
+		CoopPlace p;
+		for(int i = 0; i < MULTI_MAX; i++){
+			if(!CoopMultiPlace(i, p) || !p.sensor) continue;
+			PlayerPush(p.sensor, PS_PED);
+			p.sensor->SetWantedLevel(atoi(getenv("COOP_GUESTWANTEDLEVEL") ? getenv("COOP_GUESTWANTEDLEVEL") : "3"));
+			PlayerPop();
+		}
 		printf("[COOP] test: the guest is now wanted at level %d, the host at %d\n",
 			host.sensor->m_pWanted->GetWantedLevel(), FindPlayerPed()->m_pWanted->GetWantedLevel());
 	}
