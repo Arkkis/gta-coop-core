@@ -1862,12 +1862,12 @@ CCoop::DriveByShooter(CVehicle *v, int &seat, bool &mayFire)
 	mayFire = true;
 	if(v->pDriver == me){
 		seat = -1;
-		// the other player rides along: its drive-by, not the driver's
+		// the other player rides along: the driver has the left side only
 		mayFire = !(proxy && proxy->bInVehicle && proxy->m_pMyVehicle == v);
 		bool &held = coopLink.driveByHeld;
 		if(held != !mayFire){
 			held = !mayFire;
-			printf("[COOP] drive-by: the driver %s\n", held ? "holds fire, the other player rides along" : "may fire");
+			printf("[COOP] drive-by: the driver %s\n", held ? "shoots left only, the other player rides along" : "shoots both sides");
 		}
 		return me;
 	}

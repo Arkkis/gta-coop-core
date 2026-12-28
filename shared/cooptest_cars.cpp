@@ -585,7 +585,8 @@ Hook_COOP_DRIVEBY(void)
 			WeaponInHand(me, COOP_WEAPON_UZI);
 			printf("[COOP] test: uzi in hand for a drive-by\n");
 		}
-		CPad::GetPad(0)->NewState.RightShoulder2 = 255;
+		if(getenv("COOP_DRIVEBY_LEFT")) CPad::GetPad(0)->NewState.LeftShoulder2 = 255;	// out of the left one
+		else CPad::GetPad(0)->NewState.RightShoulder2 = 255;
 		CPad::GetPad(0)->NewState.Circle = 255;
 	}
 	return false;
