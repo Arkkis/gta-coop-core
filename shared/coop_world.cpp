@@ -1590,6 +1590,7 @@ HandleBreakPacket(const uint8 *buf, int n)
 	for(int i = 0; i < h.n; i++){
 		BrkEntry e;
 		memcpy(&e, buf + sizeof(h) + i*sizeof(BrkEntry), sizeof(e));
+		if(!CoopFinite(e.key, 3) || !CoopFinite(e.mat, 9) || !CoopFinite(e.pos, 3) || !CoopFinite(e.speed, 3) || !CoopFinite(e.turn, 3)) continue;
 		CVector key = WireVec(e.key);
 		CObject *o = FindMapObject(e.model, key);
 		if(!o) continue;	// still a dummy here (beyond the range of real objects): applied once it becomes real

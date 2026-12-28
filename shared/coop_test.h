@@ -16,6 +16,7 @@ void BothPlaced(void);	// after Receive: starts the "+N" timing once both player
 void HostLinked(void);	// host, linked: after UpdateSensor(), before the adrenaline and the packet senders
 void GuestLinked(void);	// guest, linked: the end of the guest's own frame, after the mirrors were placed
 void FrameEnd(void);	// both sides, every state: after the avatar update, before it is hidden for a cutscene
+void WorldStepped(void);	// CCoop::PostWorld: straight after CWorld::Process, before the player's pose is checked
 void PostWorld(void);	// CCoop::PostWorld: after CWorld::Process and the placing, before SendDue
 void Sending(CoopPacket &p);	// right before the state packet goes out: overrides of what Send read from the game
 void Sensor(void);	// host, every linked frame: the stand-in player has the guest's state, its arrest not yet handled
@@ -35,6 +36,7 @@ inline void BothPlaced(void) {}
 inline void HostLinked(void) {}
 inline void GuestLinked(void) {}
 inline void FrameEnd(void) {}
+inline void WorldStepped(void) {}
 inline void PostWorld(void) {}
 inline void Sending(CoopPacket &) {}
 inline void Sensor(void) {}

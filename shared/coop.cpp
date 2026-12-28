@@ -2122,6 +2122,8 @@ CCoop::Process(void)
 void
 CCoop::PostWorld(void)
 {
+	CoopTest::WorldStepped();
+	HealOwnPose();
 	// the world step can delete mirrors (a blown-up owned car's crew): they are checked on packet arrival only, so they would be read freed
 	if(!isHost && guest.guestActive) ValidateMirrors();
 	if(!isHost) OwnCarWarpHold();

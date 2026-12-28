@@ -737,6 +737,17 @@ HealNaNMirror(MirrorVeh &m, bool inPlace = false)
 	return true;
 }
 
+static const bool noPoseHeal = TestEnv("COOP_NOPOSEHEAL") != nil;	// test switch: a NaN pose reaches the camera, as before HealOwnPose
+
+// The local player's (or its vehicle's) last sound pose, taken after each world step
+static struct {
+	float mat[9];
+	CVector pos;
+	int32 ref;	// the pool handle of the ped or vehicle it is of
+	bool inVehicle, set;
+	uint32 saidAt;	// NowMs of the last log line: a surface that spoils the pose every frame would fill the log
+} soundPose;
+
 // any moving entity whose pose went non-finite or off the map (ProcessCollision's RemoveAndAdd files it by sector, and crashes there): named in the log,
 // stopped, set upright beside what it rode or the nearest player
 static bool
@@ -744,15 +755,16 @@ EntityPoseBad(CEntity *e)
 {
 	const CMatrix &m = e->GetMatrix();
 	CVector p = m.GetPosition();
-	float s = p.x + p.y + p.z + m.GetRight().x + m.GetRight().y + m.GetForward().x + m.GetForward().y + m.GetUp().z;
+	const CVector &r = m.GetRight(), &f = m.GetForward(), &u = m.GetUp();
+	float s = p.x + p.y + p.z + r.x + r.y + r.z + f.x + f.y + f.z + u.x + u.y + u.z;
 	if(e->IsPed() || e->IsVehicle() || e->IsObject()){
 		const CVector &v = ((CPhysical*)e)->m_vecMoveSpeed;
 		s += v.x + v.y + v.z;
 	}
 	if(!(s == s && Abs(s) < 1.0e7f)) return true;
-	CRect r = e->GetBoundRect();
-	return CWorld::GetSectorIndexX(r.left) < 0 || CWorld::GetSectorIndexX(r.right) >= NUMSECTORS_X || CWorld::GetSectorIndexY(r.top) < 0
-		|| CWorld::GetSectorIndexY(r.bottom) >= NUMSECTORS_Y;
+	CRect b = e->GetBoundRect();
+	return CWorld::GetSectorIndexX(b.left) < 0 || CWorld::GetSectorIndexX(b.right) >= NUMSECTORS_X || CWorld::GetSectorIndexY(b.top) < 0
+		|| CWorld::GetSectorIndexY(b.bottom) >= NUMSECTORS_Y;
 }
 
 void
@@ -779,10 +791,13 @@ CCoop::HealNaNMirrorEntity(CEntity *e)
 		m.GetPosition().y = p.y;
 		return;
 	}
-	CVector at = FindPlayerCoors();
+	bool own = e == (CEntity*)FindPlayerVehicle() || e == (CEntity*)FindPlayerPed();
+	CVector at = own && soundPose.set ? soundPose.pos : FindPlayerCoors();
 	CVehicle *rode = e->IsPed() ? ((CPed*)e)->m_pMyVehicle : nil;
+	if(own && soundPose.set) rode = nil;	// back where it last was, not beside a vehicle left long ago
 	if(rode && rode != e && !EntityPoseBad(rode)) at = rode->GetPosition() + CVector(0.0f, 0.0f, 1.5f);
-	else if(proxy && proxy != e && (e->GetPosition() - proxy->GetPosition()).MagnitudeSqr2D() < (e->GetPosition() - at).MagnitudeSqr2D())
+	else if(!(own && soundPose.set) && proxy && proxy != e
+			&& (e->GetPosition() - proxy->GetPosition()).MagnitudeSqr2D() < (e->GetPosition() - at).MagnitudeSqr2D())
 		at = proxy->GetPosition();
 	CoopToMap(&at.x);
 	CEntity *by = e->IsPed() ? ((CPed*)e)->m_pCollidingEntity : nil;
@@ -804,6 +819,87 @@ CCoop::HealNaNMirrorEntity(CEntity *e)
 	m.GetPosition() = at;	// in place: the moving list keeps it, ProcessCollision's RemoveAndAdd files it by the new bounds
 	ph->m_vecMoveSpeed = ph->m_vecTurnSpeed = CVector(0.0f, 0.0f, 0.0f);
 	ph->m_vecMoveFriction = ph->m_vecTurnFriction = CVector(0.0f, 0.0f, 0.0f);
+}
+
+static const char *
+EntityKind(CEntity *e)
+{
+	return e->IsPed() ? "ped" : e->IsVehicle() ? "vehicle" : e->IsObject() ? "object" : "building";
+}
+
+// Whatever else has a non-finite pose, named: whether the player's own is the only one or came from something beside it
+template<class Pool> static void
+LogBadPoses(Pool *pool, CEntity *own)
+{
+	int said = 0;
+	for(int i = 0; i < pool->GetSize() && said < 4; i++){
+		CEntity *e = (CEntity*)pool->GetSlot(i);
+		if(!e || e == own) continue;
+		float mat[9];
+		PackMatrix9(mat, e->GetMatrix());
+		CVector p = e->GetPosition();
+		if(CoopFinite(mat, 9) && CoopFinite(&p.x, 3)) continue;
+		said++;
+		printf("[COOP] pose no number too: %s slot %d (model %d) at %.1f %.1f %.1f, right %.2f %.2f %.2f, forward %.2f %.2f %.2f, up %.2f %.2f %.2f, status %d%s\n",
+			EntityKind(e), i, e->GetModelIndex(), p.x, p.y, p.z, mat[0], mat[1], mat[2], mat[3], mat[4], mat[5], mat[6], mat[7], mat[8],
+			(int)e->GetStatus(), CCoop::IsMirror(e) ? ", mirror" : "");
+	}
+}
+
+static void
+LogOwnPoseBad(CPhysical *e, uint32 now)
+{
+	if(soundPose.saidAt && CoopElapsed(now, soundPose.saidAt) < 1000) return;
+	soundPose.saidAt = now;
+	const CMatrix &m = e->GetMatrix();
+	CEntity *on = nil;
+	if(e->IsPed()){
+		CPed *p = (CPed*)e;
+		on = p->m_pCurrentPhysSurface ? (CEntity*)p->m_pCurrentPhysSurface : p->m_pCurSurface;
+	}
+	printf("[COOP] my %s's pose is no number after the world step: at %.1f %.1f %.1f, speed %.2f %.2f %.2f, standing on %s (model %d), damage by model %d, last sound at %.1f %.1f %.1f: put back at wall %u\n",
+		e->IsPed() ? "player" : "vehicle", m.GetPosition().x, m.GetPosition().y, m.GetPosition().z, e->m_vecMoveSpeed.x,
+		e->m_vecMoveSpeed.y, e->m_vecMoveSpeed.z, on ? EntityKind(on) : "nothing", on ? on->GetModelIndex() : -1,
+		e->m_pDamageEntity ? e->m_pDamageEntity->GetModelIndex() : -1, soundPose.pos.x, soundPose.pos.y, soundPose.pos.z, (unsigned)now);
+	LogBadPoses(CPools::GetVehiclePool(), e);
+	LogBadPoses(CPools::GetObjectPool(), e);
+	LogBadPoses(CPools::GetPedPool(), e);
+}
+
+// Both sides, right after the world step: the local player's pose gone non-finite is put back before the camera follows it. The camera
+// eases from its own last values, so one frame of NaN stays in it for good: streaming then walks the sectors from INT_MIN (the game stood
+// still for half a minute) and the next line of sight from it reads outside the sector array (the crash after).
+void
+HealOwnPose(void)
+{
+	CVehicle *v = FindPlayerVehicle();
+	CPhysical *e = v ? (CPhysical*)v : (CPhysical*)FindPlayerPed();
+	if(!e) return;
+	int32 ref = v ? CPools::GetVehicleRef(v) : CPools::GetPedRef((CPed*)e);
+	bool same = soundPose.set && soundPose.ref == ref && soundPose.inVehicle == (v != nil);
+	CMatrix &m = e->GetMatrix();
+	CVector pos = m.GetPosition();
+	float mat[9];
+	PackMatrix9(mat, m);
+	if(CoopFinite(mat, 9) && CoopFinite(&pos.x, 3) && CoopFinite(&e->m_vecMoveSpeed.x, 3) && CoopFinite(&e->m_vecTurnSpeed.x, 3)){
+		memcpy(soundPose.mat, mat, sizeof(mat));
+		soundPose.pos = pos;
+		soundPose.ref = ref;
+		soundPose.inVehicle = v != nil;
+		soundPose.set = true;
+		return;
+	}
+	if(!soundPose.set || noPoseHeal) return;	// no pose to go back to: HealNaNMirrorEntity rights it before its next step
+	LogOwnPoseBad(e, NowMs());
+	CWorld::Remove(e);
+	if(same) SetMatrix9(m, soundPose.mat);
+	else m.SetRotateZ(0.0f);	// just in or out of a vehicle: that pose is the other's, only its place is used
+	m.GetPosition() = soundPose.pos;
+	e->m_vecMoveSpeed = e->m_vecTurnSpeed = CVector(0.0f, 0.0f, 0.0f);
+	e->m_vecMoveFriction = e->m_vecTurnFriction = CVector(0.0f, 0.0f, 0.0f);
+	m.UpdateRW();
+	e->UpdateRwFrame();
+	CWorld::Add(e);
 }
 
 void

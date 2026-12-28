@@ -1600,6 +1600,13 @@ scn_nan_ped_host(){	# a street ped's pose goes NaN on the host (VC: the host's c
 	EXPECT host "test: ped [0-9]+ made NaN"
 	EXPECT host "ped [0-9]+ .* went NaN .* stopped and set at"
 }
+scn_nan_self_guest(){	# the guest's own height goes NaN in a world step: put back before the camera follows it (the camera kept it: the game stood still for half a minute and crashed)
+	RUN -t 45 -d "guest:put back at wall" -g "COOP_NANSELF=+3000"
+	EXPECT guest "test: my player's height made NaN"
+	EXPECT guest "my player's pose is no number after the world step: .* put back at wall"
+	REJECT guest "the camera had"
+	REJECT guest "HANG|CRASH"
+}
 scn_guest_exit(){
 	RUN -t 60 -d "host:avatar out at wall" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0" -g "COOP_REALENTER=+2500 COOP_KEY=1 COOP_KEYSIDE=here COOP_REALEXIT=+12000"
 	EXPECT guest "test: guest leaving vehicle"

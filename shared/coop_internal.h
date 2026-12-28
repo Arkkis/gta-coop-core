@@ -427,6 +427,7 @@ void DeleteVehicle(CVehicle *v);
 MirrorVeh *FindMirrorVehById(int id);
 MirrorPed *FindMirrorPedById(int id);
 void ExpireMirrors(void);
+void HealOwnPose(void);	// both sides, right after the world step
 void ForgetPed(CPed *p);
 void ReleaseMirrorPed(MirrorPed *mp);
 void EjectPedBesideCar(CVehicle *v, CPed *p);

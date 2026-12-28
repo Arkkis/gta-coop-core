@@ -453,6 +453,32 @@ TestPlayerTag(void)
 	return true;
 }
 
+// the guest's camera after its player's height went NaN
+static bool
+TestMendNaNs(void)
+{
+	uint32 good[5] = {}, w[5];
+	float height = 14.7f, turned = -331.4f;
+	memcpy(&w[0], &height, 4);
+	w[1] = 0xFFFFFFFF;	// an integer -1
+	w[2] = 0x12345678;	// a pointer
+	memcpy(&w[3], &turned, 4);
+	w[4] = 0xFFFFFFFB;	// an integer -5
+	uint32 sound[5];
+	memcpy(sound, w, sizeof(w));
+	CHECK(CoopMendNaNs(w, good, 5) == 0 && !memcmp(good, sound, sizeof(good)) && !memcmp(w, sound, sizeof(w)), "a sound struct is kept, not changed");
+	w[0] = 0xFFC00000;
+	w[3] = 0x7FC00000;
+	w[2] = 0x12345680;
+	CHECK(CoopMendNaNs(w, good, 5) == 2, "both signs are found");
+	CHECK(w[0] == sound[0] && w[3] == sound[3], "each goes back to its last value");
+	CHECK(w[2] == 0x12345680 && w[1] == 0xFFFFFFFF && w[4] == 0xFFFFFFFB, "nothing else changes");
+	CHECK(!memcmp(good, sound, sizeof(good)), "a struct with a NaN in it is not the one to go back to");
+	uint32 none[1] = {}, first[1] = { 0xFFC00000 };
+	CHECK(CoopMendNaNs(first, none, 1) == 1 && first[0] == 0, "nothing sound before: 0");
+	return true;
+}
+
 const NetTest rulesTests[] = {
 	{ "wanted_accomplice, wanted_same_car: the shared wanted level (CoopShareWanted)", TestWanted },
 	{ "guest_dies/busted_late_*: an event from the guest's past life (CoopEventPastLife)", TestPastLife },
@@ -476,5 +502,6 @@ const NetTest rulesTests[] = {
 	{ "lists on change: at once, at most every gap, twice", TestChangeLists },
 	{ "the frame limiter's flag beside the widescreen fix", TestLimiterFlag },
 	{ "the player tag: its bars, size and name", TestPlayerTag },
+	{ "an engine struct mended of NaN from its last sound values", TestMendNaNs },
 };
 const int rulesTestCount = sizeof(rulesTests) / sizeof(rulesTests[0]);
