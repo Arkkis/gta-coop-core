@@ -649,7 +649,7 @@ struct CoopLink {	// both sides, reset at every link start (ResetLink)
 	// HoldJackedCar: the host car the guest carjacks, held still (handle, -1 none) and its driver's cruise speed before
 	int32 jackHeldVeh = -1;
 	uint8 jackHeldCruise;
-	bool driveByHeld;	// DriveByShooter: the driver shoots out of the left only while the other player rides along, on change
+	bool driveByHeld;	// DriveByShooter: the driver shoots out of the left only while the other player sits beside it, on change
 	// SeatedCopTrace: a cop sitting in a stopped car near a wanted player (ped handle, since)
 	struct { int32 ped; uint32 since, saidAt; } stuckCop[8];
 	uint32 doorSweepSince; int32 doorSweepVeh;	// SweepPlayerCarDoors: stale door flags seen on that car since (handle)
