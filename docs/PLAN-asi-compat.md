@@ -35,7 +35,7 @@ Steps:
   leads to. 27 features in `iii/`; only `core` (frame, damage, cars, seats, HUD) stops co-op.
 - [x] **Sonnet** Start-up compatibility log: every other loaded module (`EnumProcessModules`), and each of our sites already changed,
   with the module its branch target lies in.
-  Done 2026-11-30: `[COOP] module:` per module outside the Windows directory (those are counted), at the first menu frame (or at once when no hooks go in); changed sites are the patch lines.
+  Done 2026-11-30: `[COOP] module:` per module outside the Windows directory (those are counted), at the log's start, then each as it loads up to the first menu frame; changed sites are the patch lines.
 - [x] **Opus** Entry detours move to their call sites (2026-11-30): `patch::Hook` scans the exe file for every reference to the
   function; only `call`/`jmp rel32` (at most 8) and data pointers (vtable slots) means those are taken and the entry stays
   the original's; a conditional/short jump, an absolute reference in code, more callers, or a site another mod (or another

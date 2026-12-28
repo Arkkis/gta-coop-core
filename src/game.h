@@ -6,7 +6,9 @@
 
 // ---- the core gives
 void Log(const char *fmt, ...);
-void LogModules(void);	// once: every other module in the process (other mods, wrappers), for compatibility reports
+// every other module in the process (other mods, wrappers), for crash and compatibility reports: the ones there now, then each as it loads
+void LogModulesStart(void);
+void LogModulesEnd(void);	// once, at the first menu frame: any not named yet, how many there are; no more are named after it
 void CoreFrame(void);	// once per game frame, from the game's frame hook
 void CoreBeat(void);	// once per turn of the main loop, menus too (the game's timer update): the hang watch's heartbeat
 // each game frame, from the game's frame: a co-op session is on (hosting, joining or linked), so the game runs on while its window is in

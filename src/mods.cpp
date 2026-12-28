@@ -4,6 +4,7 @@
 #include <psapi.h>
 #include <stdio.h>
 #include <string.h>
+#include <string>
 #include "patch.h"
 #include "game.h"
 #include "coop_rules.h"
@@ -27,32 +28,87 @@ OtherModulePath(HMODULE mod, HMODULE self, char *path)
 	return mod != GetModuleHandleA(nullptr) && mod != self && GetModuleFileNameA(mod, path, MAX_PATH);
 }
 
-// every module but the exe and this one, once: those in the Windows directory are counted, not named (Wine's builtins sit there too)
-void LogModules(void)
+// The log's list of modules, each named once, by path. Those in the Windows directory are not named (Wine's builtins sit there too).
+static std::string namedModules;	// "\n<path>\n" of each; changed under the loader's lock, or once no notification can come
+static bool
+NameModule(const char *path)
 {
-	static bool said;
-	if(said) return;
-	said = true;
+	char win[MAX_PATH];
+	UINT winLen = GetWindowsDirectoryA(win, sizeof(win));
+	if(winLen && !_strnicmp(path, win, winLen)) return false;
+	std::string key = std::string("\n") + path + "\n";
+	if(namedModules.find(key) == std::string::npos){
+		namedModules += key;
+		Log("[COOP] module: %s", path);
+	}
+	return true;
+}
+
+// Names every module but the exe and this one; how many were beside the game and of Windows. False when they cannot be listed.
+static bool
+NameModules(int *other, int *system)
+{
 	HMODULE mods[MAX_MODULES], self;
-	int n = ListModules(mods, &self, (const void *)&LogModules);
+	int n = ListModules(mods, &self, (const void *)&NameModules);
 	if(n < 0){
 		Log("[COOP] modules: cannot be listed");
-		return;
+		return false;
 	}
-	char win[MAX_PATH];
-	UINT wl = GetWindowsDirectoryA(win, sizeof(win));
-	int system = 0, other = 0;
+	*other = *system = 0;
 	for(int i = 0; i < n; i++){
 		char path[MAX_PATH];
-		if(!OtherModulePath(mods[i], self, path)) continue;
-		if(wl && !_strnicmp(path, win, wl)){
-			system++;
-			continue;
-		}
-		Log("[COOP] module: %s", path);
-		other++;
+		if(OtherModulePath(mods[i], self, path)) NameModule(path) ? ++*other : ++*system;
 	}
-	Log("[COOP] modules: %d beside the game and co-op listed above, %d of Windows", other, system);
+	return true;
+}
+
+// ntdll's notice of a module being loaded, before its DllMain runs: a mod that crashes in there is named too. Not in the SDK's headers.
+struct LoadedName
+{
+	USHORT length, maxLength;	// in bytes
+	const wchar_t *text;
+};
+struct LoadedData
+{
+	ULONG flags;
+	const LoadedName *path, *name;
+	void *base;
+	ULONG size;
+};
+typedef void (CALLBACK *LoadedFn)(ULONG reason, const LoadedData *data, void *context);
+static void *loadCookie;
+static void CALLBACK
+ModuleLoaded(ULONG reason, const LoadedData *data, void *)
+{
+	if(reason != 1) return;	// 1 loaded, 2 unloaded
+	char path[MAX_PATH];
+	int n = WideCharToMultiByte(CP_ACP, 0, data->path->text, data->path->length / 2, path, sizeof(path) - 1, nullptr, nullptr);
+	path[n] = 0;
+	// the sound system tries every driver of its own folder and drops most again: the game's files, not mods
+	char lower[MAX_PATH];
+	snprintf(lower, sizeof(lower), "%s", path);
+	CharLowerA(lower);
+	if(n && !strstr(lower, "\\mss\\")) NameModule(path);
+}
+
+void
+LogModulesStart(void)
+{
+	int other, system;
+	NameModules(&other, &system);
+	typedef LONG (NTAPI *RegisterFn)(ULONG, LoadedFn, void *, void **);
+	RegisterFn reg = (RegisterFn)GetProcAddress(GetModuleHandleA("ntdll.dll"), "LdrRegisterDllNotification");
+	if(reg) reg(0, ModuleLoaded, nullptr, &loadCookie);	// without it the later ones are named at the menu
+}
+
+void
+LogModulesEnd(void)
+{
+	typedef LONG (NTAPI *UnregisterFn)(void *);
+	UnregisterFn unreg = (UnregisterFn)GetProcAddress(GetModuleHandleA("ntdll.dll"), "LdrUnregisterDllNotification");
+	if(unreg && loadCookie) unreg(loadCookie);
+	int other, system;
+	if(NameModules(&other, &system)) Log("[COOP] modules: %d beside the game and co-op listed above, %d of Windows", other, system);
 }
 
 // The mods this game runs, for the co-op check that both players run the same (coop_net.cpp ApplyMods): every module loaded from the game's

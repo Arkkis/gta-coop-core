@@ -95,17 +95,16 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 	if(logFile) setvbuf(logFile, nullptr, _IOFBF, 1 << 16);
 	// traffic, 200 lines a second) held frames 60-110 ms (ride_guest_drives_traffic); the hang watch flushes it 4 times a second, Log at once
 	int b = ExeBuild();
+	// first of all, for a crash before the menu: what a report needs to be read at all (coop_crashreport.cpp takes both from here)
+	Log("[COOP] version " COOP_VERSION ", build %s %s", __DATE__, __TIME__);
 	Log("[COOP] asi loaded into %s %s", gameInfo.name, ExeBuildName(b));
+	LogModulesStart();
 	UpdateStart();	// whatever the build: a newer release may know this one
 	if(b) CrashWatchStart(path);
-	if(!b){
-		Log("[COOP] no hooks placed: this exe is not a known build");
-		LogModules();
-	}
+	if(!b) Log("[COOP] no hooks placed: this exe is not a known build");
 	else if(GameHooks(b)){
 		CoreTestStart();
 		Log("[COOP] hooks placed");
 	}
-	else LogModules();
 	return TRUE;
 }

@@ -353,6 +353,17 @@ FirstAfter(const std::vector<std::string> &lines, const char *lead, const char *
 	return "";
 }
 
+// "version V, build D T", from the log's first line; a log of 0.22.2 or older has it only in the line the game's start writes, with
+// ", N ms after the process started" behind it
+static std::string
+PluginVersion(const std::vector<std::string> &lines)
+{
+	std::string version = FirstAfter(lines, "[COOP] version ", nullptr);
+	if(!version.empty()) return "version " + version;
+	version = FirstAfter(lines, "[COOP] log started, ", " ms after");
+	return version.substr(0, version.rfind(", "));
+}
+
 static void
 AddLine(std::string &report, std::string line, const CoopCrashScrub &scrub)
 {
@@ -428,9 +439,7 @@ CoopCrashReportMake(const char *log, int end, bool haveExitCode, uint32_t exitCo
 	AddLine(report, text, all);
 	AddLine(report, std::string("system: ") + (system ? system : "?"), all);
 	AddLine(report, "game: " + FirstAfter(lines, "[COOP] asi loaded into ", nullptr), all);
-	std::string plugin = FirstAfter(lines, "[COOP] log started, ", " ms after");	// "version V, build D T, N": the time since start goes
-	size_t cut = plugin.rfind(", ");
-	AddLine(report, "plugin: " + (cut == std::string::npos ? plugin : plugin.substr(0, cut)), all);
+	AddLine(report, "plugin: " + PluginVersion(lines), all);
 	AddLine(report, "other mods: " + ModNames(lines), all);
 	report += "--- crash and hang lines\n";
 	int said = 0;
@@ -451,9 +460,7 @@ CoopBugReportMake(const char *log, const char *id, const char *side, const char 
 	AddLine(report, std::string("side: ") + (side ? side : "?"), all);
 	AddLine(report, std::string("system: ") + (system ? system : "?"), all);
 	AddLine(report, "game: " + FirstAfter(lines, "[COOP] asi loaded into ", nullptr), all);
-	std::string plugin = FirstAfter(lines, "[COOP] log started, ", " ms after");
-	size_t cut = plugin.rfind(", ");
-	AddLine(report, "plugin: " + (cut == std::string::npos ? plugin : plugin.substr(0, cut)), all);
+	AddLine(report, "plugin: " + PluginVersion(lines), all);
 	AddLine(report, "other mods: " + ModNames(lines), all);
 	if(note && *note){
 		report += "--- the player's note\n";

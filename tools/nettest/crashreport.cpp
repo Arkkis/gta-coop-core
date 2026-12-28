@@ -116,6 +116,11 @@ TestReport(void)
 	CHECK(r.find("game: GTA Vice City 1.0\n") != std::string::npos, "game");
 	CHECK(r.find("plugin: version 0.12.0, build Dec  4 2026 23:32:26\n") != std::string::npos, "plugin");
 	CHECK(r.find("other mods: rainbomizer.asi d3d8.dll\n") != std::string::npos, "mods");
+	// a crash before the menu: only the log's first lines
+	std::string early = CoopCrashReportMake("[COOP] version 0.23.0, build Dec 28 2026 16:00:00\n[COOP] asi loaded into GTA Vice City 1.0\n"
+		"[COOP] module: C:\\vc\\d3d8.dll\n[COOP] CRASH c0000005 at 0065ca49\n", CRASHEND_CRASH, false, 0, "x", Machine());
+	CHECK(early.find("game: GTA Vice City 1.0\nplugin: version 0.23.0, build Dec 28 2026 16:00:00\nother mods: d3d8.dll\n") != std::string::npos,
+		"before the menu: %s", early.c_str());
 	CHECK(r.find("--- crash and hang lines\n[COOP] CRASH c0000005 at 00638341 stack: <ip>\n") != std::string::npos, "crash lines");
 	CHECK(r.find("--- the log\n") != std::string::npos && r.find("frame line 0\n") != std::string::npos
 		&& r.find("frame line 199\n") != std::string::npos, "the whole log");

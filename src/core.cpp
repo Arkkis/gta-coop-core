@@ -436,7 +436,7 @@ CoreMenuFrame(void)
 	// here, not in DllMain: the plugins loaded after us are in too
 	if(++menuFrames == 1){
 		Log("[COOP] in the menu");
-		LogModules();
+		LogModulesEnd();
 		GameMenuPageHooks();
 	}
 	// test only: the front-end frame the page's row is picked at (a screenshot of the page wants longer)
