@@ -215,7 +215,7 @@
 	// command by TextForScript: 0 both, 1 the host's alone, 2 the guest's): a story mission's stars are both players', a place's script
 	// (the police station desk, a shop robbery) only the player's who walked in; the host behind the station desk gave the guest two stars
 	case OP_ALTER_WANTED_LEVEL:
-		if(P[0] == 0 && CCoop::textFor != 1) CCoop::SensorWanted(SENSOR_WANTED_LEVEL, CCoop::GuestWantedRestore(P[1]));
+		if(P[0] == 0 && CCoop::textFor != 1) CCoop::SensorWanted(SENSOR_WANTED_LEVEL, P[1]);
 		break;
 	case OP_ALTER_WANTED_LEVEL_NO_DROP:
 		if(P[0] == 0 && CCoop::textFor != 1) CCoop::SensorWanted(SENSOR_WANTED_NODROP, P[1]);

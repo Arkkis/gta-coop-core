@@ -107,17 +107,26 @@ SwapTo(int c)
 int CoopMultiCur(void) { return cur; }
 
 void
-CoopMultiEach(void (*f)(const CVector &at), const CVector &at)
+CoopMultiWith(int c, void (*f)(void))
+{
+	int was = cur;
+	if(c < count) SwapTo(c);
+	f();
+	if(count) SwapTo(was);
+}
+
+void
+CoopMultiEach(void (*f)(const void *arg), const void *arg)
 {
 	int was = cur;
 	if(count > 1)
 		for(int i = 0; i < count; i++){
 			if(i == was || !seen[i].linked) continue;
 			SwapTo(i);
-			f(at);
+			f(arg);
 		}
 	SwapTo(was);
-	f(at);
+	f(arg);
 }
 
 bool

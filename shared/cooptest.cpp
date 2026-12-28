@@ -82,10 +82,19 @@ AutoReady(void)	// COOP_AUTO_AFTER=<ms>: host or join that long after this game 
 	return !d || (int32)(NowMs() - settledAt) >= atoi(d);
 }
 
+// COOP_STEPGUEST=n (host, more than one guest): the guest the steps are played with, 1 the first; the test's time starts with it
+int
+StepGuest(void)
+{
+	static const char *e = TestEnv("COOP_STEPGUEST");
+	return e ? atoi(e) - 1 : 0;
+}
+
 // both players linked, in the world and past their own placement frames: the start of "+N" timing
 void
 BothPlaced(void)
 {
+	if(isHost && CoopMultiCur() != StepGuest()) return;
 	if(!readyMs && remoteReady && BothInWorld() && LocalPlaced()){
 		readyMs = NowMs();
 		printf("[COOP] test: both players placed at wall %u (frame %d), %u ms after the process started\n",

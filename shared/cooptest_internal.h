@@ -91,6 +91,7 @@ extern bool localSettled;	// this game's own new game is past the skipped intro 
 // cooptest_steps.cpp: the COOP_STEPS verbs
 extern int scriptOrderN;
 void AutoPlay(void);
+int StepGuest(void);	// host: whose variables the steps run with (COOP_STEPGUEST)
 void Steps(void);
 struct ScriptOrder { int32 ped, veh; bool host, done; };	// style-ok: multi-statement: a four-field record
 extern ScriptOrder scriptOrder[4];	// the scriptdriver/scriptpassenger steps' peds, by handle

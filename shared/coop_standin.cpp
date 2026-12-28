@@ -1023,8 +1023,8 @@ ShareWanted(void)
 	wasSame = same;
 }
 
-void
-CCoop::SensorWanted(int what, int value)
+static void
+SensorWantedOne(int what, int value)
 {
 	if(!host.sensor || !host.sensor->m_pWanted) return;
 	PlayerPush(host.sensor, PS_PED);
@@ -1047,11 +1047,29 @@ CCoop::SensorWanted(int what, int value)
 	printf("[COOP] script wanted command %d (%d) for the guest: level now %d\n", what, value, w->GetWantedLevel());
 }
 
+// a story mission's wanted command is every guest's; one from the script of a single guest's visit or job (textFor 2) is that guest's
+static void
+EachWanted(void (*f)(const void *arg), const void *arg)
+{
+	if(CCoop::textFor == 2) f(arg);
+	else CoopMultiEach(f, arg);
+}
+
+void
+CCoop::SensorWanted(int what, int value)
+{
+	int a[2] = { what, value };
+	EachWanted([](const void *arg){
+		const int *a = (const int*)arg;
+		SensorWantedOne(a[0], a[0] == SENSOR_WANTED_LEVEL ? GuestWantedRestore(a[1]) : a[1]);
+	}, a);
+}
+
 // STORE_WANTED_LEVEL, CLEAR_WANTED_LEVEL for a scene, ALTER_WANTED_LEVEL back to the stored value. The clear and the alter reach the
 // stand-in too, so the guest would come back with the host's old stars instead of its own
 static int storedHostWanted = -1, storedGuestWanted;
-void
-CCoop::GuestWantedStored(int hostLevel)
+static void
+WantedStoredOne(int hostLevel)
 {
 	if(!host.sensor || !host.sensor->m_pWanted){
 		storedHostWanted = -1;
@@ -1060,6 +1078,12 @@ CCoop::GuestWantedStored(int hostLevel)
 	storedHostWanted = hostLevel;
 	storedGuestWanted = host.sensor->m_pWanted->GetWantedLevel();
 	printf("[COOP] script stores the wanted level: host %d, guest %d kept\n", hostLevel, storedGuestWanted);
+}
+
+void
+CCoop::GuestWantedStored(int hostLevel)
+{
+	EachWanted([](const void *arg){ WantedStoredOne(*(const int*)arg); }, &hostLevel);
 }
 
 int
@@ -1074,9 +1098,11 @@ CCoop::GuestWantedRestore(int value)
 void
 CCoop::ClearGuestWanted(void)
 {
-	if(!host.sensor || !host.sensor->m_pWanted || host.sensor->m_pWanted->GetWantedLevel() == 0) return;
-	SetSensorWanted(0);
-	printf("[COOP] script cleared the wanted level: the guest's too\n");
+	EachWanted([](const void*){
+		if(!host.sensor || !host.sensor->m_pWanted || host.sensor->m_pWanted->GetWantedLevel() == 0) return;
+		SetSensorWanted(0);
+		printf("[COOP] script cleared the wanted level: the guest's too\n");
+	}, nil);
 }
 
 // host: side missions (taxi, paramedic, firefighter, vigilante: scripts 11-14 on the side-mission key; off-road and Mayhem, 7-10, on
@@ -1629,7 +1655,7 @@ static uint32 sentAt;
 void
 CCoop::ScriptMovesHost(const CVector &pos)
 {
-	CoopMultiEach(ScriptMovesHostFor, pos);
+	CoopMultiEach([](const void *at){ ScriptMovesHostFor(*(const CVector*)at); }, &pos);
 }
 
 // the guests stand round the host, not in one spot: the second player where the only guest always went, the third on the host's other side,

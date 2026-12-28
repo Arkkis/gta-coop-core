@@ -241,7 +241,7 @@ Hook_Steps(void)
 	// test only: COOP_STEPS, before this frame's packet goes out (COOP_SOLO: a game nobody joins, once it is placed)
 	if(getenv("COOP_SOLO") ? readyMs != 0 : isHost ? coopState == COOP_LINKED : guest.guestActive){
 		SettleTp(false);
-		Steps();
+		CoopMultiWith(isHost ? StepGuest() : 0, Steps);
 	}
 	return false;
 }

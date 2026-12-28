@@ -25,8 +25,9 @@ bool CoopMultiPlayerBlip(int slot);	// a player's own radar blip (coop_peers.cpp
 int CoopMultiLook(int c, struct PlayerLook &p);	// the host: guest c as its own link last told, 0 when it is not in
 int CoopMultiCount(void);	// guests this host takes
 int CoopGuestNum(void);	// the player number of the guest in (host) or of this one (guest): 2 and up
-void CoopMultiEach(void (*f)(const CVector &at), const CVector &at);	// host, in a script command: f with every linked guest's variables in
+void CoopMultiEach(void (*f)(const void *arg), const void *arg);	// host, in a script command: f with every linked guest's variables in
 int CoopMultiCur(void);	// the guest whose variables are in
+void CoopMultiWith(int c, void (*f)(void));	// f with guest c's variables in
 bool CoopMultiIsProxy(CEntity *e);	// any guest's avatar
 bool CoopMultiIsSensor(CEntity *e);	// any guest's stand-in
 bool CoopMultiOtherHit(CEntity *victim, CEntity *by, int weapon, float damage, int piece, int dir);	// a hit on another guest's avatar: kept for it
