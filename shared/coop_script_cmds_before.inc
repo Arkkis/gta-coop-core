@@ -63,7 +63,8 @@
 	case OP_WARP_PLAYER_FROM_CAR_TO_COORD: {
 		CPlayerPed *ped = CWorld::Players[P[0]].m_pPed;
 		CVector pos = Ground(P + 1);
-		if(ped->InVehicle() && ped->m_pMyVehicle) CCoop::ScriptTakesDriverSeat(ped->m_pMyVehicle);
+		// (an interior door takes in its own player alone: the host off the pillion, the guest rides on)
+		if(ped->InVehicle() && ped->m_pMyVehicle && !CCoop::DoorScript()) CCoop::ScriptTakesDriverSeat(ped->m_pMyVehicle);
 		CCoop::ScriptWarpsFromCar(pos);
 		CCoop::ScriptMovesHost(pos);
 		break;
