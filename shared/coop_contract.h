@@ -144,6 +144,9 @@ bool CoopCanExitCar(class CVehicle *v);	// a ped may leave this vehicle now
 bool CoopFirstPersonAimAnim(int w, int &id, int &group, int &ms);
 int CoopGait(int ms);	// a move state's gait: 0 idle, 1 walk, 2 run, 3 sprint, -1 none
 bool CoopHeliModel(int m);	// a model made as a helicopter
+// host: a police heli's searchlight (where it points in the world, how bright 0..1) and a bit for each rope that hangs from it
+void GameHeliState(class CVehicle *heli, float &x, float &y, float &bright, uint8 &ropes);
+bool GameOnRope(class CPed *p);	// a SWAT man still coming down a rope
 bool CoopIsCraneHook(class CEntity *e);	// a crane's hook (it moves with its crane)
 eLevelName CoopLevelAt(const class CVector &pos);	// the level a point lies in
 int CoopLogState(int s);	// a ped state as the logs print it (III's numbers)

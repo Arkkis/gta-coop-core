@@ -18,8 +18,9 @@
 // the engine's time step: move speeds are metres per 20 ms step, so x COOP_STEPS_PER_S is metres a second and an age in ms / COOP_STEP_MS is steps
 #define COOP_STEP_MS 20.0f
 #define COOP_CAR_DOOR_MASK 0xF	// every door of COOP_CAR_DOORS
-// gunLR/gunUD (CoopPacket, NpcVeh) carry one of three things by what the car is, in thousandths: a gun car's turret or cannon angles, a
-// bike's lean (gunLR), a plain car's bonnet and boot open ratios (gunLR bonnet, gunUD boot)
+// gunLR/gunUD (CoopPacket, NpcVeh) carry one of four things by what the vehicle is: in thousandths a gun car's turret or cannon angles, a
+// bike's lean (gunLR), a plain car's bonnet and boot open ratios (gunLR bonnet, gunUD boot); in centimetres where a police heli's
+// searchlight points, from the heli (gunLR x, gunUD y)
 #define COOP_TURRET_LR(v) ((v).gunLR/COOP_GUN_SCALE)
 #define COOP_TURRET_UD(v) ((v).gunUD/COOP_GUN_SCALE)
 #define COOP_BIKE_LEAN(v) ((v).gunLR/COOP_GUN_SCALE)
@@ -28,6 +29,12 @@
 #define COOP_SET_TURRET_LR(v, a) ((v).gunLR = (a)*COOP_GUN_SCALE)
 #define COOP_SET_TURRET_UD(v, a) ((v).gunUD = (a)*COOP_GUN_SCALE)
 #define COOP_SET_BIKE_LEAN(v, a) ((v).gunLR = (a)*COOP_GUN_SCALE)
+#define COOP_HELI_LIGHT_SCALE 100.0f
+#define COOP_HELI_LIGHT_MAX 32767.0f
+// a police heli's cannonOn: a bit for each rope that hangs from it, and above them how bright its searchlight is
+#define COOP_HELI_ROPES 0xF
+#define COOP_HELI_BRIGHT_SHIFT 4
+#define COOP_HELI_BRIGHT_MAX 15
 #define COOP_DOOR_RATIO_WIRE(r) ((int)((r)*COOP_GUN_SCALE))
 #define COOP_STEPS_PER_S 50.0f
 #define COOP_RUNOVER_MIN_MS 3.0f	// metres a second: below it a car only pushes a ped or is blocked by it, on both sides
@@ -609,6 +616,7 @@ enum {
 	OWN_BURNING,
 	OWN_ON_CALL,	// its destination does not travel
 	OWN_POLICE_CHASE,	// a police car in the host's chase
+	OWN_ON_ROPE,	// a SWAT man in the air: his rope is the host's
 	OWN_REASONS
 };
 void RestoreMapObject(CObject *o);

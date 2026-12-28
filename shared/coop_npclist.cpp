@@ -565,6 +565,51 @@ ApplyLidsAndGun(MirrorVeh *m, const NpcVeh &nv, bool iDrive)
 	}	// Rhino turret, fire truck cannon: the host's angles unless this player works them
 }
 
+// host: a police heli's searchlight and ropes into the fields a heli has no other use for
+static void
+FillHeli(NpcVeh &e, CVehicle *v)
+{
+	float x = 0.0f, y = 0.0f, bright = 0.0f;
+	uint8 ropes = 0;
+	GameHeliState(v, x, y, bright, ropes);
+	CVector at = v->GetPosition();
+	e.gunLR = Clamp((x - at.x)*COOP_HELI_LIGHT_SCALE, -COOP_HELI_LIGHT_MAX, COOP_HELI_LIGHT_MAX);
+	e.gunUD = Clamp((y - at.y)*COOP_HELI_LIGHT_SCALE, -COOP_HELI_LIGHT_MAX, COOP_HELI_LIGHT_MAX);
+	int level = Clamp(bright, 0.0f, 1.0f)*COOP_HELI_BRIGHT_MAX + 0.5f;
+	e.cannonOn = (ropes & COOP_HELI_ROPES) | level << COOP_HELI_BRIGHT_SHIFT;
+}
+
+// guest: the host's searchlight and ropes, kept for this heli's own step (MirrorHeliLight, MirrorHeliRopes)
+static void
+ApplyHeli(MirrorVeh *m, const NpcVeh &nv)
+{
+	m->lightX = nv.x + nv.gunLR/COOP_HELI_LIGHT_SCALE;
+	m->lightY = nv.y + nv.gunUD/COOP_HELI_LIGHT_SCALE;
+	m->lightOn = (float)(nv.cannonOn >> COOP_HELI_BRIGHT_SHIFT)/COOP_HELI_BRIGHT_MAX;
+	uint8 ropes = nv.cannonOn & COOP_HELI_ROPES;
+	if(ropes != m->ropes) printf("[COOP] mirror heli %d ropes %x (the host's)\n", m->id, ropes);
+	m->ropes = ropes;
+}
+
+void
+CCoop::MirrorHeliLight(CVehicle *heli, float &x, float &y, float &bright)
+{
+	MirrorVeh *m = FindMirrorVeh(heli);
+	if(!m) return;
+	// the light glides over the gap between two lists; one that was dark starts where the host's is
+	float k = bright > 0.0f ? Min(1.0f, 0.3f*CTimer::GetTimeStep()) : 1.0f;
+	x += (m->lightX - x)*k;
+	y += (m->lightY - y)*k;
+	bright = m->lightOn;
+}
+
+uint8
+CCoop::MirrorHeliRopes(CVehicle *heli)
+{
+	MirrorVeh *m = FindMirrorVeh(heli);
+	return m ? m->ropes : 0;
+}
+
 // guest: what a mirror vehicle does besides moving: steering, a bike's lean, engine, radio, gunner, lids or turret, cannon, door lock,
 // alarm (the car this guest drives keeps its own engine, station and steering)
 static void
@@ -602,8 +647,11 @@ ApplyVehFlags(MirrorVeh *m, const NpcVeh &nv, bool created)
 	m->guestGunner = (nv.vflags & NVF_GUNNER) != 0;
 	m->hostDrives = (nv.vflags & NVF_HOSTDRIVES) != 0;
 	ApplyLidsAndGun(m, nv, iDrive);
-	if(m->cannon != (nv.cannonOn != 0) && coopAudit) printf("[COOP] mirror %d cannon %s\n", m->id, nv.cannonOn ? "on" : "off");
-	m->cannon = nv.cannonOn != 0;
+	if(CoopHeliModel(nv.model)) ApplyHeli(m, nv);
+	else{
+		if(m->cannon != (nv.cannonOn != 0) && coopAudit) printf("[COOP] mirror %d cannon %s\n", m->id, nv.cannonOn ? "on" : "off");
+		m->cannon = nv.cannonOn != 0;
+	}
 	m->veh->m_nDoorLock = (eCarLock)nv.lock;
 	if((nv.vflags & NVF_ALARM) && m->veh->m_nAlarmState <= 0) printf("[COOP] the alarm of %d rings (the host's)\n", m->id);
 	if(nv.vflags & NVF_ALARM) m->veh->m_nAlarmState = 2000;
@@ -1323,10 +1371,10 @@ FillNpcPed(CPed *p, NpcPed &e)
 	e.health = (uint8)Clamp(p->m_fHealth, 0.0f, 255.0f);
 	CoopHost::OwnedEnt *o = isHost ? FindOwnedPed(p) : nil;
 	e.owner = isHost ? (o ? 1 : 0) : 1;
-	// never granted (a mission ped, a player's): the guest does not ask
+	// never granted (a mission ped, a player's), or not before he lands: the guest does not ask
 	if(isHost && !o){
 		int why = OwnRefusal(e.id, false);
-		if(why == OWN_MISSION_ENTITY || why == OWN_PLAYER_SIDE) e.owner = 2;
+		if(why == OWN_MISSION_ENTITY || why == OWN_PLAYER_SIDE || why == OWN_ON_ROPE) e.owner = 2;
 	}
 	e.ownerSeq = o ? o->seq : 0;
 }
@@ -1373,6 +1421,7 @@ FillNpcVeh(CVehicle *v, NpcVeh &e)
 	e.gunLR = e.gunUD = 0;
 	e.cannonOn = 0;
 	if(v->IsBike()) COOP_SET_BIKE_LEAN(e, CoopBikeLeanAngle(v));
+	if(CoopHeliModel(v->GetModelIndex())) FillHeli(e, v);
 	if(v->IsCar()){	// turret / cannon angles; a fire truck's spray is on while its cannon has live segments
 		CAutomobile *a = (CAutomobile*)v;
 		COOP_SET_TURRET_LR(e, a->m_fCarGunLR);

@@ -328,8 +328,9 @@ struct NpcVeh
 	// script drives the guest's car here (the guest places it from every list), 128 the game's own bit (CoopVehGameBit; VC: a heli a script
 	// sent crashing down, smoking)
 	uint8 vflags;
-	uint8 cannonOn;	// a fire truck spraying
-	// a bike: gunLR is its m_fLeanLRAngle in thousandths; Rhino turret / fire truck cannon angles, thousandths of a radian
+	uint8 cannonOn;	// a fire truck spraying; a police heli: its ropes and how bright its searchlight is (COOP_HELI_ROPES)
+	// a bike: gunLR is its m_fLeanLRAngle in thousandths; Rhino turret / fire truck cannon angles, thousandths of a radian; a police
+	// heli: where its searchlight points, centimetres from the heli
 	int16 gunLR, gunUD;
 	int32 colours;
 	float mat[9];

@@ -108,6 +108,8 @@ struct MirrorVeh {
 	uint32 hostNearerSince;
 	float lean;
 	uint8 drawnLow;
+	float lightX, lightY, lightOn;	// a police heli's searchlight in the host's last list: where it points, how bright (0..1)
+	uint8 ropes;	// a bit for each rope that hangs from the host's heli
 };
 
 // host, SendWorld: what an object (by pool slot) was last sent to the guest as: the partial list carries only what differs

@@ -50,7 +50,8 @@ static const char *OwnWhy(int code) {
 		"seated or entering a car",
 		"burning",
 		"on a call (its destination does not travel)",
-		"a police car in the host's chase" };
+		"a police car in the host's chase",
+		"coming down a rope" };
 	static_assert(sizeof(w)/sizeof(*w) == OWN_REASONS, "OwnWhy has a line for every OwnRefusal code");
 	return w[code];
 }
@@ -178,6 +179,8 @@ OwnRefusal(int32 id, bool isVeh)
 			for(int i = 0; i < NUM_FIRES; i++)
 				if(gFireManager.m_aFires[i].m_bIsOngoing) return OWN_ON_CALL;
 	}
+	// taken in the air, the guest's engine would drop him where he hung
+	if(GameOnRope(p)) return OWN_ON_ROPE;
 	if(p->DyingOrDead()) return OWN_PLAYER_SIDE;	// dead here: granted, the guest's live copy stood it up again
 	int peds = 0;
 	for(int i = 0; i < host.numOwned; i++) peds += !host.owned[i].isVeh;

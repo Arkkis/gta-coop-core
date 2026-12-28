@@ -43,6 +43,9 @@ public:
 	static void ScriptHidPlayer(bool hidden) { playerHidden = hidden; CutEvent(CUT_PLAYER_VISIBLE, hidden); }	// host, from SET_PLAYER_VISIBLE of player 0
 	static bool IsMirror(class CEntity *e);	// guest: a copy of a host-world vehicle
 	static bool IsMirrorPed(class CEntity *e);	// guest: a copy of a host-world ped
+	// guest: the searchlight of a mirrored police heli as the host has it, written over what this game's own step made of it
+	static void MirrorHeliLight(class CVehicle *heli, float &x, float &y, float &bright);
+	static uint8 MirrorHeliRopes(class CVehicle *heli);	// guest: a bit for each rope that hangs from the host's heli
 	// the other player's avatar only looks like it shoots; the damage comes from hit events
 	static bool IsAvatarHarmless(class CEntity *attacker);
 	static bool IsQuiet(void);	// test runs: no pedestrian or traffic spawning, no police
