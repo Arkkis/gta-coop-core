@@ -1,6 +1,7 @@
 // What the host's script did, replayed on the guest: cutscenes, on-screen text, garages, blips, stats and saves.
 #include <algorithm>
 #include "coop_internal.h"
+#include "coop_multi.h"
 #include "Restart.h"
 #include "Cranes.h"
 #include "MusicManager.h"
@@ -71,7 +72,7 @@ GuestMessage(tMessage &shared, tMessage &own, uint32 now)
 	auto live = [&](tMessage &m){
 		return m.m_pText && (int32)(m.m_nTime - (now - m.m_nStartTime)) > 0;
 	};
-	bool a = live(shared) && CoopTextForGuest(shared.m_nCoopFor), b = live(own);
+	bool a = live(shared) && CoopTextForGuest(shared.m_nCoopFor, 2 + CoopMultiCur()), b = live(own);
 	if(a && b) return (int32)(own.m_nStartTime - shared.m_nStartTime) >= 0 ? &own : &shared;
 	return b ? &own : a ? &shared : nil;
 }
@@ -145,7 +146,7 @@ AddHelpText(TextEntry *ent, int n)
 		e.quick = own.quick;
 		TextOut(e, own.text);
 		e.id = TextId(own.seq, e.text);
-	}else if(CHud::m_HelpMessage[0] && CHud::m_HelpFor != 1 && n < COOP_TEXT_CHANNELS){
+	}else if(CHud::m_HelpMessage[0] && CoopTextForGuest(CHud::m_HelpFor, 2 + CoopMultiCur()) && n < COOP_TEXT_CHANNELS){
 		TextEntry &e = ent[n++];
 		memset(&e, 0, sizeof(e));
 		// flag: it stays until cleared
@@ -542,6 +543,7 @@ LoadWeaponModel(int model)
 }
 
 static CutEv cutRing[COOP_CUT_RING];
+static uint8 cutFor[COOP_CUT_RING];	// the one guest it is for: its context + 1, 0 every guest
 static uint32 cutTime[COOP_CUT_RING], cutSeq, cutClearSeq, cutLoadSeq;
 // the guest's ack last logged as fallen behind the ring (once per stall)
 static uint32 cutWrapLogged;
@@ -687,6 +689,7 @@ CCoop::CutEvent(int type, int a, int id, int id2, const CVector *v, const char *
 	}
 	e.col = col;
 	cutTime[(cutSeq - 1) % COOP_CUT_RING] = NowMs();
+	cutFor[(cutSeq - 1) % COOP_CUT_RING] = IsHostLinked() && GuestScript() ? CoopMultiCur() + 1 : 0;
 	if(type == CUT_LOAD_CUTSCENE) cutLoadSeq = cutSeq;
 	// the guest wears it once it replays this
 	if(type == 15 && name && IsHostLinked()){
@@ -767,6 +770,7 @@ SendCut(bool full)
 	for(uint32 q = oldest; q <= cutSeq; q++){	// oldest first
 		int i = (q - 1) % COOP_CUT_RING;
 		if(q <= from) continue;
+		if(cutFor[i] && cutFor[i] != CoopMultiCur() + 1) continue;	// another guest's
 		int ty = cutRing[i].type;
 		// 130: a police scanner report, 131: projectiles destroyed, 180/181: a lightning burst
 		// 30-32: script textures, kept

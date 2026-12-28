@@ -92,9 +92,9 @@ CoopPartTagRead(uint16 tag, int &part, int &parts, uint8 &round)
 bool CoopPartsComplete(uint8 &got, int part, int parts);
 // a message tagged for the host alone (1) is not sent
 inline bool
-CoopTextForGuest(int coopFor)
+CoopTextForGuest(int coopFor, int me = 2)
 {
-	return coopFor != 1;
+	return coopFor == 0 || coopFor == me;
 }
 // a text of at least shortLen characters, every one under 256, goes one byte a character into the entry's text slot (room bytes): the packed
 // length; 0 when it goes as wide characters (short, or a character over 255). At most wide - 1 characters

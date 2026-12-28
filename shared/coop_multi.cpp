@@ -1,4 +1,4 @@
-// EXPERIMENT: more than one guest (coop_multi.h)
+// More than one guest (coop_multi.h)
 #include "coop_internal.h"
 #include "coop_multi.h"
 
@@ -12,7 +12,7 @@ static int count, cur;
 struct Range { char *at; int len; };
 static Range range[6];
 static int ranges, imageLen;
-struct GuestSeen { bool up, linked; CPed *proxy; int32 proxyRef; CPlayerPed *sensor; CVector at; int numOwned; struct { int32 id; bool isVeh; } owned[COOP_MAX_OWNED]; };
+struct GuestSeen { bool up, linked; CPed *proxy; int32 proxyRef; CPlayerPed *sensor; CVector at; int area; uint32 act; void *side, *side2, *odd; uint32 frame; int sideNum; bool sideGuest; int numOwned; struct { int32 id; bool isVeh; } owned[COOP_MAX_OWNED]; };
 static GuestSeen seen[MULTI_MAX];
 static uint32 sent[MULTI_MAX];	// UDP payload bytes since the last line
 void CoopMultiSent(int bytes) { sent[cur] += bytes; }
@@ -72,9 +72,21 @@ CopyIn(const char *from)
 }
 
 static void
+NoteJobs(void)
+{
+	seen[cur].frame = frames;
+	seen[cur].side = CCoop::sideMission;
+	seen[cur].side2 = CCoop::sideMission2;
+	seen[cur].odd = host.oddJob;
+	seen[cur].sideNum = host.sideNum;
+	seen[cur].sideGuest = host.sideOwnerGuest;
+}
+
+static void
 SwapTo(int c)
 {
 	if(c == cur) return;
+	NoteJobs();
 	double t = Ms();
 	CopyOut(saved[cur]);
 	CopyIn(saved[c]);
@@ -84,6 +96,13 @@ SwapTo(int c)
 }
 
 int CoopMultiCur(void) { return cur; }
+
+int
+CoopMultiBase(void)
+{
+	for(int i = 0; i < count; i++) if(seen[i].linked) return i;
+	return 0;
+}
 
 static void
 Start(void)
@@ -121,6 +140,9 @@ Note(void)
 		g.owned[i].isVeh = host.owned[i].isVeh;
 	}
 	g.at = CVector(remote.x, remote.y, remote.z);
+	g.area = remote.area;
+	g.act = remote.act;
+	NoteJobs();
 }
 
 static bool
@@ -152,6 +174,7 @@ CoopMultiProcess(void)
 {
 	if(!count) Start();
 	double t = Ms();
+	if(count > 1) SwapTo(0);
 	CCoop::Process();
 	if(count == 1) return;
 	TakeKept();
@@ -168,7 +191,7 @@ CoopMultiProcess(void)
 		TakeKept();
 		Note();
 	}
-	SwapTo(0);
+	SwapTo(CoopMultiBase());
 	numHits = 0;
 	workMs += Ms() - t;
 	workFrames++;
@@ -192,6 +215,7 @@ void
 CoopMultiPostWorld(void)
 {
 	double t = Ms();
+	if(count > 1) SwapTo(0);
 	CCoop::PostWorld();
 	for(int i = 1; count > 1 && i < count; i++){
 		if(!seen[i].up) continue;
@@ -199,7 +223,7 @@ CoopMultiPostWorld(void)
 		CCoop::PostWorld();
 		Note();
 	}
-	SwapTo(0);
+	if(count > 1) SwapTo(CoopMultiBase());
 	workMs += Ms() - t;
 }
 
@@ -281,7 +305,7 @@ CoopMultiPassIn(void)
 void
 CoopMultiPassOut(void)
 {
-	if(count > 1) SwapTo(0);
+	if(count > 1) SwapTo(CoopMultiBase());
 }
 
 void
@@ -290,4 +314,222 @@ CoopMultiRelay(const CoopEvent &e)
 	if(count < 2 || relaying || !isHost) return;
 	for(int i = 0; i < count; i++)
 		if(i != cur && seen[i].linked && numRelay[i] < MULTI_EVENTS) relay[i][numRelay[i]++] = e;
+}
+
+// ---------------------------------------------------------------- scripts: any guest passes a check
+// A script on the map (a shop, a contact, a phone) and a side job run in the context of the guest they last named; a story mission is
+// everyone's: it runs in the base context, only what it asks of a player runs in that guest's.
+static int askCtx = -1;	// the guest who would pass the check that just failed
+#define MULTI_KEEP_FRAMES 300	// a map script goes back to the base context so long after its guest last passed a check of it
+
+static struct { int32 id; int ctx; } taken[16];	// pickups the guests took, until their script asks
+static int takenAt;
+
+// HAS_PICKUP_BEEN_COLLECTED: the guest who took it, -1 none
+static int
+TakerOf(CRunningScript *s, uint32 args)
+{
+	s->CollectParameters(&args, 1);
+	for(int i = 0; i < (int)ARRAY_SIZE(taken); i++) if(taken[i].id && taken[i].id == ScriptParams[0]){
+		taken[i].id = 0;
+		return seen[taken[i].ctx].linked ? taken[i].ctx : -1;
+	}
+	return -1;
+}
+
+static bool
+AsksPlayer(int32 cmd)
+{
+	return IsPlayerCheckCommand(cmd) || cmd == COMMAND_STORE_CAR_PLAYER_IS_IN || cmd == COMMAND_STORE_CAR_PLAYER_IS_IN_NO_SAVE
+		|| cmd == 0x010F /* IS_WANTED_LEVEL_GREATER */ || cmd == 0x0D6 /* ANDOR */ || cmd == COMMAND_GOTO_IF_FALSE;
+}
+
+static int
+HomeOf(CRunningScript *s, int32 cmd)
+{
+	NoteJobs();
+	for(int i = 0; i < count; i++)
+		if(seen[i].linked && (s == seen[i].side || s == seen[i].side2 || s == seen[i].odd)) return i;
+	int g = s->m_coop.guestNo;
+	if(g >= count || !seen[g].linked) return CoopMultiBase();
+	if(s->m_bIsMissionScript && s->m_nIp >= SIZE_MAIN_SCRIPT && !AsksPlayer(cmd)) return CoopMultiBase();
+	return g;
+}
+
+// a key of another guest's the command asks about
+static void
+ProbeKey(int32 key)
+{
+	uint32 bit = key == 4 ? COOP_ACT_ANSWER : key == 16 ? COOP_ACT_TRIANGLE : key == 19 || key == 14 ? COOP_ACT_MISSIONKEY : 0;
+	if(!bit || CCoop::GuestShopping()) return;
+	CVehicle *asked = FindPlayerVehicle();
+	if(!asked && host.sensor && host.sensor->bInVehicle) asked = host.sensor->m_pMyVehicle;
+	for(int i = 0; i < count; i++){
+		if(i == cur || !seen[i].linked || !(seen[i].act & bit)) continue;
+		if(bit == COOP_ACT_MISSIONKEY){	// starts the job of the car the check before it found
+			CPlayerPed *p = seen[i].sensor;
+			CVehicle *v = p && p->bInVehicle ? p->m_pMyVehicle : nil;
+			if(!v || !asked || v->GetModelIndex() != asked->GetModelIndex()) continue;
+		}
+		askCtx = i;
+		return;
+	}
+}
+
+void
+CoopMultiProbe(CRunningScript *s, uint32 ip, bool cond, uint16 andOr)
+{
+	if(count < 2 || askCtx >= 0) return;
+	uint32 ipAfter = s->m_nIp;
+	bool condAfter = s->m_bCondResult;
+	uint16 andOrAfter = s->m_nAndOrState;
+	CoopScriptState coop = s->m_coop;
+	void *locate = CCoop::guestLocateScript;
+	for(int i = 0; i < count && askCtx < 0; i++){
+		if(i == cur || !seen[i].linked || !seen[i].sensor) continue;
+		s->m_nIp = ip;
+		s->m_bCondResult = cond;
+		s->m_nAndOrState = andOr;
+		CCoop::CompareBegin();
+		PlayerPush(seen[i].sensor, PS_PED);
+		s->ProcessOneCommandInner();
+		PlayerPop();
+		if(CCoop::GuestCheckPassed()) askCtx = i;
+	}
+	s->m_nIp = ipAfter;
+	s->m_bCondResult = condAfter;
+	s->m_nAndOrState = andOrAfter;
+	s->m_coop = coop;
+	CCoop::guestLocateScript = locate;
+	CCoop::CompareBegin();
+	CCoop::NoteCompare(false);
+}
+
+// a story mission a script launched in one guest's context: everyone's, so the other contexts know of it too
+static void
+ShareLaunch(void)
+{
+	NoteJobs();
+	int from = cur, n = CCoop::lastLaunch;
+	unsigned launches = CCoop::missionLaunches;
+	bool own = CCoop::sideMission || host.oddJob;
+	for(int i = 0; i < count; i++){
+		if(i == from || !seen[i].up) continue;
+		SwapTo(i);
+		CCoop::lastLaunch = n;
+		CCoop::missionLaunches = launches;
+		if(!own){
+			CCoop::missionByGuest = false;	// the cutscene's lead is the host unless the base guest started it
+			CCoop::sideMission = nil;
+			host.oddJob = nil;
+			guestMissionHold = false;
+		}
+	}
+	SwapTo(from);
+}
+
+int8
+CoopMultiCommand(CRunningScript *s, int8 (*body)(CRunningScript*))
+{
+	static int depth;
+	if(count < 2 || !isHost || depth) return body(s);
+	bool any = false;
+	for(int i = 0; i < count; i++) any |= seen[i].linked;
+	if(!any) return body(s);
+	uint32 ip = s->m_nIp, args = ip;
+	bool cond = s->m_bCondResult, notFlag = s->m_bNotFlag;
+	uint16 andOr = s->m_nAndOrState;
+	int32 cmd = (uint16)CTheScripts::Read2BytesFromScript(&args) & 0x7FFF;
+	int taker = cmd == 0x0214 /* HAS_PICKUP_BEEN_COLLECTED */ ? TakerOf(s, args) : -1;
+	if(taker >= 0){
+		s->m_coop.guestNo = taker;
+		s->m_coop.guestOnlyFrame = seen[taker].frame;
+	}
+	SwapTo(taker >= 0 ? taker : HomeOf(s, cmd));
+	bool world = s->m_nIp < SIZE_MAIN_SCRIPT;
+	if(world && s->m_coop.guestNo == cur && cur != CoopMultiBase() && !CCoop::guestOnlyHold && !CCoop::scriptHoldsPlayer
+		&& host.link.shopVisit != s && s != CCoop::sideMission && (uint32)frames - s->m_coop.guestOnlyFrame > MULTI_KEEP_FRAMES)
+		s->m_coop.guestNo = CoopMultiBase();
+	unsigned launches = CCoop::missionLaunches;
+	askCtx = -1;
+	depth++;
+	int8 r = body(s);
+	if(cmd == 0x00E1 /* IS_BUTTON_PRESSED */ && CCoop::GuestCheckFailed()){
+		int32 key[2];
+		memcpy(key, ScriptParams, sizeof(key));
+		if(key[0] == 0) ProbeKey(key[1]);
+	}
+	if(askCtx >= 0){
+		int first = cur, to = askCtx;
+		uint32 ipAfter = s->m_nIp;
+		bool condAfter = s->m_bCondResult, notAfter = s->m_bNotFlag;
+		uint16 andOrAfter = s->m_nAndOrState;
+		CoopScriptState coop = s->m_coop;
+		SwapTo(to);
+		s->m_nIp = ip;
+		s->m_bCondResult = cond;
+		s->m_bNotFlag = notFlag;
+		s->m_nAndOrState = andOr;
+		s->m_coop.stuntTurn = false;
+		CCoop::CompareBegin();
+		int8 r2 = body(s);
+		if(CCoop::GuestCheckPassed()){
+			r = r2;
+			if(coop.guestNo != to) printf("[COOP] %.8s: guest %d passed the check at %d\n", s->m_abScriptName, to + 1, (int)ip);	// always on
+			s->m_coop.guestNo = to;
+			s->m_coop.guestOnlyFrame = frames;
+		}else{
+			s->m_nIp = ipAfter;
+			s->m_bCondResult = condAfter;
+			s->m_bNotFlag = notAfter;
+			s->m_nAndOrState = andOrAfter;
+			s->m_coop = coop;
+			SwapTo(first);
+		}
+		askCtx = -1;
+	}
+	depth--;
+	if(CCoop::missionLaunches != launches) ShareLaunch();
+	return r;
+}
+
+void
+CoopMultiScriptsDone(void)
+{
+	if(count > 1) SwapTo(CoopMultiBase());
+}
+
+bool
+CoopMultiWithGuest(CPed *p, CVehicle *in)
+{
+	for(int i = 0; i < count; i++){
+		CPlayerPed *g = seen[i].sensor;
+		if(i == cur || !seen[i].linked || !g) continue;
+		if(p->m_leader == g || (Live(i) && p->m_leader == seen[i].proxy) || (in && g->bInVehicle && g->m_pMyVehicle == in)) return true;
+	}
+	return false;
+}
+
+bool
+CoopMultiAllNear(const CVector &at, int area, float dist)
+{
+	for(int i = 0; i < count; i++)
+		if(i != cur && seen[i].linked && (seen[i].area != area || (seen[i].at - at).Magnitude() > dist)) return false;
+	return true;
+}
+
+int
+CoopMultiTaxiElsewhere(void)
+{
+	for(int i = 0; i < count; i++)
+		if(i != cur && seen[i].linked && seen[i].side && seen[i].sideNum == COOP_SIDE_TAXI) return seen[i].sideGuest ? 2 : 1;
+	return 0;
+}
+
+void
+CoopMultiCollected(int32 id)
+{
+	taken[takenAt].id = id;
+	taken[takenAt].ctx = cur;
+	takenAt = (takenAt + 1) % (int)ARRAY_SIZE(taken);
 }

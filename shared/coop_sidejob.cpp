@@ -1,6 +1,7 @@
 // The side jobs and what the scripts ask of the two players: the second taxi job running beside the first, mission starts while linked,
 // the taxi's destinations, and each script command's checks run for the player they are for.
 #include "coop_internal.h"
+#include "coop_multi.h"
 #include "CopPed.h"
 #include "Wanted.h"
 #include "PedType.h"
@@ -121,6 +122,7 @@ bool
 CCoop::OnMissionFor(bool guest)
 {
 	if(!CTheScripts::IsPlayerOnAMission()) return false;
+	if(!sideMission) if(int who = CoopMultiTaxiElsewhere()) return who == 1 && !guest;
 	if(!IsHostLinked() || !sideMission || host.sideNum != COOP_SIDE_TAXI) return true;
 	return host.sideOwnerGuest == guest || (sideMission2 && host.side2.ownerGuest == guest);
 }
@@ -366,6 +368,7 @@ CCoop::BlipCreated(int slot)
 	blipOwner[slot].index = CRadar::ms_RadarTrace[slot].m_BlipIndex;
 	blipOwner[slot].owner = !isHost || !IsHostLinked() ? 0 : host.drawOwner ? host.drawOwner
 		: host.inSide && host.sideNum == COOP_SIDE_TAXI ? (host.sideOwnerGuest ? 2 : 1) : 0;
+	if(blipOwner[slot].owner == 2) blipOwner[slot].owner += CoopMultiCur();	// 2 the first guest, 3 the second...
 	if(coopAudit && blipOwner[slot].owner)
 		printf("[COOP] blip %d (type %d at %.0f %.0f) is player %d's own\n",
 			slot, (int)CRadar::ms_RadarTrace[slot].m_eBlipType, CRadar::ms_RadarTrace[slot].m_vecPos.x,
@@ -394,13 +397,13 @@ static void
 ClearJobBlips(uint8 owner)
 {
 	for(int i = 0; i < NUMRADARBLIPS; i++){
-		if(!CRadar::ms_RadarTrace[i].m_bInUse || BlipOwnerOf(i) != owner) continue;
+		if(!CRadar::ms_RadarTrace[i].m_bInUse || BlipOwnerOf(i) != (owner == 2 ? 2 + CoopMultiCur() : owner)) continue;
 		CRadar::ClearBlip((CRadar::ms_RadarTrace[i].m_BlipIndex << 16) | i);
 		printf("[COOP] taxi: the dropped job's blip %d is off the %s's map\n", i, owner == 2 ? "guest" : "host");	// always on
 	}
 }
-bool CCoop::BlipHiddenHere(int slot){ return isHost && IsHostLinked() && BlipOwnerOf(slot) == 2; }
-bool CCoop::BlipHostOnly(int slot){ return BlipOwnerOf(slot) == 1; }
+bool CCoop::BlipHiddenHere(int slot){ return isHost && IsHostLinked() && BlipOwnerOf(slot) >= 2; }
+bool CCoop::BlipHostOnly(int slot){ return BlipOwnerOf(slot) && BlipOwnerOf(slot) != 2 + CoopMultiCur(); }
 
 bool CCoop::GuestSideInBank(void) { return sideMission2 && !host.sideSwapped && host.side2.ownerGuest; }
 bool CCoop::GuestSideHold(void) { return GuestSideInBank() && host.side2.hold; }
@@ -1054,6 +1057,7 @@ RunKindCheck(CRunningScript *s, const CommandStart &at)
 		r = s->ProcessOneCommandInner();
 	}
 	bool yes = CCoop::GuestCheckPassed();
+	if(!yes && !doors && CCoop::GuestCheckFailed()) CoopMultiProbe(s, at.ip, at.cond, at.andOr);
 	if(poll && yes) s->m_coop.stuntTurn = !s->m_coop.stuntTurn;
 	if(coopAudit){
 		uint8 key = 1 + asGuest*2 + yes;
@@ -1360,6 +1364,11 @@ RunPlayerCheck(CRunningScript *s, const CommandStart &at)
 	}
 	if(CCoop::GuestCheckPassed() && !named) CCoop::ScriptPlayer(s, asGuest ? 1 : 0);
 	r = RetryCheckAsGuest(s, at, only, r);
+	if(!only && CCoop::GuestCheckFailed() && !CCoop::DoorScript() && !CCoop::CompanionWithHostOnly()){
+		checkOnly = 1;	// the ped pushed is the one asked
+		CoopMultiProbe(s, at.ip, at.cond, at.andOr);
+		checkOnly = 0;
+	}
 	if(CCoop::GuestCheckPassed()) host.link.checkSubject = { s, (uint32)frames, s->m_coop.player == 2 };
 	if(CCoop::GuestCheckPassed() && host.sensor){
 		AreaPassed(s, at, only, area);
@@ -1545,11 +1554,12 @@ CCoop::CompanionWithHostOnly(void)
 {
 	if(!companionScope) return false;
 	// this frame's answer (asked many times a frame)
-	static int atFrame = -1;
+	static int atFrame = -1, atCtx;
 	static bool result;
 	static bool said;
-	if(atFrame == frames) return result;
+	if(atFrame == frames && atCtx == CoopMultiCur()) return result;
 	atFrame = frames;
+	atCtx = CoopMultiCur();
 	result = false;
 	if(!isHost || coopState != COOP_LINKED || !host.sensor) return false;
 	CPed *hp = CCoop::RealHostPed();
@@ -1560,7 +1570,7 @@ CCoop::CompanionWithHostOnly(void)
 	ForEachPed([&](CPed *p){
 		if(p->CharCreatedBy != MISSION_CHAR || p == hp || p == host.sensor || p == proxy || p->DyingOrDead()) return;
 		CVehicle *in = p->bInVehicle ? p->m_pMyVehicle : nil;
-		if((in && in == guestCar) || p->m_leader == host.sensor || p->m_leader == proxy) withGuest = true;
+		if((in && in == guestCar) || p->m_leader == host.sensor || p->m_leader == proxy || CoopMultiWithGuest(p, in)) withGuest = true;
 		else if((in && in == hostCar) || (hp && p->m_leader == hp)) withHost = p;
 	});
 	result = withHost && !withGuest;

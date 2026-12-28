@@ -747,7 +747,7 @@ CCoop::MissionStartTogether(void *script, bool can)
 	if(hasAt && nearest > COOP_TRIGGER_NEAR) return can;	// at none of its spots: no start anyway
 	float d = (g - hostPed->GetPosition()).Magnitude();
 	bool sameArea = remote.area == (passActive ? passHostArea : CoopArea());
-	if(d <= COOP_MISSION_NEAR && sameArea) return true;
+	if(d <= COOP_MISSION_NEAR && sameArea && CoopMultiAllNear(hostPed->GetPosition(), passActive ? passHostArea : CoopArea(), COOP_MISSION_NEAR)) return true;
 	static uint32 said;
 	// always on (the trigger asks every frame while its player stands on the marker)
 	if(CoopEvery(said, 5000)){
@@ -766,7 +766,7 @@ MissionApartFrame(void)
 	if(!CCoop::IsHostLinked()) return;
 	uint8 was = CCoop::textFor;
 	CCoop::textFor = 0;	// both screens: the partner learns why too
-	Say("Both players must be together to start a story mission.");
+	Say("All players must be together to start a story mission.");
 	CCoop::textFor = was;
 }
 
@@ -1009,7 +1009,8 @@ uint8
 CCoop::TextFor(int bigStyle)
 {
 	if(runningScript && runningScript == host.clothesText) host.clothesText = nil;
-	return bigStyle == 1 ? textForTitle : textFor;
+	uint8 who = bigStyle == 1 ? textForTitle : textFor;
+	return who == 2 ? 2 + CoopMultiCur() : who;	// 2 the first guest, 3 the second...
 }
 
 void
@@ -1112,6 +1113,7 @@ void
 CCoop::NoteGuestCollected(int32 id)
 {
 	host.guestPickups[host.guestPickupAt++ % ARRAY_SIZE(host.guestPickups)] = id;
+	CoopMultiCollected(id);
 }
 
 void
