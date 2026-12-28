@@ -600,8 +600,8 @@ public:
 	// taken out
 	static void ScriptWarpsFromCar(const class CVector &pos);
 	// host: a script moves the host there: a guest shut in a garage (it delivered the car) comes along
-	static void ScriptMovesHost(const class CVector &pos);
-	static void ScriptMovesHostFor(const class CVector &pos);	// the same for the guest whose variables are in
+	static void ScriptMovesHost(const class CVector &pos, const class CRunningScript *s = nullptr);
+	static void ScriptMovesHostFor(const class CVector &pos, bool atDoor);	// the same for the guest whose variables are in
 	// host: the running command is the guest's shop visit's (RunShopCommand): the menu keys are the guest's
 	static bool GuestShopping(void);
 	// host: the guest holds that IS_BUTTON_PRESSED key (a shop menu's: 10, 11, 15, 16; in a vehicle 5, 7, 17)

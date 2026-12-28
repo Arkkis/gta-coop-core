@@ -1644,6 +1644,8 @@ CoopGuestPlace(CoopPlace &p)
 
 #define COOP_SCRIPTMOVE_WITH_M 20.0f	// ScriptMovesHost: a guest this near the host, both on foot, goes along with a script's move of it
 #define COOP_SCRIPTMOVE_MIN_M 10.0f	// a move this long or more (a nearer one sets the host down about where it stands)
+#define COOP_SCRIPTMOVE_DOOR_M 60.0f	// a guest that went to a door marker without the host goes through it, this far at most
+#define COOP_SCRIPTMOVE_DOOR_FRAMES 120	// and this soon after the marker's check (the script fades out first)
 #define COOP_SCRIPTMOVE_UP_M 4.0f	// or this far up or down (a stair door: Guardian Angels' car park roof is 7 m up, 8 m off)
 // ScriptMovesHost: where and when the last move that took the guest along sent it
 static CVector sentTo;
@@ -1653,9 +1655,14 @@ static uint32 sentAt;
 // garage moves its player out of it, and the one who delivered it may be the guest: the guest could be shut in the garage with the car
 // while the script takes the host, across town, to the door. A guest inside a garage that is not open goes too, beside it
 void
-CCoop::ScriptMovesHost(const CVector &pos)
+CCoop::ScriptMovesHost(const CVector &pos, const CRunningScript *s)
 {
-	CoopMultiEach([](const void *at){ ScriptMovesHostFor(*(const CVector*)at); }, &pos);
+	struct Move { const CVector &pos; int door; } m = { pos, -1 };	// door: the guest that alone passed the script's check just now
+	if(s && s->m_coop.guestOnlyIp && frames - s->m_coop.guestOnlyFrame < COOP_SCRIPTMOVE_DOOR_FRAMES) m.door = s->m_coop.guestNo;
+	CoopMultiEach([](const void *a){
+		const Move &m = *(const Move*)a;
+		ScriptMovesHostFor(m.pos, CoopMultiCur() == m.door);
+	}, &m);
 }
 
 // the guests stand round the host, not in one spot: the second player where the only guest always went, the third on the host's other side,
@@ -1673,7 +1680,7 @@ GuestSpot(const CVector &at)
 }
 
 void
-CCoop::ScriptMovesHostFor(const CVector &pos)
+CCoop::ScriptMovesHostFor(const CVector &pos, bool atDoor)
 {
 	if(isHost && coopState == COOP_LINKED) GameScriptMovesHost(pos);
 	CVector g;
@@ -1717,10 +1724,13 @@ CCoop::ScriptMovesHostFor(const CVector &pos)
 		return;
 	}
 #endif
-	if(me->InVehicle() || host.sensor->InVehicle()) return;
+	if(host.sensor->InVehicle()) return;
 	CVector from = me->GetPosition();
-	if((g - from).Magnitude() > COOP_SCRIPTMOVE_WITH_M
-		|| ((pos - from).Magnitude() < COOP_SCRIPTMOVE_MIN_M && Abs(pos.z - from.z) < COOP_SCRIPTMOVE_UP_M))
+	float own = (pos - g).Magnitude();	// its own way through the door
+	// the host is on the other side already: the guest at the marker would keep the script at its door for good
+	atDoor = atDoor && own < COOP_SCRIPTMOVE_DOOR_M && (own >= COOP_SCRIPTMOVE_MIN_M || Abs(pos.z - g.z) >= COOP_SCRIPTMOVE_UP_M);
+	if(!atDoor && (me->InVehicle() || (g - from).Magnitude() > COOP_SCRIPTMOVE_WITH_M
+		|| ((pos - from).Magnitude() < COOP_SCRIPTMOVE_MIN_M && Abs(pos.z - from.z) < COOP_SCRIPTMOVE_UP_M)))
 		return;
 	CVector to = GuestSpot(pos);
 	printf("[COOP] script moves the host %.0f m to %.0f %.0f %.0f; the guest %.0f m beside it on foot goes along\n",

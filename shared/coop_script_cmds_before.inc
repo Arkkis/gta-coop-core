@@ -66,7 +66,7 @@
 		// (an interior door takes in its own player alone: the host off the pillion, the guest rides on)
 		if(ped->InVehicle() && ped->m_pMyVehicle && !CCoop::DoorScript()) CCoop::ScriptTakesDriverSeat(ped->m_pMyVehicle);
 		CCoop::ScriptWarpsFromCar(pos);
-		CCoop::ScriptMovesHost(pos);
+		CCoop::ScriptMovesHost(pos, s);
 		break;
 	}
 	case OP_CREATE_CAR:
