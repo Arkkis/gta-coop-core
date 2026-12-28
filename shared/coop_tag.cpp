@@ -12,7 +12,6 @@
 #define COOP_TAG_SIGHT_MS 300	// the tag stays this long after a wall came between: a pillar passed does not make it flicker
 #define COOP_TAG_HEAD_M 1.15f	// over the ped's middle, clear of a hat
 #define COOP_TAG_ROOF_M 0.4f	// over the car's highest point
-#define COOP_TAG_STARS 6	// the games' highest wanted level
 
 int8 CCoop::tagSetting = 1;
 char CCoop::playerName[COOP_NAME_CHARS + 1];

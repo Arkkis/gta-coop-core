@@ -362,6 +362,7 @@ void ApplyPeersBlock(const uint8 *data, int len);
 int PeerModel(int32 id, int model);	// guest: the model that ped of the host's list wears here
 void PeersFrame(void);	// guest: their arrows on the radar
 void DrawPeerTags(void);
+#define COOP_TAG_STARS 6	// the games' highest wanted level
 bool PeerHere(int num, char *name, size_t n);	// guest: that other guest is in the game; its name, empty when it chose none
 const char *PeerSkin(CEntity *e);	// its player's skin, nil when it is no other guest
 uint32 PlayerColour(int num);	// raw RGBA, the player's own colour on the radar and in its tag
