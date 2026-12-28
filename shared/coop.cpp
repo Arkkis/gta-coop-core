@@ -62,13 +62,11 @@ static bool codeLookup;		// joining by short code: the code server is being aske
 static char lookupText[COOP_HOST_NAME];	// what was typed: a short code without its dash may be a host name after all
 static bool addrShown;		// the waiting screens show addresses (F7); hidden by default, for streams and screenshots
 static char shownLine[160];	// the address line last drawn (LogShownLine)
-// the F keys: the default actions' numbers as FJust counts them (host, join, online; CCoop::keys is indexed from the first), and the last F
-// key number (a key above it is a character's code)
+// the F keys: the default actions' numbers as FJust counts them (host, join, online; CCoop::keys is indexed from the first)
 #define COOP_ADDR_FILE "coop.txt"	// the address F10 joins, remembered from the last time
 #define COOP_KEY_HOST 8
 #define COOP_KEY_JOIN 9
 #define COOP_KEY_ONLINE 10
-#define COOP_LAST_FKEY 12
 // the waiting screens' own keys, GetFJustDown's numbers (F7 shows or hides the addresses, F8 stops a join that is still connecting): clear of
 // F9-F11 and of the debug plugin's F5 and F6
 #define COOP_KEY_SHOWADDR 6
@@ -82,7 +80,7 @@ static char shownLine[160];	// the address line last drawn (LogShownLine)
 int menuPending, menuMode;	// 1 host, 2 host online, 3 join
 static int hostLoaded;	// 1 host, 2 host online: the save picked in the menu, hosted from its first ready frame
 static int menuKey;	// a pause-menu choice standing in for an F key this frame
-uint8 CCoop::keys[4] = { 9, 10, 11, 'V' };
+uint8 CCoop::keys[5] = { 9, 10, 11, 'V', 'T' };
 bool CCoop::off;
 static uint32 hudReadyAt, hudOffAt;	// the co-op panel: READY's first drawn frame (shown 15 s; 0 before it), OFF's (said for 5 s; 1 before it, 0 for none)
 static uint32 hudJoiningAt, hudLinkedAt;	// and when JOINING began (its seconds counted), when LINKED began (said for 5 s)
@@ -139,8 +137,9 @@ ResetLink(void)
 const char *
 CCoop::KeyName(int which)
 {
-	static char b[4][4];
+	static char b[ARRAY_SIZE(keys)][4];
 	int k = keys[which];
+	if(!k) return "OFF";
 	if(k <= COOP_LAST_FKEY) snprintf(b[which], sizeof(b[which]), "F%d", k);
 	else snprintf(b[which], sizeof(b[which]), "%c", k);
 	return b[which];
@@ -872,6 +871,7 @@ CCoop::DrawHud(void)
 	}
 	lastState = coopState;
 	if(FrontEndMenuManager.m_bMenuActive || CCutsceneMgr::IsRunning()) return;
+	DrawChat();
 	if((HoldMode() || hostWait) && !FriendIn()){	// waiting screen: the world behind it is not ready
 		CSprite2d::DrawRect(CRect(0.0f, 0.0f, SCREEN_WIDTH, SCREEN_HEIGHT), CRGBA(0, 0, 0, 255));
 		char l1[160], l2[160], l3[160], l4[160], ma[COOP_HOST_NAME], mu[160], mc[80];
@@ -2112,6 +2112,7 @@ StuckBlackScreen(uint32 now)
 void
 CCoop::Process(void)
 {
+	ChatFrame();	// first: the keys are the chat's while a line is typed
 	// the exe skips its HUD pass while the screen is faded out, and the held story is what would fade it in: lift the fade
 	// while waiting, so the waiting screen and the address box show (the screen's own black rect covers the quiet world)
 	if((CCoop::HoldMode() || hostWait) && TheCamera.GetScreenFadeStatus() != FADE_0) TheCamera.Fade(1.0f, FADE_IN);

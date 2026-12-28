@@ -154,7 +154,7 @@ MyWire(void)
 {
 	WireAdvert w = { COOP_PROTOCOL, COOP_PROTOCOL_MIN,
 		COOP_FEAT_PLAYER_LINE | COOP_FEAT_BUG_REPORT | COOP_FEAT_LINK | COOP_FEAT_LINES_AGAIN | COOP_FEAT_VITALS
-			| COOP_FEAT_NAME | pluginFeatures };
+			| COOP_FEAT_NAME | COOP_FEAT_CHAT | pluginFeatures };
 	CoopTest::Advertise(w.protocol, w.protocolMin, w.features);
 	return w;
 }
@@ -232,6 +232,10 @@ ApplyOptionalEvent(const CoopEvent &e)
 {
 	if(e.kind == EV_BUG_REPORT){
 		if(WireCommon() & COOP_FEAT_BUG_REPORT) ApplyBugReportEvent(e);
+		return;
+	}
+	if(e.kind == EV_CHAT){
+		if(WireCommon() & COOP_FEAT_CHAT) ApplyChatEvent(e);
 		return;
 	}
 	for(int i = 0; i < numEventRanges; i++)

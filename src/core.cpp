@@ -372,12 +372,43 @@ CursorPosKeep(int x, int y)
 // The original window procedure passes WM_SYSCOMMAND on to DefWindowProc. SC_KEYMENU (Alt or F10: open the menu bar) then waits in there
 // for the next key or click, although the window has no menu: the main thread stands still and the link times out. The exe's import of
 // DefWindowProcA is pointed here, which drops that command.
+// The window procedure leaves WM_CHAR and WM_MOUSEWHEEL to DefWindowProc too: the chat's typing is taken there (shared/coop_chat.cpp),
+// as the keyboard layout makes it.
+static bool typing, typedOpener;	// opener: the key that opened the chat may still be down, its repeats are not typed
+static unsigned char typedChars[256];
+static unsigned typedIn, typedOut;
+static int typedWheel;
+void
+CoopTyping(bool on)
+{
+	typing = typedOpener = on;
+	typedIn = typedOut = 0;
+	typedWheel = 0;
+}
+static void
+TypedPut(unsigned char c, LPARAM lp)
+{
+	if(!(lp & (1 << 30))) typedOpener = false;
+	if(typedOpener || typedIn - typedOut == sizeof(typedChars)) return;
+	typedChars[typedIn++ % sizeof(typedChars)] = c;
+}
+unsigned char CoopTypedChar(void) { return typedOut == typedIn ? 0 : typedChars[typedOut++ % sizeof(typedChars)]; }
+int
+CoopTypedWheel(void)
+{
+	int notches = typedWheel / WHEEL_DELTA;
+	typedWheel -= notches * WHEEL_DELTA;
+	return notches;
+}
+bool CoopKeyHeld(int vk) { return !CoreInBackground() && GetKeyState(vk) < 0; }
 typedef LRESULT (WINAPI *DefWindowProcFn)(HWND, UINT, WPARAM, LPARAM);
 static DefWindowProcFn defWindowProcOrig;
 static LRESULT WINAPI
 NoKeyMenu(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
 	if(msg == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_KEYMENU) return 0;
+	if(typing && msg == WM_CHAR) TypedPut((unsigned char)wp, lp);
+	if(typing && msg == WM_MOUSEWHEEL) typedWheel += (short)HIWORD(wp);
 	return defWindowProcOrig(w, msg, wp, lp);
 }
 // Points the exe's import <name> of user32.dll at <to>; the function it held goes to <orig> first.
