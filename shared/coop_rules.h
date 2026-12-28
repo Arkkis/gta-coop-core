@@ -305,3 +305,7 @@ CoopLimiterFlag(int fps)
 // without one; returns how many did. None: good becomes this one. Only those two bit patterns count, so pointers, handles and
 // small negative integers among the floats are left alone.
 int CoopMendNaNs(uint32 *words, uint32 *good, int n);
+// ---------------------------------------------------------------- 21. a ground height off its line
+// z found by a vertical line from one height to another lies between them (5 cm to spare for the FPU's rounding): not when it is NaN,
+// endless or metres off
+bool CoopHeightOnLine(float z, float from, float to);

@@ -479,6 +479,19 @@ TestMendNaNs(void)
 	return true;
 }
 
+// the ground hit of an upright triangle
+static bool
+TestHeightOnLine(void)
+{
+	CHECK(CoopHeightOnLine(13.9f, 14.87f, 13.83f) && CoopHeightOnLine(13.9f, 13.83f, 14.87f), "ground on the line, either way up");
+	CHECK(CoopHeightOnLine(14.87f, 14.87f, 13.83f) && CoopHeightOnLine(13.83f, 14.87f, 13.83f), "at its ends");
+	CHECK(CoopHeightOnLine(13.80f, 14.87f, 13.83f), "3 cm of rounding");
+	CHECK(!CoopHeightOnLine(NAN, 14.87f, 13.83f) && !CoopHeightOnLine(-NAN, 14.87f, 13.83f), "NaN");
+	CHECK(!CoopHeightOnLine(INFINITY, 14.87f, 13.83f) && !CoopHeightOnLine(-INFINITY, 14.87f, 13.83f), "endless");
+	CHECK(!CoopHeightOnLine(9.2f, 14.87f, 13.83f) && !CoopHeightOnLine(21.6f, 14.87f, 13.83f), "metres off");
+	return true;
+}
+
 const NetTest rulesTests[] = {
 	{ "wanted_accomplice, wanted_same_car: the shared wanted level (CoopShareWanted)", TestWanted },
 	{ "guest_dies/busted_late_*: an event from the guest's past life (CoopEventPastLife)", TestPastLife },
@@ -503,5 +516,6 @@ const NetTest rulesTests[] = {
 	{ "the frame limiter's flag beside the widescreen fix", TestLimiterFlag },
 	{ "the player tag: its bars, size and name", TestPlayerTag },
 	{ "an engine struct mended of NaN from its last sound values", TestMendNaNs },
+	{ "a ground height that is not on its line", TestHeightOnLine },
 };
 const int rulesTestCount = sizeof(rulesTests) / sizeof(rulesTests[0]);

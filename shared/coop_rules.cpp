@@ -389,3 +389,11 @@ CoopMendNaNs(uint32 *words, uint32 *good, int n)
 	if(!mended) memcpy(good, words, n*sizeof(uint32));
 	return mended;
 }
+
+bool
+CoopHeightOnLine(float z, float from, float to)
+{
+	const float spareM = 0.05f;
+	float low = from < to ? from : to, high = from < to ? to : from;
+	return z >= low - spareM && z <= high + spareM;
+}
