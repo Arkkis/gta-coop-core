@@ -146,6 +146,16 @@ PedOf(Peer &p)
 	return nil;
 }
 
+void
+CoopPeerNearer(const CVector &from, CVector *at)
+{
+	if(isHost) return;
+	for(Peer &p : peers){
+		CPed *ped = PedOf(p);
+		if(ped && (ped->GetPosition() - from).MagnitudeSqr2D() < (*at - from).MagnitudeSqr2D()) *at = ped->GetPosition();
+	}
+}
+
 const char *
 PeerSkin(CEntity *e)
 {

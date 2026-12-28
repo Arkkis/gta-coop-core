@@ -26,6 +26,7 @@ int CoopMultiLook(int c, struct PlayerLook &p);	// the host: guest c as its own 
 int CoopMultiCount(void);	// guests this host takes
 int CoopGuestNum(void);	// the player number of the guest in (host) or of this one (guest): 2 and up
 void CoopMultiEach(void (*f)(const void *arg), const void *arg);	// host, in a script command: f with every linked guest's variables in
+void CoopPeerNearer(const CVector &from, CVector *at);	// guest: the place of another guest nearer to `from` than *at
 int CoopMultiCur(void);	// the guest whose variables are in
 void CoopMultiWith(int c, void (*f)(void));	// f with guest c's variables in
 bool CoopMultiIsProxy(CEntity *e);	// any guest's avatar
