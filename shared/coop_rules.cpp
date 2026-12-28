@@ -376,3 +376,24 @@ CoopTagName(const char *in, char *out, int size)
 	while(n > 0 && out[n - 1] == ' ') n--;
 	out[n] = 0;
 }
+
+int
+CoopMendNaNs(uint32 *words, uint32 *good, int n)
+{
+	int mended = 0;
+	for(int i = 0; i < n; i++){
+		if((words[i] & 0x7FFFFFFF) != 0x7FC00000) continue;
+		words[i] = good[i];
+		mended++;
+	}
+	if(!mended) memcpy(good, words, n*sizeof(uint32));
+	return mended;
+}
+
+bool
+CoopHeightOnLine(float z, float from, float to)
+{
+	const float spareM = 0.05f;
+	float low = from < to ? from : to, high = from < to ? to : from;
+	return z >= low - spareM && z <= high + spareM;
+}

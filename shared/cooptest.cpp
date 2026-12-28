@@ -615,6 +615,16 @@ GuestLinked(void)	// guest, linked: the end of the guest's own frame, after the 
 }
 
 void
+WorldStepped(void)	// both sides, straight after CWorld::Process
+{
+	// COOP_NANSELF=<frame>: the local player's height goes NaN, as a bad ground hit inside the step leaves it (HealOwnPose)
+	CPed *me = FindPlayerPed();
+	if(!getenv("COOP_NANSELF") || frames != EnvFrame("COOP_NANSELF") || !me) return;
+	me->GetMatrix().GetPosition().z = sqrtf(me->GetPosition().z*0.0f - 1.0f);
+	printf("[COOP] test: my player's height made NaN\n");
+}
+
+void
 PostWorld(void)	// both sides, after CWorld::Process and the placing (what this frame draws): the truth/mirror samples
 {
 	// (COOP_PAUSENEWGAME)
