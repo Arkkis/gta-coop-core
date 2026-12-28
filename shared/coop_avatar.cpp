@@ -1444,7 +1444,8 @@ PlaceFromState(CVehicle *v, const float *mat, const CVector &pos, const CVector 
 // closes a share (PLACED_PULL per 60 fps frame, PLACED_PULL_MAX at most) of what is left to the shown pose. Set exactly on the shown pose,
 // every state that came late or not at all (a hitch of the other game, a jittered packet, an uneven frame here) was a 0.3-1.5 m step in one
 // frame, and whoever rides in the car sees each one. The cap spreads the catching up after a long frame here (the shown moment went on by
-// the wall clock, the game by its capped step) over the frames after it. Further off than PLACED_SNAP_M, another car or not drawn for
+// the wall clock, the game by its capped step) over the frames after it. The way it points goes the same way, by its shown turn speed: a
+// state late by a delay spike turned the whole view at once. Further off than PLACED_SNAP_M, another car or not drawn for
 // PLACED_STALE_MS: the shown pose as it is.
 #define COOP_PLACED_PULL 0.12f
 #define COOP_PLACED_PULL_MAX 0.25f
@@ -1452,7 +1453,7 @@ PlaceFromState(CVehicle *v, const float *mat, const CVector &pos, const CVector 
 #define COOP_PLACED_STALE_MS 1000	// (200 took a 150 ms hitch plus its frame for "not drawn": the whole gap in one frame, 1.7 m)
 static const bool noSteadyPlacing = TestEnv("COOP_NOSTEADY") != nil;	// test switch: the shown pose exactly (measuring)
 static void
-SteadyPlacing(PlacedPath &path, CVehicle *v, CMatrix &shown, const CVector &sp)
+SteadyPlacing(PlacedPath &path, CVehicle *v, CMatrix &shown, const CVector &sp, const CVector &tn)
 {
 	int32 ref = CPools::GetVehicleRef(v);
 	uint32 now = NowMs();
@@ -1460,11 +1461,19 @@ SteadyPlacing(PlacedPath &path, CVehicle *v, CMatrix &shown, const CVector &sp)
 		float step = CTimer::GetTimeStep();
 		CVector carried = path.pos + sp*step;
 		CVector gap = shown.GetPosition() - carried;
-		if(gap.Magnitude() < COOP_PLACED_SNAP_M)
-			shown.GetPosition() = carried + CatchUp(gap*Min(COOP_PLACED_PULL_MAX, COOP_PLACED_PULL*step*COOP_STEP_MS*60.0f/1000.0f), sp);
+		if(gap.Magnitude() < COOP_PLACED_SNAP_M){
+			float pull = Min(COOP_PLACED_PULL_MAX, COOP_PLACED_PULL*step*COOP_STEP_MS*60.0f/1000.0f);
+			shown.GetPosition() = carried + CatchUp(gap*pull, sp);
+			CVector w = tn*step, f = path.fwd + CrossProduct(w, path.fwd), u = path.up + CrossProduct(w, path.up);
+			// rolled or spun since: the shown pose (no lerp between near-opposite axes)
+			if(DotProduct(f, shown.GetForward()) > 0.3f && DotProduct(u, shown.GetUp()) > 0.3f)
+				Orthonormalise(shown, f + (shown.GetForward() - f)*pull, u + (shown.GetUp() - u)*pull);
+		}
 	}
 	path.veh = ref;
 	path.pos = shown.GetPosition();
+	path.fwd = shown.GetForward();
+	path.up = shown.GetUp();
 	path.at = now;
 }
 
@@ -1489,7 +1498,7 @@ PlaceHostCar(void)
 	CMatrix shown;
 	CVector ssp, stn;
 	if(PassengerRiding() && HostCarShown(shown, ssp, stn)){	// riding along: drawn in the past (see PassengerRiding)
-		SteadyPlacing(guest.link.hostCarPath, m->veh, shown, ssp);
+		SteadyPlacing(guest.link.hostCarPath, m->veh, shown, ssp, stn);
 		CWorld::Remove(m->veh);
 		m->veh->GetMatrix() = shown;
 		m->veh->m_vecMoveSpeed = ssp;
@@ -1758,7 +1767,7 @@ CCoop::PlaceGuestCar(void)
 	CVector before = v->GetPosition();
 	CMatrix shown;
 	if(!CarShown(0, shown, sp, tn)) return;
-	SteadyPlacing(host.link.guestCarPath, v, shown, sp);
+	SteadyPlacing(host.link.guestCarPath, v, shown, sp, tn);
 	CMatrix &m = v->GetMatrix();
 	CWorld::Remove(v);
 	m.GetRight() = shown.GetRight();

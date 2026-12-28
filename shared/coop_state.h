@@ -69,6 +69,7 @@ struct PlacedPath
 {
 	int32 veh;	// pool handle of the car, 0 none
 	CVector pos;	// where it was drawn
+	CVector fwd, up;	// and how it was turned
 	uint32 at;	// when (NowMs), 0 never
 };
 

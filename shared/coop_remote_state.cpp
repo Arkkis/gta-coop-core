@@ -162,7 +162,9 @@ HostCarShown(CMatrix &m, CVector &sp, CVector &tn)
 		tn = a->vehTn + (b->vehTn - a->vehTn)*f;
 	}else{
 		float steps = Min(COOP_AV_CARRY_MS, Max(0, (int32)(show - a->t)))/COOP_STEP_MS;
-		SetMatrix9(m, a->vehMat);
+		LerpMatrix(m, a->vehMat, a->vehMat, 0.0f);
+		CVector w = a->vehTn*steps;	// turned on by its turn speed, as CarShown does
+		TurnMatrix(m, w);
 		m.GetPosition() = a->vehPos + a->vehSp*steps;
 		sp = a->vehSp*CarriedSpeedShare(show, a->t);
 		tn = a->vehTn*CarriedSpeedShare(show, a->t);
