@@ -96,6 +96,12 @@ every 500 ms otherwise. Block 4 (`COOP_BLOCK_NAME`, 16 bytes, zeros after the na
 the sender chose, every 2 s; the receiver keeps only the characters its font draws (`CoopTagName`). Without them the tag shows PLAYER 1
 or 2 and the weapon.
 
+## The chat
+`EV_CHAT` (optional event 65, `EvChat`, 28 bytes) behind feature bit 64 (`COOP_FEAT_CHAT`): 24 characters (Windows-1252) of a chat line of
+up to 120, with the author's player number, the author's count of lines, which part it is and the line's whole length. The parts go in
+order and the line shows once the last is here (`coop_chat.cpp`). The receiver drops control characters and `~`, takes 5 lines a second at
+most, and the host takes a guest's line as that guest's whatever number it carries. An older build has no chat, and its player is told so.
+
 ## Bye
 `bye` (`COOP_BYE_MAGIC`, `ByeHeader`: the head alone) goes 3 times, unreliable, when the player disconnects, loads or starts a game,
 or quits (`SendBye`, an `atexit` for the quit). The other side drops the link that frame as on a timeout (rejoin or rehost as then)

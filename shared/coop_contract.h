@@ -178,6 +178,9 @@ void GameProjGhost(int type, const class CVector &pos);
 void GameBikeWheels(class CVehicle *v, uint8 *wheels, bool apply);
 float GameMaxArmour(void);	// the local player's armour cap (VC: 150 with the perk)
 bool GameDrawWeaponIcon(int weapon, const class CRect &to, uint8 alpha);	// the HUD's own icon of a weapon, drawn there; false: it has none, or not loaded
+// the chat's line so far (letters only), typed on after the chat's key and the letters before it (still in the exe's cheat buffer): true,
+// and the cheat ran, when they end in a cheat that began at the key or before it
+bool GameLineCheat(const char *line);
 void GameFontNoShadow(void);	// the font without the drop shadow (SA: nor the edge) that the last text left on
 bool GameWorldToScreen(const class CVector &at, float &x, float &y);	// a place in the world as pixels of the screen; false: behind the camera
 void GameFixBike(class CVehicle *v);	// guest: the host's garage repaired the bike this guest rides: fix this game's copy (III has no bikes)
@@ -265,6 +268,11 @@ bool GameSaveSlot(int slot);	// PcSaveHelper.SaveSlot, true: saved
 
 // ---- the plugin (core/src and the game's directory)
 extern const char *CoopClipboard(void);	// the plugin's core/src/coreui.cpp
+// typed text (core/src/core.cpp): the characters and the wheel's turns the window got since CoopTyping(true)
+void CoopTyping(bool on);
+unsigned char CoopTypedChar(void);	// the next one (Windows-1252; Enter, Esc, Backspace and Ctrl+V as their control characters), 0: no more
+int CoopTypedWheel(void);	// notches since the last call, up positive
+bool CoopKeyHeld(int vk);	// a Windows virtual key, never while another window has the focus
 bool CoopClipboardSet(const char *text);	// core/src/coreui.cpp: the text onto the clipboard, true: it is there
 // core/src/win.cpp: one HTTP request for coop_natlink.cpp (declared in coop_natlink.h; tools/nettest/http.cpp in the unit tests)
 bool CoopHttpRequest(const char *method, const char *url, const char *body, int timeoutMs, int *status, char *answer, int answerSize);

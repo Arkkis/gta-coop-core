@@ -51,7 +51,7 @@ public:
 	static void MenuStart(int mode);	// main menu: 1 host, 2 host online, 3 join; starts a new game that waits for the link
 	// host, join, host online, paste (with Ctrl): 1-12 an F key, else the character of a letter or digit key. The ASI reads them from its
 	// ini
-	static uint8 keys[4];
+	static uint8 keys[5];
 	static const char *KeyName(int which);	// "F9", "V": for the HUD lines
 	static void Disconnect(void);	// pause menu > CO-OP > DISCONNECT: the link ends here and nothing rejoins or hosts again by itself
 	static void MenuKey(int fkey);	// pause menu: as if F9 (8), F10 (9) or F11 (10) were pressed in the running game
@@ -163,6 +163,8 @@ public:
 	static float AvatarThrowPower(void);	// the power of the other player's last throw (0.3 when unknown)
 	static bool cheatRemote;	// the cheat running now is the other player's, replayed (CPad::CoopReplayCheat)
 	// this game's player completed a cheat (CPad::AddToPCCheatString's buffer, newest letter first): the other game runs it too (EV_GAME 2)
+	static bool ChatOpen(void);	// a chat line is being typed: the keys are its own
+	static void ChatSay(const char *text);	// a line of this player's, sent and shown
 	static void CheatTyped(const char *typed, bool buttons = false);
 	// host: where a cheat's car appears: beside the joined player when that player typed it
 	static class CVector CheatSpot(const class CVector &mine);

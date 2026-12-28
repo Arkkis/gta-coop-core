@@ -344,7 +344,15 @@ int FillVitalsBlock(uint8 *out, int cap);	// COOP_BLOCK_VITALS: this game's play
 void ApplyVitalsBlock(const uint8 *data, int len);
 int FillNameBlock(uint8 *out, int cap);	// COOP_BLOCK_NAME: this player's name out, the other player's in
 void ApplyNameBlock(const uint8 *data, int len);
-// coop.cpp, for the tag
+
+// ---- coop_chat.cpp: the text chat
+#define COOP_KEY_CHAT 4	// its key in CCoop::keys (0: no chat here)
+#define COOP_LAST_FKEY 12	// a key up to this is an F key, one above it a character's code
+void ChatFrame(void);	// CCoop::Process, first
+void DrawChat(void);	// CCoop::DrawHud
+void ChatCheatTyped(void);	// CCoop::CheatTyped: a cheat ran
+void ApplyChatEvent(const CoopEvent &e);
+// coop.cpp, for the tag and the chat
 void HudFontPlain(void);
 bool HudWorldShown(void);
 
