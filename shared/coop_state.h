@@ -570,6 +570,14 @@ struct LinkStats {
 	float ownedDue;	// guest: SendOwned's share of the frames, summed (one goes at each whole one)
 };
 
+// a chat line on its way in (coop_chat.cpp)
+struct CoopChatIn {
+	uint8 line, len, next;	// the author's count of it, its length (0: none under way), the part that comes next
+	uint8 inSecond;	// lines taken in the second from secondAt
+	uint32 secondAt;
+	char text[COOP_CHAT_CHARS];
+};
+
 // coop_cutfollow.cpp: the other player walking behind a cutscene's player, a cutscene object of this game's own (never sent, never a
 // script's). Objects as pool handles; the engine frees both with the scene's data
 #define COOP_CUT_KNOWN 512
@@ -674,6 +682,8 @@ struct CoopLink {	// both sides, reset at every link start (ResetLink)
 	BlockVitals vitalsIn;
 	bool vitalsInHave;
 	uint32 nameSentAt;	// FillNameBlock: when this player's name went
+	uint8 chatOut;	// my chat lines sent
+	CoopChatIn chatIn;	// the other player's chat line as its parts come
 	char nameIn[COOP_NAME_CHARS + 1];	// the other player's name ("": none came this link)
 	bool avatarHiddenForCutscene; uint32 afterCutsceneAt;	// the avatar hidden for a cutscene, and AfterCutsceneCheck due
 	uint8 ammoSlotOut;	// FillGuestVitals: the weapon slot the next state packet carries (CoopPacket.ammoSlot)

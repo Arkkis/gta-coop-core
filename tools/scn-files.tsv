@@ -31,6 +31,7 @@ core/shared/coop_skins.cpp	avatar
 core/shared/coop_remote_state.cpp	avatar cars shots
 core/shared/coop_vehgun.cpp	avatar cars shots
 core/shared/coop_revive.cpp	avatar script
+core/shared/coop_chat.cpp	avatar
 core/shared/coop_tag.cpp	avatar
 core/shared/coop_script_car.cpp	peds cars script jobs
 core/shared/coop_mirror.cpp	peds cars world

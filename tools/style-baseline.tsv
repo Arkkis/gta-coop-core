@@ -37,7 +37,7 @@
 1	gta-coop-core/shared/coop.h	function-static	static int scriptCmd, lastLaunch; static unsigned scriptCmdIp;
 1	gta-coop-core/shared/coop.h	function-static	static int8 fpsSetting;
 1	gta-coop-core/shared/coop.h	function-static	static int8 missionPick;
-1	gta-coop-core/shared/coop.h	function-static	static uint8 keys[4];
+1	gta-coop-core/shared/coop.h	function-static	static uint8 keys[5];
 1	gta-coop-core/shared/coop.h	function-static	static uint8 textFor, textForTitle;
 1	gta-coop-core/shared/coop.h	function-static	static uint8 throwPower;	// this game's player's last throw, power x100 (CoopPacket.hidden bits 1-7)
 1	gta-coop-core/shared/coop.h	function-static	static void *guestLocateScript;

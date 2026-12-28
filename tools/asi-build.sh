@@ -38,7 +38,7 @@ eng=(/std:c++17 -w -Wno-c++11-narrowing $TH ${CCDEFS:-} "/DCOOP_VERSION=\"$versi
 pids=()
 # the shared ones, then every .cpp of the game's shared/<game>/ (coop_game.cpp, coop_<area>_game.cpp: each compiled on its own); the test
 # hooks (core/shared/cooptest*.cpp, the game's cooptest_game.cpp) only with COOP_TESTHOOKS: a release object holds no test code (coop_test.h)
-src=("$X"/coop{,_anim,_audit,_avatar,_avatar_model,_bugreport,_content,_cutfollow,_doors,_mirror,_multi,_net,_npclist,_ownership,_peers,_profile,_remote_state,_script,_script_car,_sidejob,_skins,_revive,_tag,_standin,_vehgun,_world,upnp}.cpp)
+src=("$X"/coop{,_anim,_audit,_avatar,_avatar_model,_bugreport,_chat,_content,_cutfollow,_doors,_mirror,_multi,_net,_npclist,_ownership,_peers,_profile,_remote_state,_script,_script_car,_sidejob,_skins,_revive,_tag,_standin,_vehgun,_world,upnp}.cpp)
 for s in "$G"/*.cpp; do case "$(basename "$s")" in cooptest*) ;; *) src+=("$s");; esac; done
 [ -z "$TH" ] || { src+=("$X"/cooptest*.cpp); for s in "$G"/cooptest*.cpp; do [ ! -e "$s" ] || src+=("$s"); done; }
 for s in "${src[@]}"; do

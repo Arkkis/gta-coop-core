@@ -998,11 +998,21 @@ enum {	// the core's feature bits (CoopHandshake.features)
 	COOP_FEAT_LINES_AGAIN = 8,	// a seated or guest-owned ped's line repeated in the next lists is one line (a game without it says it each time)
 	COOP_FEAT_VITALS = 16,	// the vitals block: the other player's tag shows health and armour
 	COOP_FEAT_NAME = 32,	// the name block: the other player's tag shows the name they chose
-	// 64: the text chat (its own branch)
+	COOP_FEAT_CHAT = 64,	// EV_CHAT: the text chat
 	COOP_FEAT_PEERS = 128	// the peers block: the other guests of a game for more than two
 };
 enum {	// the core's optional event kinds (from COOP_EV_OPTIONAL)
-	EV_BUG_REPORT = COOP_EV_OPTIONAL	// EvBugReport, behind COOP_FEAT_BUG_REPORT
+	EV_BUG_REPORT = COOP_EV_OPTIONAL,	// EvBugReport, behind COOP_FEAT_BUG_REPORT
+	EV_CHAT	// EvChat, behind COOP_FEAT_CHAT
+};
+// EV_CHAT: a part of a chat line, in the event's 28 bytes. A line's parts come in order, and it is shown once whole (coop_chat.cpp)
+#define COOP_CHAT_CHARS 120	// a line's length
+#define COOP_CHAT_PART 24
+struct EvChat {
+	uint8 from;	// the author, COOP_PLAYER_* (2 and 3: the guests after the first)
+	uint8 line;	// the author's count of lines
+	uint8 part, len;	// which part, and the whole line's length
+	char text[COOP_CHAT_PART];	// Windows-1252
 };
 // COOP_BLOCK_PLAYER_LINE: the player line (its sample) the sender's player last said, and how many it has said; the avatar says each new
 // one where it stands. In every state packet for 2 s after a new line (COOP_LINE_RESEND_MS), while both have the feature: a lost packet
@@ -1026,6 +1036,7 @@ struct PeerWire {
 	char outfit[8], skin[16];	// as in CoopPacket
 	BlockVitals vitals;	// maxHealth 0: not known
 	uint8 weapon, revive, downLeft;	// as in CoopPacket
+	uint8 stars;	// its wanted level
 	uint8 num;	// the player's number: the first guest is 2
 };
 // COOP_BLOCK_LINK: in every state packet while both have the feature. seq numbers the sender's state packets that carry it; the rest is the

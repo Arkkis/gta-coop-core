@@ -35,6 +35,7 @@ FillPeersBlock(uint8 *out, int cap)
 		w.weapon = p.weapon;
 		w.revive = p.revive;
 		w.downLeft = p.downLeft;
+		w.stars = p.stars;
 		w.num = (uint8)p.num;
 		memcpy(out + n++*sizeof(w), &w, sizeof(w));
 	}
@@ -98,6 +99,7 @@ ApplyPeersBlock(const uint8 *data, int len)
 		p.look.weapon = w.weapon;
 		p.look.revive = w.revive;
 		p.look.downLeft = w.downLeft;
+		p.look.stars = Min(w.stars, (uint8)COOP_TAG_STARS);
 		p.look.num = w.num;
 	}
 }
@@ -108,6 +110,15 @@ PeerOf(int32 id)
 	if(isHost || !id) return nil;
 	for(Peer &p : peers) if(p.id == id && CoopWithin(NowMs(), p.at, PEERS_LOST_MS)) return &p;
 	return nil;
+}
+
+bool
+PeerHere(int num, char *name, size_t n)
+{
+	int k = num - 2;
+	if(isHost || k < 0 || k >= PEERS_MAX || PeerOf(peers[k].id) != &peers[k]) return false;
+	snprintf(name, n, "%s", peers[k].look.name);
+	return true;
 }
 
 int

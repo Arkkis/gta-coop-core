@@ -143,6 +143,17 @@ CoopMultiAll(bool (*f)(void))
 	return f() || any;
 }
 
+static void
+CoopMultiEvery(void (*f)(void))	// linked or not
+{
+	int was = cur;
+	for(int i = 0; i < count; i++){
+		SwapTo(i);
+		f();
+	}
+	SwapTo(was);
+}
+
 void CoopMultiLeaving(void) { leaving = count > 1; }
 
 void
@@ -255,6 +266,8 @@ CoopMultiProcess(void)
 {
 	if(!count) Start();
 	double t = Ms();
+	CoopMultiEvery(ChatNotices);
+	ChatFrame();	// first: the keys are the chat's while a line is typed
 	if(count == 1){
 		CCoop::Process();
 		return;

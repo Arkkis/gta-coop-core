@@ -1946,6 +1946,7 @@ bool CCoop::cheatRemote;
 void
 CCoop::CheatTyped(const char *typed, bool buttons)
 {
+	ChatCheatTyped();
 	if(coopState != COOP_LINKED || cheatRemote || (!isHost && !guest.guestActive)) return;
 	CoopEvent e = {};
 	e.kind = EV_GAME;
