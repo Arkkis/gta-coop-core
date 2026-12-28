@@ -14,7 +14,9 @@ static Range range[6];
 static int ranges, imageLen;
 struct GuestSeen { bool up, linked; CPed *proxy; int32 proxyRef; CPlayerPed *sensor; CVector at; int area; uint32 act; void *side, *side2, *odd; uint32 frame; int sideNum; bool sideGuest; int numOwned; struct { int32 id; bool isVeh; } owned[COOP_MAX_OWNED]; };
 static GuestSeen seen[MULTI_MAX];
+static PlayerLook looks[MULTI_MAX];
 static uint32 sent[MULTI_MAX];	// UDP payload bytes since the last line
+int CoopMultiCount(void) { return count; }
 void CoopMultiSent(int bytes) { sent[cur] += bytes; }
 struct KeptHit { int ctx, weapon, piece, dir; float damage; bool byPlayer; int32 by; bool byVeh; };
 static KeptHit hits[64];
@@ -142,6 +144,7 @@ Note(void)
 	g.at = CVector(remote.x, remote.y, remote.z);
 	g.area = remote.area;
 	g.act = remote.act;
+	if(g.linked) OwnRemoteLook(looks[cur]);
 	NoteJobs();
 }
 
@@ -225,6 +228,15 @@ CoopMultiPostWorld(void)
 	}
 	if(count > 1) SwapTo(CoopMultiBase());
 	workMs += Ms() - t;
+}
+
+int
+CoopMultiLook(int c, PlayerLook &p)
+{
+	if(c >= count || !seen[c].linked || !Live(c)) return 0;
+	p = looks[c];
+	p.ped = seen[c].proxy;
+	return seen[c].proxyRef;
 }
 
 bool

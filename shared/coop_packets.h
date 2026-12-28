@@ -988,7 +988,8 @@ enum {	// the core's block tags
 	COOP_BLOCK_PLAYER_LINE = 1,
 	COOP_BLOCK_LINK = 2,
 	COOP_BLOCK_VITALS = 3,
-	COOP_BLOCK_NAME = 4
+	COOP_BLOCK_NAME = 4,
+	COOP_BLOCK_PEERS = 5
 };
 enum {	// the core's feature bits (CoopHandshake.features)
 	COOP_FEAT_PLAYER_LINE = 1,	// the player line block: the other player's avatar says the lines its player says
@@ -996,7 +997,9 @@ enum {	// the core's feature bits (CoopHandshake.features)
 	COOP_FEAT_LINK = 4,	// the link block: each side numbers its state packets and reports back what it received of the other's
 	COOP_FEAT_LINES_AGAIN = 8,	// a seated or guest-owned ped's line repeated in the next lists is one line (a game without it says it each time)
 	COOP_FEAT_VITALS = 16,	// the vitals block: the other player's tag shows health and armour
-	COOP_FEAT_NAME = 32	// the name block: the other player's tag shows the name they chose
+	COOP_FEAT_NAME = 32,	// the name block: the other player's tag shows the name they chose
+	// 64: the text chat (its own branch)
+	COOP_FEAT_PEERS = 128	// the peers block: the other guests of a game for more than two
 };
 enum {	// the core's optional event kinds (from COOP_EV_OPTIONAL)
 	EV_BUG_REPORT = COOP_EV_OPTIONAL	// EvBugReport, behind COOP_FEAT_BUG_REPORT
@@ -1015,6 +1018,16 @@ struct BlockVitals {
 	uint16 armour, maxArmour;
 };
 // COOP_BLOCK_NAME: the name the sender's player chose ([coop] name=), COOP_NAME_CHARS bytes with zeros after it. Every 2 s; all zeros: none set
+// COOP_BLOCK_PEERS: host only, with more than one guest: one entry for each other guest, whose avatar is a ped of the host's list. A few times
+// a second (coop_peers.cpp): the guest dresses that ped as the player and hangs its tag over it
+struct PeerWire {
+	int32 id;	// the avatar in the ped list
+	char name[COOP_NAME_CHARS];
+	char outfit[8], skin[16];	// as in CoopPacket
+	BlockVitals vitals;	// maxHealth 0: not known
+	uint8 weapon, revive, downLeft;	// as in CoopPacket
+	uint8 num;	// the player's number: the first guest is 2
+};
 // COOP_BLOCK_LINK: in every state packet while both have the feature. seq numbers the sender's state packets that carry it; the rest is the
 // sender's count of the other side's packets over its last closed second (window counts those seconds): per mille lost and come out of
 // order, the jitter, and how much later than the quickest of the last 5-10 s they came on average (queueing on the way). The other side's

@@ -2243,7 +2243,7 @@ SendMiscBlips(MiscHeader &h, uint8 *out)
 		sRadarTrace &t = CRadar::ms_RadarTrace[i];
 		// not the host's own side job's blips either (its fare, its destination). friendBlip is the unique index, not the slot: compared to
 		// the slot it would never match, and the host's marker of the guest would reach the guest (a blue blip on whatever its stale handle names)
-		if(!t.m_bInUse || t.m_eBlipType == BLIP_NONE || (friendBlip >= 0 && CRadar::GetActualBlipArrayIndex(friendBlip) == i)
+		if(!t.m_bInUse || t.m_eBlipType == BLIP_NONE || (friendBlip >= 0 && CRadar::GetActualBlipArrayIndex(friendBlip) == i) || CoopMultiPlayerBlip(i)
 			|| CCoop::BlipHostOnly(i))
 			continue;
 		int c = i / COOP_MISC_BLIPS;

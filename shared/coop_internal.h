@@ -351,6 +351,22 @@ int FillVitalsBlock(uint8 *out, int cap);	// COOP_BLOCK_VITALS: this game's play
 void ApplyVitalsBlock(const uint8 *data, int len);
 int FillNameBlock(uint8 *out, int cap);	// COOP_BLOCK_NAME: this player's name out, the other player's in
 void ApplyNameBlock(const uint8 *data, int len);
+// ---- coop_peers.cpp: the other guests of a game for more than two (coop_multi.h)
+struct PlayerLook { CPed *ped; char name[COOP_NAME_CHARS + 1], outfit[8], skin[16]; BlockVitals vitals; uint8 weapon, revive, downLeft; int num; };
+void DrawTagOf(const PlayerLook &p, uint32 &seenAt);	// coop_tag.cpp
+void OwnRemoteLook(PlayerLook &p);	// coop_tag.cpp: the player this link is with
+int FillPeersBlock(uint8 *out, int cap);	// COOP_BLOCK_PEERS
+void ApplyPeersBlock(const uint8 *data, int len);
+int PeerModel(int32 id, int model);	// guest: the model that ped of the host's list wears here
+void PeersFrame(void);	// guest: their arrows on the radar
+void DrawPeerTags(void);
+const char *PeerSkin(CEntity *e);	// its player's skin, nil when it is no other guest
+uint32 PlayerColour(int num);	// raw RGBA, the player's own colour on the radar and in its tag
+int PlayerBlip(int num, int kind, int handle);	// that player's blip on this (kind 0: none), its unique index
+void PlayerBlipsClear(void);
+bool PlayerBlipOf(uint32 colour, CEntity *&e, bool &told);	// the player drawn in this radar colour
+bool ClaimPedModel(CBaseModelInfo *&mine, int &id, int usual, bool taken);	// coop_avatar_model.cpp: a free ped model slot, once
+void DressPedModel(int id, const char *want);	// that slot wears this special model
 // coop.cpp, for the tag
 void HudFontPlain(void);
 bool HudWorldShown(void);

@@ -1004,6 +1004,7 @@ MirrorPed*
 MirrorPedFor(int32 id, int model, const CVector &pos)
 {
 	if(model == COOP_MODEL_PLAYER) model = AvatarModel();	// the host player in a seat wears the host's skin
+	model = PeerModel(id, model);	// another guest
 	MirrorPed *freeSlot = nil;
 	for(int k = 0; k < COOP_MIRROR_PEDS; k++){
 		if(guest.mirrorPeds[k].ped && guest.mirrorPeds[k].id == id){

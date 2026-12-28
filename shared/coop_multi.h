@@ -12,6 +12,10 @@ struct CoopEvent;
 void CoopMultiProcess(void);	// CCoop::Process for each guest
 void CoopMultiPostWorld(void);	// CCoop::PostWorld for each guest
 bool CoopMultiOwned(int32 id, bool isVeh);	// another guest runs it
+bool CoopMultiMany(void);	// a game for more than two
+bool CoopMultiPlayerBlip(int slot);	// a player's own radar blip (coop_peers.cpp)
+int CoopMultiLook(int c, struct PlayerLook &p);	// the host: guest c as its own link last told, 0 when it is not in
+int CoopMultiCount(void);	// guests this host takes
 int CoopMultiCur(void);	// the guest whose variables are in
 bool CoopMultiIsProxy(CEntity *e);	// any guest's avatar
 bool CoopMultiIsSensor(CEntity *e);	// any guest's stand-in

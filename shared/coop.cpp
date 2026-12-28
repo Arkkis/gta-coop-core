@@ -1009,18 +1009,12 @@ CCoop::DrawHud(void)
 // the other player on the radar: their avatar on foot, the vehicle they are in otherwise
 int friendBlip = -1;
 
-// The other player on the radar: an entity blip of its own colour (COOP_FRIEND_TRACE, a raw RGBA no script uses) that the engine places and
+// The other player on the radar: an entity blip of its own colour (PlayerColour, a raw RGBA no script uses) that the engine places and
 // keeps on the radar's edge, drawn as the player arrow turned to that player's heading (CCoop::RadarTrace, from the radar's dot draw):
 // a direction arrow, not a dot
-#define COOP_FRIEND_TRACE 0x38C8FFFFu
-static int friendKind, friendHandle = -1;
-static bool friendArrowTold;	// the first arrow drawn for this blip was logged
-
 static void
 UpdateFriendBlip(void)
 {
-	int &kind = friendKind, &handle = friendHandle;
-	int &blip = friendBlip;
 	int wantKind = 0, wantHandle = -1;
 	if(coopState == COOP_LINKED && (!isHost ? guest.guestActive : true)){
 		CVehicle *tv = nil;
@@ -1039,23 +1033,8 @@ UpdateFriendBlip(void)
 			wantHandle = CPools::GetPedRef(proxy);
 		}
 	}
-	if(wantKind == kind && wantHandle == handle) return;
-	if(blip >= 0){
-		CRadar::ClearBlip(blip);
-		if(coopAudit) printf("[COOP] friend blip %d cleared\n", blip);
-		blip = -1;
-	}
-	kind = wantKind;
-	handle = wantHandle;
-	if(wantKind){
-		blip = CRadar::SetEntityBlip((eBlipType)wantKind, wantHandle, 0, BLIP_DISPLAY_BLIP_ONLY);
-		friendArrowTold = false;
-		if(blip >= 0){
-			CRadar::ChangeBlipColour(blip, COOP_FRIEND_TRACE);
-			CRadar::ChangeBlipBrightness(blip, 1);
-		}
-		if(coopAudit) printf("[COOP] friend blip %d: %s %d\n", blip, wantKind == BLIP_CAR ? "car" : "person", wantHandle);
-	}
+	friendBlip = PlayerBlip(isHost ? 2 + CoopMultiCur() : 1, wantKind, wantHandle);
+	if(!isHost) PeersFrame();
 }
 
 // The friend blip is not saved: a loaded save put it on whatever ped or car reused the handle (a second arrow mid-session, a stray blip
@@ -1063,24 +1042,17 @@ UpdateFriendBlip(void)
 void
 CCoop::BeforeGameSave(void)
 {
-	if(friendBlip < 0) return;
-	CRadar::ClearBlip(friendBlip);
-	printf("[COOP] friend blip %d cleared for the save\n", friendBlip);
+	PlayerBlipsClear();
 	friendBlip = -1;
-	friendKind = 0;
-	friendHandle = -1;
 }
 
 // a radar dot about to be drawn: the other player's (its blip's colour) is drawn as an arrow turned to its heading instead (true: drawn)
 bool
 CCoop::RadarTrace(float x, float y, uint8 r, uint8 g, uint8 b)
 {
-	if(friendBlip < 0 || r != (uint8)(COOP_FRIEND_TRACE >> 24) || g != (uint8)(COOP_FRIEND_TRACE >> 16)
-		|| b != (uint8)(COOP_FRIEND_TRACE >> 8))
-		return false;
-	CEntity *e = friendKind == BLIP_CAR ? (CEntity*)CPools::GetVehicle(friendHandle) : friendKind == BLIP_CHAR
-		? (CEntity*)CPools::GetPed(friendHandle) : nil;
-	if(!e) return false;
+	CEntity *e;
+	bool told;
+	if(!PlayerBlipOf((uint32)r << 24 | g << 16 | b << 8 | 255, e, told)) return false;
 	CVector f = e->GetForward();
 	float heading = atan2f(-f.x, f.y);
 	CVector c = TheCamera.GetForward();
@@ -1094,9 +1066,8 @@ CCoop::RadarTrace(float x, float y, uint8 r, uint8 g, uint8 b)
 		py[i] = y + cosf(a) * sy;
 	}
 	CRadar::CentreSprite.Draw(px[3], py[3], px[2], py[2], px[0], py[0], px[1], py[1], CRGBA(r, g, b, 255));
-	if(!friendArrowTold){
-		friendArrowTold = true;
-		printf("[COOP] radar: the other player drawn as an arrow at %.0f,%.0f turned %.0f degrees\n", x, y, RADTODEG(angle));
+	if(!told){
+		printf("[COOP] radar: a player drawn as an arrow at %.0f,%.0f turned %.0f degrees\n", x, y, RADTODEG(angle));
 	}
 	return true;
 }

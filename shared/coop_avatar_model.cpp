@@ -70,19 +70,17 @@ int coopAvatarModel = COOP_AVATAR_ID;	// COOP_MODEL_COOPAVATAR
 // there, the highest free one. Its model is filled by RequestSpecialModel. False when every model slot is taken: the avatar
 // then wears the player's model.
 bool
-ClaimAvatarModel(void)
+ClaimPedModel(CBaseModelInfo *&mine, int &slot, int usual, bool taken)
 {
-	// the model info claimed (process-wide: checked against the slot at every call
-	static CBaseModelInfo *mine;
-	if(mine && CModelInfo::GetModelInfo(coopAvatarModel) == mine) return true;
-	int id = COOP_AVATAR_ID;
-	bool taken = CModelInfo::GetModelInfo(id) || avatarTaken;	// test only: as if a mod had the usual id
+	if(mine && CModelInfo::GetModelInfo(slot) == mine) return true;
+	int id = usual;
+	taken = taken || CModelInfo::GetModelInfo(id);
 	if(taken) for(id = MODELINFOSIZE-1; id > 0 && CModelInfo::GetModelInfo(id); id--);
 	if(id == 0){	// the search found no free slot (model 0 is the game's own)
 		static bool said;
 		if(!said){
 			said = true;
-			printf("[COOP] avatar model: id %d is taken and no model slot is free: the avatar wears the player's model\n", COOP_AVATAR_ID);
+			printf("[COOP] avatar model: id %d is taken and no model slot is free: the avatar wears the player's model\n", usual);
 		}
 		return false;
 	}
@@ -98,9 +96,36 @@ ClaimAvatarModel(void)
 	CPedModelInfo *mi = CModelInfo::AddPedModel(id);
 	mi->SetModelName("coopav");
 	mine = mi;
-	coopAvatarModel = id;
-	if(taken) printf("[COOP] avatar model: id %d is taken, %d used\n", COOP_AVATAR_ID, id);
+	slot = id;
+	if(taken) printf("[COOP] avatar model: id %d is taken, %d used\n", usual, id);
 	return true;
+}
+
+bool
+ClaimAvatarModel(void)
+{
+	// the model info claimed (process-wide: checked against the slot at every call
+	static CBaseModelInfo *mine;
+	static int owner;
+	if(owner != CoopMultiCur()){	// the variables of a further guest start as a copy of the first one's, its slot included
+		owner = CoopMultiCur();
+		mine = nil;
+	}
+	return ClaimPedModel(mine, coopAvatarModel, COOP_AVATAR_ID, avatarTaken);	// avatarTaken, test only: as if a mod had the usual id
+}
+
+void
+DressPedModel(int id, const char *want)
+{
+	CPedModelInfo *mi = (CPedModelInfo*)CModelInfo::GetModelInfo(id);
+	PurgeModelUsers(id);
+	CPedModelInfo *pm = (CPedModelInfo*)CModelInfo::GetModelInfo(COOP_MODEL_PLAYER);
+	mi->m_animGroup = pm->m_animGroup;
+	mi->m_pedType = pm->m_pedType;
+	mi->m_pedStatType = pm->m_pedStatType;
+	mi->m_carsCanDrive = pm->m_carsCanDrive;
+	if(!mi->GetColModel()) mi->SetColModel(pm->GetColModel());	// peds share one (CTempColModels::ms_colModelPed1)
+	CStreaming::RequestSpecialModel(id, want, STREAMFLAGS_DONT_REMOVE | STREAMFLAGS_DEPENDENCY);
 }
 
 static char missingOutfit[24];	// the other player's outfit last found missing here (logged once)
@@ -143,14 +168,7 @@ AvatarModel(void)
 		heldOutfit[0] = '\0';
 		printf("[COOP] avatar model: %s -> %s\n", mi->GetModelName(), want);
 		CCoop::AvatarUndress(COOP_MODEL_COOPAVATAR);
-		PurgeModelUsers(COOP_MODEL_COOPAVATAR);
-		CPedModelInfo *pm = (CPedModelInfo*)CModelInfo::GetModelInfo(COOP_MODEL_PLAYER);
-		mi->m_animGroup = pm->m_animGroup;
-		mi->m_pedType = pm->m_pedType;
-		mi->m_pedStatType = pm->m_pedStatType;
-		mi->m_carsCanDrive = pm->m_carsCanDrive;
-		if(!mi->GetColModel()) mi->SetColModel(pm->GetColModel());	// peds share one (CTempColModels::ms_colModelPed1)
-		CStreaming::RequestSpecialModel(COOP_MODEL_COOPAVATAR, want, STREAMFLAGS_DONT_REMOVE | STREAMFLAGS_DEPENDENCY);
+		DressPedModel(COOP_MODEL_COOPAVATAR, want);
 	}
 	return COOP_MODEL_COOPAVATAR;
 }
@@ -167,6 +185,7 @@ WireModelOf(CPed *p)
 {
 	int m = p->GetModelIndex();
 	if(p == proxy || p->IsPlayer()) return m;
+	if(CoopMultiIsProxy(p)) return COOP_MODEL_MALE01;	// another guest's: dressed there (PeerModel)
 	return m == COOP_MODEL_COOPAVATAR || m == COOP_MODEL_PLAYER ? COOP_MODEL_MALE01 : m;
 }
 

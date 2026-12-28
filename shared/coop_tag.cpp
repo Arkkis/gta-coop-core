@@ -170,19 +170,18 @@ ApplyNameBlock(const uint8 *data, int len)
 
 // where the tag hangs: over the head on foot, over the roof of the car the avatar sits in
 static CVector
-TagAnchor(void)
+TagAnchor(CPed *ped)
 {
-	CVehicle *v = proxy->bInVehicle ? proxy->m_pMyVehicle : nil;
-	CVector at = v ? v->GetPosition() : proxy->GetPosition();
+	CVehicle *v = ped->bInVehicle ? ped->m_pMyVehicle : nil;
+	CVector at = v ? v->GetPosition() : ped->GetPosition();
 	at.z += v ? v->GetColModel()->boundingBox.max.z + COOP_TAG_ROOF_M : COOP_TAG_HEAD_M;
 	return at;
 }
 
 // buildings alone hide the tag; seen a moment ago still counts
 static bool
-TagInSight(const CVector &at)
+TagInSight(const CVector &at, uint32 &seenAt)
 {
-	static uint32 seenAt;	// style-ok: function-static, this screen's, a stale value only shows the tag for a moment
 	uint32 now = NowMs();
 	if(CWorld::GetIsLineOfSightClear(TheCamera.GetPosition(), at, true, false, false, false, false, false, false)) seenAt = now;
 	return CoopWithin(now, seenAt, COOP_TAG_SIGHT_MS);
@@ -190,10 +189,11 @@ TagInSight(const CVector &at)
 
 // the tag's top line: the player's name, or the time left while they are down
 static void
-TagText(char *out, size_t n)
+TagText(const PlayerLook &p, char *out, size_t n)
 {
-	if(remote.revive & REV_DOWN) snprintf(out, n, "DOWN: %d S", remote.downLeft);
-	else snprintf(out, n, "%s", coopLink.nameIn[0] ? coopLink.nameIn : isHost ? "PLAYER 2" : "PLAYER 1");
+	if(p.revive & REV_DOWN) snprintf(out, n, "DOWN: %d S", p.downLeft);
+	else if(p.name[0]) snprintf(out, n, "%s", p.name);
+	else snprintf(out, n, "PLAYER %d", p.num);
 }
 
 // a bar with its dark border (edge) around it: a dim shade of the colour for what is gone, the colour for what is left; fade: CoopTagFade
@@ -207,32 +207,57 @@ TagBar(float left, float top, float width, float height, float edgeX, float edge
 }
 
 void
+OwnRemoteLook(PlayerLook &p)
+{
+	memset(&p, 0, sizeof(p));
+	p.ped = proxy && PedAlive(proxy, proxyRef) ? proxy : nil;
+	snprintf(p.name, sizeof(p.name), "%s", coopLink.nameIn);
+	memcpy(p.outfit, remote.outfit, sizeof(p.outfit));
+	memcpy(p.skin, remote.skin, sizeof(p.skin));
+	if(coopLink.vitalsInHave) p.vitals = coopLink.vitalsIn;
+	p.weapon = (uint8)Clamp(remote.weapon, 0, 255);
+	p.revive = remote.revive;
+	p.downLeft = remote.downLeft;
+	p.num = isHost ? 2 + CoopMultiCur() : 1;
+}
+
+void
 DrawPlayerTag(void)
 {
 	if(!CCoop::tagSetting || coopState != COOP_LINKED || !haveRemote || !(isHost || guest.guestActive) || !HudWorldShown()) return;
-	if(!proxy || !PedAlive(proxy, proxyRef) || !proxy->bIsVisible) return;
-	CVector at = TagAnchor();
-	float dist = (at - TheCamera.GetPosition()).Magnitude(), x, y;
+	static uint32 seenAt;	// style-ok: function-static, this screen's, a stale value only shows the tag for a moment
+	PlayerLook p;
+	OwnRemoteLook(p);
+	DrawTagOf(p, seenAt);
+	DrawPeerTags();
+}
+
+void
+DrawTagOf(const PlayerLook &p, uint32 &seenAt)
+{
+	if(!p.ped || !p.ped->bIsVisible) return;
+	CVector at = TagAnchor(p.ped);
+	float x, y, dist = (at - TheCamera.GetPosition()).Magnitude();
 	float fade = CoopTagFade(dist);
-	if(fade <= 0.0f || !TagInSight(at) || !GameWorldToScreen(at, x, y)) return;
+	if(fade <= 0.0f || !TagInSight(at, seenAt) || !GameWorldToScreen(at, x, y)) return;
 
 	const float barWidth = 46.0f, barHeight = 4.5f, barStep = 6.5f, iconSize = 13.0f, iconGap = 3.0f, textHeight = 16.0f;	// in the HUD's 640x448 units
 	float scale = CoopTagScale(dist);
 	float ux = SCREEN_SCALE_X(scale), uy = SCREEN_SCALE_Y(scale);
 	float edgeX = Max(ux, 1.0f), edgeY = Max(uy, 1.0f);	// a border and an outline of at least a pixel
-	const BlockVitals &v = coopLink.vitalsIn;
-	bool bars = coopLink.vitalsInHave, armour = bars && v.armour > 0;
+	const BlockVitals &v = p.vitals;
+	bool bars = v.maxHealth > 0, armour = bars && v.armour > 0;
 	float left = x - barWidth*ux/2, healthTop = y - barHeight*uy, armourTop = healthTop - barStep*uy;	// the health bar stays put when the armour goes
 	if(armour) TagBar(left, armourTop, barWidth*ux, barHeight*uy, edgeX, edgeY, CoopTagFill(v.armour, v.maxArmour), CRGBA(255, 255, 255, 245), fade);
 	if(bars) TagBar(left, healthTop, barWidth*ux, barHeight*uy, edgeX, edgeY, CoopTagFill(v.health, v.maxHealth), CRGBA(215, 45, 60, 245), fade);
 	bool icon = false;
-	if(remote.weapon < COOP_WEAPON_TYPES){
+	if(p.weapon < COOP_WEAPON_TYPES){
 		float iconLeft = bars ? left + (barWidth + iconGap)*ux : x - iconSize*ux/2;	// without bars it stands under the name
-		icon = GameDrawWeaponIcon(remote.weapon, CRect(iconLeft, y - iconSize*uy, iconLeft + iconSize*ux, y), (uint8)(255*fade));
+		icon = GameDrawWeaponIcon(p.weapon, CRect(iconLeft, y - iconSize*uy, iconLeft + iconSize*ux, y), (uint8)(255*fade));
 	}
 
 	char text[COOP_NAME_CHARS + 8];
-	TagText(text, sizeof(text));
+	TagText(p, text, sizeof(text));
 	static wchar wide[COOP_NAME_CHARS + 8];	// style-ok: function-static, the font keeps the pointer until the frame is drawn
 	AsciiToUnicode(text, wide);
 	HudFontPlain();
@@ -245,10 +270,12 @@ DrawPlayerTag(void)
 	static const int8 around[][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };	// style-ok: function-static, a constant table
 	CFont::SetColor(CRGBA(0, 0, 0, (uint8)(235*fade)));
 	for(const int8 *a : around) CFont::PrintString(textLeft + a[0]*edgeX, textTop + a[1]*edgeY, wide);
-	CFont::SetColor(CRGBA(160, 205, 240, (uint8)(255*fade)));
+	uint32 own = PlayerColour(p.num);	// paler than on the radar
+	CFont::SetColor(CoopMultiMany() ? CRGBA((uint8)(128 + (own >> 25)), (uint8)(128 + (own >> 17 & 127)), (uint8)(128 + (own >> 9 & 127)), (uint8)(255*fade))
+		: CRGBA(160, 205, 240, (uint8)(255*fade)));
 	CFont::PrintString(textLeft, textTop, wide);
 	static uint32 said;	// style-ok: function-static, a log line's throttle
 	if(coopAudit && CoopEvery(said, 1000))
 		printf("[COOP] player tag at %.2f %.2f, %.0f m: '%s' health %d/%d armour %d/%d weapon %d icon %d\n", x/SCREEN_WIDTH, y/SCREEN_HEIGHT,
-			dist, text, bars ? v.health : -1, bars ? v.maxHealth : -1, bars ? v.armour : -1, bars ? v.maxArmour : -1, remote.weapon, icon);
+			dist, text, bars ? v.health : -1, bars ? v.maxHealth : -1, bars ? v.armour : -1, bars ? v.maxArmour : -1, p.weapon, icon);
 }

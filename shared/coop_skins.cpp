@@ -453,6 +453,7 @@ CCoop::VoiceOf(CEntity *e)
 	if(!e) return 0;
 	if(e == FindPlayerPed()) return MySkin() ? mySkin : 0;
 	if(e == proxy && coopState == COOP_LINKED && haveRemote && SkinHere(remote.skin)) return SkinIndex(remote.skin);
+	if(const char *skin = PeerSkin(e)) return SkinHere(skin) ? SkinIndex(skin) : 0;
 	return 0;
 }
 
