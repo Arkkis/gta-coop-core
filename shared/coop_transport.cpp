@@ -8,9 +8,19 @@
 #include <pthread.h>
 #include <atomic>
 
-static int sock = -1;
-static sockaddr_in peer;
-static bool havePeer;
+int CoopMultiCur(void);	// coop_multi.cpp: the guest whose variables are in, 0 without more than one
+#define COOP_PLACES 3
+// The one real socket. With more than one guest (coop_multi.h) they all come in on it: each guest has a place here, and NextPacket hands a
+// guest's packets to its place only. `port` and `queues` are not swapped with the guests' variables: the net thread uses them at any time.
+struct Place { bool open, have; sockaddr_in peer; };	// have: peer is who this place talks to
+static struct Port {
+	int sock = -1;
+	pthread_t thread;
+	std::atomic<bool> threadOn{false};
+	pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	Place place[COOP_PLACES];
+} port;
+static Place &Mine(void) { return port.place[CoopMultiCur()]; }
 uint32 lastRecv;
 int dbgRecv, dbgBadSize, dbgBadMagic, dbgBadPeer;
 
@@ -47,9 +57,20 @@ static const bool simRateSet = TestEnv("COOP_SIMRATE") && sscanf(TestEnv("COOP_S
 static const int simMtu = TestEnv("COOP_SIMMTU") ? atoi(TestEnv("COOP_SIMMTU")) : 0;
 static double simFreeAt;	// when the simulated uplink has sent everything before this packet (ms, NowMs's clock)
 #define SIM_LIST_MAGIC 0x4E504331	// the vehicle and ped lists (COOP_NPC_MAGIC: the packets are not known here)
-struct LagPacket { uint32 due; int len; uint8 data[2048]; };
-static LagPacket lagQueue[512];
-static int lagCount;
+struct LagPacket { uint32 due; int len, place; sockaddr_in to; uint8 data[2048]; };
+#define LAG_QUEUE 512
+struct RxPacket { uint32 at; int len; uint32 offered; sockaddr_in from; uint8 data[COOP_MAX_DATAGRAM]; };	// offered: a bit per place that had it
+#define RX_RING 256
+struct SidePacket { int len; sockaddr_in from; uint8 data[COOP_SIDE_PACKET]; };	// read on the main thread only
+#define SIDE_QUEUE 8
+static struct {
+	LagPacket lag[LAG_QUEUE];
+	int lagCount;
+	RxPacket rx[RX_RING];
+	int rxHead, rxTail;
+	SidePacket side[SIDE_QUEUE];
+	int sideCount;
+} queues;
 static uint32 netBytes, netPackets, netLast;
 // per packet type, in the order first seen: bytes on the wire with the IP and UDP headers, the largest datagram (UDP payload, packed, and
 // as built before packing) and how many went over the wire limit
@@ -103,12 +124,13 @@ FlushLagLocked(void)
 {
 	uint32 now = NowMs();
 	int k = 0;
-	for(int i = 0; i < lagCount; i++){
-		if((!lagQueue[i].due || (int32)(now - lagQueue[i].due) >= 0))
-			sendto(sock, (const char*)lagQueue[i].data, lagQueue[i].len, 0, (sockaddr*)&peer, sizeof(peer));
-		else lagQueue[k++] = lagQueue[i];
+	for(int i = 0; i < queues.lagCount; i++){
+		LagPacket &q = queues.lag[i];
+		if(!q.due || (int32)(now - q.due) >= 0)
+			sendto(port.sock, (const char*)q.data, q.len, 0, (sockaddr*)&q.to, sizeof(q.to));
+		else queues.lag[k++] = q;
 	}
-	lagCount = k;
+	queues.lagCount = k;
 }
 
 // ---------------------------------------------------------------- the net thread
@@ -117,47 +139,59 @@ FlushLagLocked(void)
 // take that wait for network jitter (tools/net-bench.sh measures the shown delay). It also sends the test lag queue (COOP_SIMLAG) at its
 // due time: flushed once a frame it would add the same wait on the sender, which no real link has,
 // so lagged benches before this read 20-30 ms worse than a real link. COOP_NETTHREAD=0 (test) reads from the frame as before.
-static pthread_t netThread;
-static std::atomic<bool> netThreadOn;
-static pthread_mutex_t netLock = PTHREAD_MUTEX_INITIALIZER;
-struct RxPacket { uint32 at; int len; sockaddr_in from; uint8 data[COOP_MAX_DATAGRAM]; };
-#define RX_RING 256
-static RxPacket rxRing[RX_RING];
-static int rxHead, rxTail;
 static uint32 arrivedMs;	// NextPacket: when the packet it returned landed (read time without the thread)
 uint32 ArrivedMs(void) { return arrivedMs; }
 
 static void
+Lock(void)
+{
+	if(port.threadOn) pthread_mutex_lock(&port.lock);
+}
+
+static void
+Unlock(void)
+{
+	if(port.threadOn) pthread_mutex_unlock(&port.lock);
+}
+
+static void
 FlushLag(void)
 {
-	if(netThreadOn) pthread_mutex_lock(&netLock);
+	Lock();
 	FlushLagLocked();
-	if(netThreadOn) pthread_mutex_unlock(&netLock);
+	Unlock();
+}
+
+static void	// what has landed goes in the ring, stamped
+ReadSocketLocked(void)
+{
+	for(;;){
+		int next = (queues.rxHead + 1) % RX_RING;
+		if(next == queues.rxTail) break;
+		RxPacket &r = queues.rx[queues.rxHead];
+		socklen_t l = sizeof(r.from);
+		int n = recvfrom(port.sock, (char*)r.data, sizeof(r.data), 0, (sockaddr*)&r.from, &l);
+		if(n < 0) break;
+		r.len = n;
+		r.at = NowMs();
+		r.offered = 0;
+		queues.rxHead = next;
+	}
 }
 
 static void *
 NetThreadMain(void *)
 {
-	while(netThreadOn){
+	while(port.threadOn){
 		pollfd pf;
-		pf.fd = sock;
+		pf.fd = port.sock;
 		pf.events = POLLIN;
 		pf.revents = 0;
 		poll(&pf, 1, 2);
-		pthread_mutex_lock(&netLock);
+		pthread_mutex_lock(&port.lock);
 		FlushLagLocked();
-		for(;;){
-			int next = (rxHead + 1) % RX_RING;
-			if(next == rxTail) break;
-			RxPacket &r = rxRing[rxHead];
-			socklen_t l = sizeof(r.from);
-			int n = recvfrom(sock, (char*)r.data, sizeof(r.data), 0, (sockaddr*)&r.from, &l);
-			if(n < 0) break;
-			r.len = n;
-			r.at = NowMs();
-			rxHead = next;
-		}
-		pthread_mutex_unlock(&netLock);
+		ReadSocketLocked();
+		pthread_mutex_unlock(&port.lock);
 	}
 	return NULL;
 }
@@ -199,16 +233,7 @@ UnzipZeros(const uint8 *in, int n, uint8 *out, int cap)
 	return o;
 }
 
-// side packets, read on the main thread only (NextPacket sets them aside as it meets them)
-struct SidePacket {
-	int len;
-	sockaddr_in from;
-	uint8 data[COOP_SIDE_PACKET];
-};
-#define SIDE_QUEUE 8
-static SidePacket sideQueue[SIDE_QUEUE];
-static int sideCount;
-
+// side packets: NextPacket sets them aside as it meets them
 static bool
 IsSidePacket(const uint8 *buf, int n)
 {
@@ -222,8 +247,8 @@ IsSidePacket(const uint8 *buf, int n)
 static void
 KeepSidePacket(const uint8 *buf, int n, const sockaddr_in &from)
 {
-	if(sideCount == SIDE_QUEUE) return;	// nobody is reading them: the oldest are kept, they are as good as these
-	SidePacket &p = sideQueue[sideCount++];
+	if(queues.sideCount == SIDE_QUEUE) return;	// nobody is reading them: the oldest are kept, they are as good as these
+	SidePacket &p = queues.side[queues.sideCount++];
 	p.len = n < COOP_SIDE_PACKET ? n : COOP_SIDE_PACKET;
 	memcpy(p.data, buf, p.len);
 	p.from = from;
@@ -232,32 +257,33 @@ KeepSidePacket(const uint8 *buf, int n, const sockaddr_in &from)
 int
 NextSidePacket(uint8 *buf, int cap, sockaddr_in &from)
 {
-	if(!sideCount) return -1;
-	int n = sideQueue[0].len < cap ? sideQueue[0].len : cap;
-	memcpy(buf, sideQueue[0].data, n);
-	from = sideQueue[0].from;
-	sideCount--;
-	memmove(sideQueue, sideQueue + 1, sideCount * sizeof(sideQueue[0]));
+	if(!queues.sideCount) return -1;
+	SidePacket &first = queues.side[0];
+	int n = first.len < cap ? first.len : cap;
+	memcpy(buf, first.data, n);
+	from = first.from;
+	queues.sideCount--;
+	memmove(queues.side, queues.side + 1, queues.sideCount * sizeof(first));
 	return n;
 }
 
-bool SocketOpen(void) { return sock >= 0; }
+bool SocketOpen(void) { return Mine().open; }
 
 bool
 SendTo(const void *buf, int len, const sockaddr_in &to)
 {
-	if(sock < 0 || len < 4) return false;
+	if(port.sock < 0 || len < 4) return false;
 	uint32 magic;
 	memcpy(&magic, buf, 4);
 	CountOut(magic, len, len);
-	return sendto(sock, (const char*)buf, len, 0, (const sockaddr*)&to, sizeof(to)) == len;
+	return sendto(port.sock, (const char*)buf, len, 0, (const sockaddr*)&to, sizeof(to)) == len;
 }
 
 void
 AllowBroadcast(void)
 {
 	int on = 1;
-	if(sock >= 0) setsockopt(sock, SOL_SOCKET, SO_BROADCAST, (const char*)&on, sizeof(on));
+	if(port.sock >= 0) setsockopt(port.sock, SOL_SOCKET, SO_BROADCAST, (const char*)&on, sizeof(on));
 }
 
 static int NextLinkPacket(uint8 *buf, int cap, sockaddr_in &from);
@@ -272,27 +298,44 @@ NextPacket(uint8 *buf, int cap, sockaddr_in &from)
 	}
 }
 
-static int	// the next packet: from the thread's ring, else the socket; unpacked; sets arrivedMs
+static int	// the place whose peer sent it, -1 a stranger
+PlaceOf(const sockaddr_in &from)
+{
+	for(int i = 0; i < COOP_PLACES; i++){
+		const Place &p = port.place[i];
+		if(p.open && p.have && p.peer.sin_port == from.sin_port && p.peer.sin_addr.s_addr == from.sin_addr.s_addr) return i;
+	}
+	return -1;
+}
+
+static uint32	// a bit per place that still has to see it
+Wanting(const RxPacket &r)
+{
+	int owner = PlaceOf(r.from);
+	if(owner >= 0) return (1u << owner) & ~r.offered;
+	uint32 open = 0;	// a new guest, or one whose address changed: each place may know it
+	for(int i = 0; i < COOP_PLACES; i++) if(port.place[i].open) open |= 1u << i;
+	return open & ~r.offered;
+}
+
+static int	// the next packet for this place: out of the ring; unpacked; sets arrivedMs
 NextLinkPacket(uint8 *buf, int cap, sockaddr_in &from)
 {
 	int n = -1;
-	if(!netThreadOn){
-		socklen_t len = sizeof(from);
-		n = recvfrom(sock, (char*)buf, cap, 0, (sockaddr*)&from, &len);
-		arrivedMs = NowMs();
+	uint32 mine = 1u << CoopMultiCur();
+	Lock();
+	if(!port.threadOn && port.sock >= 0) ReadSocketLocked();
+	for(int i = queues.rxTail; n < 0 && i != queues.rxHead; i = (i + 1) % RX_RING){
+		RxPacket &r = queues.rx[i];
+		if(!(Wanting(r) & mine)) continue;
+		r.offered = IsSidePacket(r.data, r.len) ? ~0u : r.offered | mine;
+		n = r.len < cap ? r.len : cap;
+		memcpy(buf, r.data, n);
+		from = r.from;
+		arrivedMs = r.at;
 	}
-	else{
-		pthread_mutex_lock(&netLock);
-		if(rxTail != rxHead){
-			RxPacket &r = rxRing[rxTail];
-			n = r.len < cap ? r.len : cap;
-			memcpy(buf, r.data, n);
-			from = r.from;
-			arrivedMs = r.at;
-			rxTail = (rxTail + 1) % RX_RING;
-		}
-		pthread_mutex_unlock(&netLock);
-	}
+	while(queues.rxTail != queues.rxHead && !Wanting(queues.rx[queues.rxTail])) queues.rxTail = (queues.rxTail + 1) % RX_RING;
+	Unlock();
 	if(n < 0) return -1;
 	uint32 magic = 0;
 	if(n >= 4) memcpy(&magic, buf, 4);
@@ -381,10 +424,12 @@ Out(const void *raw, int rawLen)
 		lcg = lcg*1103515245u + 12345u;
 		if((int)((lcg >> 16) % 100) < simLoss) return;
 	}
-	if(simLagOn && len <= (int)sizeof(lagQueue[0].data)){
-		if(netThreadOn) pthread_mutex_lock(&netLock);
-		if(lagCount < (int)(sizeof(lagQueue)/sizeof(lagQueue[0]))){
-			LagPacket &q = lagQueue[lagCount++];
+	if(simLagOn && len <= (int)sizeof(queues.lag[0].data)){
+		Lock();
+		if(queues.lagCount < LAG_QUEUE){
+			LagPacket &q = queues.lag[queues.lagCount++];
+			q.place = CoopMultiCur();
+			q.to = Mine().peer;
 			q.due = NowMs() + simLag + (simJitter > 0 ? rand() % (simJitter + 1) : 0);
 			if(simRate){
 				uint32 now = NowMs();
@@ -399,12 +444,12 @@ Out(const void *raw, int rawLen)
 			q.len = len;
 			memcpy(q.data, buf, len);
 		}
-		if(netThreadOn) pthread_mutex_unlock(&netLock);
+		Unlock();
 		return;
 	}
 	extern void CoopMultiSent(int bytes);
 	CoopMultiSent(len);
-	sendto(sock, (const char*)buf, len, 0, (sockaddr*)&peer, sizeof(peer));
+	sendto(port.sock, (const char*)buf, len, 0, (sockaddr*)&Mine().peer, sizeof(sockaddr_in));
 }
 
 void
@@ -438,42 +483,40 @@ NetStats(const char *side, float rttMs, const char *(*typeName)(uint32 magic), c
 void
 CloseSocket(void)
 {
-	if(netThreadOn){
-		netThreadOn = false;
-		pthread_join(netThread, NULL);
+	Mine().open = Mine().have = false;
+	// the test lag queue's packets were the old link's: a relink sent them to the new peer
+	Lock();
+	int k = 0;
+	for(int i = 0; i < queues.lagCount; i++) if(queues.lag[i].place != CoopMultiCur()) queues.lag[k++] = queues.lag[i];
+	queues.lagCount = k;
+	Unlock();
+	for(int i = 0; i < COOP_PLACES; i++) if(port.place[i].open) return;
+	if(port.threadOn){
+		port.threadOn = false;
+		pthread_join(port.thread, NULL);
 	}
-	if(sock >= 0) CoopCloseSock(sock);
-	sock = -1;
-	havePeer = false;
-	sideCount = 0;
-	lagCount = 0;	// the test lag queue's packets were the old link's: a relink sent them to the new peer
+	if(port.sock >= 0) CoopCloseSock(port.sock);
+	port.sock = -1;
+	queues.sideCount = 0;
 }
 
-bool HavePeer(void) { return havePeer; }
+bool HavePeer(void) { return Mine().have; }
 
 int
 PeerMatch(const sockaddr_in &from)
 {
-	if(!havePeer || from.sin_port != peer.sin_port) return 0;
-	return from.sin_addr.s_addr == peer.sin_addr.s_addr ? 1 : 2;
-}
-
-// the peer is written under the lock while the net thread runs: the thread sends the test lag queue to it
-static void
-PeerSet(const sockaddr_in &a)
-{
-	if(netThreadOn) pthread_mutex_lock(&netLock);
-	peer = a;
-	if(netThreadOn) pthread_mutex_unlock(&netLock);
+	const Place &m = Mine();
+	if(!m.have || from.sin_port != m.peer.sin_port) return 0;
+	return from.sin_addr.s_addr == m.peer.sin_addr.s_addr ? 1 : 2;
 }
 
 void
 AdoptPeer(const sockaddr_in &from)
 {
-	PeerSet(from);
-	havePeer = true;
+	Mine().peer = from;
+	Mine().have = true;
 }
-const char *PeerAddr(void) { return inet_ntoa(peer.sin_addr); }
+const char *PeerAddr(void) { return inet_ntoa(Mine().peer.sin_addr); }
 
 // "host", "host:port" or "a.b.c.d[:port]": where Join() will send. A numeric address is set at once; a name is looked up on a thread
 // (getaddrinfo blocked the frame for as long as the DNS answer took) and ResolvePoll says when it is in
@@ -513,7 +556,7 @@ SetPeer(const sockaddr_in &a, int port)
 	sockaddr_in p = a;
 	p.sin_family = AF_INET;
 	p.sin_port = htons(port > 0 ? port : COOP_PORT);
-	PeerSet(p);
+	Mine().peer = p;
 }
 
 int
@@ -528,7 +571,7 @@ ResolvePeer(const char *text)
 	}
 	sockaddr_in none;
 	memset(&none, 0, sizeof(none));
-	PeerSet(none);
+	Mine().peer = none;
 	// Windows: getaddrinfo fails before WSAStartup, and a typed address is looked up before any socket opens (every join from the box said
 	// "could not find that address")
 	CoopNetInit();
@@ -587,7 +630,7 @@ bool
 Join(uint32 now)
 {
 	if(!OpenSocket(false)) return false;
-	havePeer = true;
+	Mine().have = true;
 	lastRecv = now;
 	return true;
 }
@@ -601,32 +644,29 @@ PeerSilent(uint32 now)
 	return true;
 }
 
-int CoopMultiCur(void);	// coop_multi.cpp
-void
-CoopTransportScratch(char *&lag, int &lagLen, char *&rx, int &rxLen)
+void	// what the guests share: not swapped with their variables
+CoopTransportShared(char *&a, int &aLen, char *&b, int &bLen)
 {
-	lag = (char*)lagQueue;
-	lagLen = sizeof(lagQueue);
-	rx = (char*)rxRing;
-	rxLen = sizeof(rxRing);
+	a = (char*)&port;
+	aLen = sizeof(port);
+	b = (char*)&queues;
+	bLen = sizeof(queues);
 }
 
-bool
-OpenSocket(bool bindPort)
+static bool	// the real socket, for the first place that opens
+OpenPort(bool bindPort)
 {
 	CoopNetInit();
-	// one socket at a time: a second open left the first bound (a host's port) and its thread reading the new one
-	if(sock >= 0) CloseSocket();
-	sock = (int)socket(AF_INET, SOCK_DGRAM, 0);
-	if(sock < 0) return false;
-	CoopNonBlock(sock);
+	port.sock = (int)socket(AF_INET, SOCK_DGRAM, 0);
+	if(port.sock < 0) return false;
+	CoopNonBlock(port.sock);
 	if(bindPort){
 		sockaddr_in a;
 		memset(&a, 0, sizeof(a));
 		a.sin_family = AF_INET;
 		a.sin_addr.s_addr = htonl(INADDR_ANY);
-		a.sin_port = htons(COOP_PORT + CoopMultiCur());
-		if(bind(sock, (sockaddr*)&a, sizeof(a)) < 0){
+		a.sin_port = htons(COOP_PORT);
+		if(bind(port.sock, (sockaddr*)&a, sizeof(a)) < 0){
 			CloseSocket();
 			return false;
 		}
@@ -635,19 +675,32 @@ OpenSocket(bool bindPort)
 	// headroom); COOP_RCVBUF=n (test) sets another
 	{
 		int v = TestEnv("COOP_RCVBUF") ? atoi(TestEnv("COOP_RCVBUF")) : 1 << 20;
-		setsockopt(sock, SOL_SOCKET, SO_RCVBUF, (const char*)&v, sizeof(v));
+		setsockopt(port.sock, SOL_SOCKET, SO_RCVBUF, (const char*)&v, sizeof(v));
 		socklen_t l = sizeof(v);
 		v = 0;
-		getsockopt(sock, SOL_SOCKET, SO_RCVBUF, (char*)&v, &l);
+		getsockopt(port.sock, SOL_SOCKET, SO_RCVBUF, (char*)&v, &l);
 		printf("[COOP] socket receive buffer %d bytes\n", v);
 	}
+	queues.rxHead = queues.rxTail = 0;
+	if(!(TestEnv("COOP_NETTHREAD") && atoi(TestEnv("COOP_NETTHREAD")) == 0)){
+		port.threadOn = true;
+		if(pthread_create(&port.thread, NULL, NetThreadMain, NULL) != 0) port.threadOn = false;
+		printf("[COOP] net thread %s\n", port.threadOn ? "on" : "failed");
+	}
+	return true;
+}
+
+bool
+OpenSocket(bool bindPort)
+{
+	// a second open left the first bound (a host's port) and its thread reading the new one
+	CloseSocket();
+	if(port.sock < 0 && !OpenPort(bindPort)) return false;
+	Lock();	// what landed before is not for this place
+	for(int i = queues.rxTail; i != queues.rxHead; i = (i + 1) % RX_RING) queues.rx[i].offered |= 1u << CoopMultiCur();
+	Unlock();
+	Mine().open = true;
 	wireLimit = WireLimitRead();
 	printf("[COOP] wire limit %d bytes a datagram\n", WireLimit());
-	if(!(TestEnv("COOP_NETTHREAD") && atoi(TestEnv("COOP_NETTHREAD")) == 0) && !netThreadOn){
-		rxHead = rxTail = 0;
-		netThreadOn = true;
-		if(pthread_create(&netThread, NULL, NetThreadMain, NULL) != 0) netThreadOn = false;
-		printf("[COOP] net thread %s\n", netThreadOn ? "on" : "failed");
-	}
 	return true;
 }

@@ -1,6 +1,7 @@
 // One host, up to three guests (COOP_GUESTS=n on the host). Every guest is a whole copy of the one-guest link: the variables of
-// the files between coop_multi_begin.obj and coop_multi_end.obj are swapped, so the code in them runs once per guest unchanged. Guest n
-// joins on COOP_PORT + n. The first guest (context 0) is in while the engine and the script hooks run.
+// the files between coop_multi_begin.obj and coop_multi_end.obj are swapped, so the code in them runs once per guest unchanged. They
+// all join on COOP_PORT (coop_transport.cpp hands each its packets); a place a guest leaves is open again at once while the host hosts.
+// The first linked guest is in while the engine and the script hooks run.
 #pragma once
 class CEntity;
 class CPlayerPed;
@@ -10,6 +11,13 @@ class CPed;
 class CVehicle;
 struct CoopEvent;
 void CoopMultiProcess(void);	// CCoop::Process for each guest
+bool CoopMultiAll(bool (*f)(void));	// f for each guest's variables, linked or not; true when any f was
+void CoopMultiLeaving(void);	// this player disconnects: no place opens again by itself
+void CoopMultiRestarted(void);	// after a new or loaded game's reset of each guest: the first one's variables in, nothing kept of the old world
+bool CoopMultiPlaceFree(void);	// the host still waits for a guest
+bool CoopMultiOthersHosted(void);	// another place than this one is open or taken
+bool CoopHostPlace(void);	// coop.cpp: this place open for a guest
+CPlayerPed *CoopMultiOtherSensor(int c);	// guest c's stand-in, nil for the one in
 void CoopMultiPostWorld(void);	// CCoop::PostWorld for each guest
 bool CoopMultiOwned(int32 id, bool isVeh);	// another guest runs it
 bool CoopMultiMany(void);	// a game for more than two

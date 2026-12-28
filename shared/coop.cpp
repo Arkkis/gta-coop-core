@@ -80,8 +80,8 @@ static char shownLine[160];	// the address line last drawn (LogShownLine)
 #define COOP_BESIDE_BEHIND_M 8.0f
 #define COOP_BESIDE_MIN_M 5.0f
 // main-menu co-op start: a new game that holds the story right after the player exists until the friend has linked
-int menuPending, menuMode;	// 1 host, 2 host online, 3 join
-static int hostLoaded;	// 1 host, 2 host online: the save picked in the menu, hosted from its first ready frame
+int menuMode;	// 1 host, 2 host online, 3 join (menuPending: coop_multi.cpp)
+extern int hostLoaded;	// 1 host, 2 host online: the save picked in the menu, hosted from its first ready frame
 static int menuKey;	// a pause-menu choice standing in for an F key this frame
 uint8 CCoop::keys[4] = { 9, 10, 11, 'V' };
 bool CCoop::off;
@@ -167,13 +167,12 @@ AddrChar(int c)
 {
 	return (c >= '0' && c <= '9') || c == '.' || c == ':' || c == '-' || c == '/' || (c >= 'A' && c <= 'Z');
 }
-void
-CCoop::Disconnect(void)
+static bool	// for each guest when there are more
+LeaveLink(void)
 {
-	printf("[COOP] menu: disconnect (state %d)\n", coopState);
 	if(coopState == COOP_LINKED){
 		userLeft = true;
-		return;
+		return true;
 	}
 	if(coopState == COOP_HOSTING || coopState == COOP_JOINING || coopState == COOP_ENTERING){
 		bool hosting = coopState == COOP_HOSTING;
@@ -186,9 +185,26 @@ CCoop::Disconnect(void)
 		rehostAt = 0;
 		coopState = COOP_READY;
 		Say(hosting ? "STOPPED HOSTING." : "DISCONNECTED.");
-		return;
+		return true;
 	}
-	Say("NOT CONNECTED.");
+	return false;
+}
+void
+CCoop::Disconnect(void)
+{
+	printf("[COOP] menu: disconnect (state %d)\n", coopState);
+	CoopMultiLeaving();
+	if(!CoopMultiAll(LeaveLink)) Say("NOT CONNECTED.");
+}
+bool
+CoopHostPlace(void)
+{
+	if(!OpenSocket(true)) return false;
+	autoRehost = false;
+	rehostAt = 0;
+	coopState = COOP_HOSTING;
+	isHost = true;
+	return true;
 }
 void CCoop::MenuKey(int fkey) {
 	if(off) SetOff(false);	// the player picked HOST or JOIN: co-op is wanted after all
@@ -1939,7 +1955,8 @@ InviteCopyFrame(CPad *pad)
 static void
 InviteFrame(uint32 now)
 {
-	NatFrame(now, coopState == COOP_HOSTING, coopState == COOP_JOINING);
+	if(isHost && CoopMultiCur()) return;	// one invite code for all the guests
+	NatFrame(now, coopState == COOP_HOSTING || CoopMultiPlaceFree(), coopState == COOP_JOINING);
 	char notice[160];
 	if(NatTakeNotice(notice, sizeof(notice))) Say(notice);
 }
@@ -2004,7 +2021,7 @@ LinkLostFrame(uint32 now)
 		CloseSocket();
 		haveRemote = false;
 		RestoreKeyAfterInvite();
-		if(!rehostOnline){
+		if(!rehostOnline && (left || !CoopMultiOthersHosted())){
 			CoopUpnpStop();
 			if(isHost) NatStop();	// a guest's rejoin starts its own again from the remembered code
 		}

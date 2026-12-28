@@ -5,14 +5,14 @@
 #define MULTI_MAX 3
 #define MULTI_EVENTS 32
 extern char coopMultiDataBegin[], coopMultiDataEnd[], coopMultiBssBegin[], coopMultiBssEnd[];
-void CoopTransportScratch(char *&lag, int &lagLen, char *&rx, int &rxLen);	// coop_transport.cpp
+void CoopTransportShared(char *&a, int &aLen, char *&b, int &bLen);	// coop_transport.cpp
 
 static char *saved[MULTI_MAX];
 static int count, cur;
 struct Range { char *at; int len; };
 static Range range[6];
 static int ranges, imageLen;
-struct GuestSeen { bool up, linked; CPed *proxy; int32 proxyRef; CPlayerPed *sensor; CVector at; int area; uint32 act; void *side, *side2, *odd; uint32 frame; int sideNum; bool sideGuest; int numOwned; struct { int32 id; bool isVeh; } owned[COOP_MAX_OWNED]; };
+struct GuestSeen { bool up, linked, hosted, waiting; CPed *proxy; int32 proxyRef; CPlayerPed *sensor; CVector at; int area; uint32 act; void *side, *side2, *odd; uint32 frame; int sideNum; bool sideGuest; int numOwned; struct { int32 id; bool isVeh; } owned[COOP_MAX_OWNED]; };
 static GuestSeen seen[MULTI_MAX];
 static PlayerLook looks[MULTI_MAX];
 static uint32 sent[MULTI_MAX];	// UDP payload bytes since the last line
@@ -24,6 +24,12 @@ static int numHits;
 static CoopEvent relay[MULTI_MAX][MULTI_EVENTS];
 static int numRelay[MULTI_MAX];
 static bool relaying;
+static int askCtx = -1;	// the guest who would pass the check that just failed
+static struct { int32 id; int ctx; } taken[16];	// pickups the guests took, until their script asks
+static int takenAt;
+static bool leaving;
+int menuPending;	// the menu's pick, whichever guest is in: coop.cpp, taken by the next new or loaded game
+int hostLoaded;	// 1 host, 2 host online: the save picked in the menu, hosted from its first ready frame (coop.cpp)
 static double swapMs, workMs;
 static uint32 swaps, workFrames, saidAt;
 
@@ -113,6 +119,51 @@ CoopMultiEach(void (*f)(const CVector &at), const CVector &at)
 	f(at);
 }
 
+bool
+CoopMultiAll(bool (*f)(void))
+{
+	int was = cur;
+	bool any = false;
+	for(int i = 0; i < count; i++){
+		if(i == was) continue;
+		SwapTo(i);
+		any |= f();
+	}
+	if(count) SwapTo(was);
+	return f() || any;
+}
+
+void CoopMultiLeaving(void) { leaving = count > 1; }
+
+void
+CoopMultiRestarted(void)
+{
+	if(count < 2) return;
+	SwapTo(0);
+	memset(seen, 0, sizeof(seen));
+	memset(numRelay, 0, sizeof(numRelay));
+	memset(taken, 0, sizeof(taken));
+	numHits = 0;
+	askCtx = -1;
+	leaving = false;
+}
+
+bool
+CoopMultiPlaceFree(void)
+{
+	for(int i = 0; i < count; i++) if(i != cur && seen[i].waiting) return true;
+	return false;
+}
+
+bool
+CoopMultiOthersHosted(void)
+{
+	for(int i = 0; i < count; i++) if(i != cur && seen[i].hosted) return true;
+	return false;
+}
+
+CPlayerPed *CoopMultiOtherSensor(int c) { return c != cur ? seen[c].sensor : nil; }
+
 int
 CoopMultiBase(void)
 {
@@ -129,7 +180,7 @@ Start(void)
 	if(count > MULTI_MAX) count = MULTI_MAX;
 	if(count == 1) return;
 	Range skip[3];
-	CoopTransportScratch(skip[0].at, skip[0].len, skip[1].at, skip[1].len);
+	CoopTransportShared(skip[0].at, skip[0].len, skip[1].at, skip[1].len);
 	skip[2].at = (char*)&guest;
 	skip[2].len = sizeof(guest);
 	AddRange(coopMultiDataBegin, coopMultiDataEnd, skip, 3);
@@ -147,6 +198,8 @@ Note(void)
 	GuestSeen &g = seen[cur];
 	g.up = coopState == COOP_LINKED;	// sends start here: the guest is ready only once it heard the host
 	g.linked = isHost && coopState == COOP_LINKED && haveRemote;
+	g.waiting = isHost && coopState == COOP_HOSTING;
+	g.hosted = g.waiting || (isHost && coopState == COOP_LINKED);
 	g.proxy = proxy;
 	g.proxyRef = proxyRef;
 	g.sensor = host.sensor;
@@ -191,22 +244,23 @@ CoopMultiProcess(void)
 {
 	if(!count) Start();
 	double t = Ms();
-	if(count > 1) SwapTo(0);
-	CCoop::Process();
-	if(count == 1) return;
-	TakeKept();
-	Note();
-	bool hosting = isHost && (coopState == COOP_HOSTING || coopState == COOP_LINKED);
-	for(int i = 1; hosting && i < count; i++){
-		SwapTo(i);
-		if(coopState == COOP_READY && OpenSocket(true)){
-			coopState = COOP_HOSTING;
-			isHost = true;
-			printf("[COOP] multi: hosting guest %d on port %d\n", i + 1, COOP_PORT + i);
-		}
+	if(count == 1){
 		CCoop::Process();
+		return;
+	}
+	bool wasLeaving = leaving;
+	for(int i = 0; i < count; i++){
+		SwapTo(i);
+		// one place hosts, so all do: a guest that left can come back while the others play on
+		if(coopState == COOP_READY && !leaving && CoopMultiOthersHosted() && CoopHostPlace())
+			printf("[COOP] multi: place %d open for a guest\n", i + 1);
+		if(i == 0 || coopState != COOP_READY) CCoop::Process();	// the first is this game's own while nobody hosts
 		TakeKept();
 		Note();
+	}
+	if(wasLeaving){
+		leaving = false;
+		for(int i = 0; i < count; i++) leaving |= seen[i].up;
 	}
 	SwapTo(CoopMultiBase());
 	numHits = 0;
@@ -345,11 +399,7 @@ CoopMultiRelay(const CoopEvent &e)
 // ---------------------------------------------------------------- scripts: any guest passes a check
 // A script on the map (a shop, a contact, a phone) and a side job run in the context of the guest they last named; a story mission is
 // everyone's: it runs in the base context, only what it asks of a player runs in that guest's.
-static int askCtx = -1;	// the guest who would pass the check that just failed
 #define MULTI_KEEP_FRAMES 300	// a map script goes back to the base context so long after its guest last passed a check of it
-
-static struct { int32 id; int ctx; } taken[16];	// pickups the guests took, until their script asks
-static int takenAt;
 
 // HAS_PICKUP_BEEN_COLLECTED: the guest who took it, -1 none
 static int

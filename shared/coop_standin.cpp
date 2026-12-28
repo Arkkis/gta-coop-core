@@ -2030,6 +2030,25 @@ ApplyTestSeed(void)
 	}
 }
 
+// from CGame::ShutDownForRestart before CWorld::ClearForRestart: the stand-in is never in the world, so the clear left it in the
+static bool
+DropStandin(void)
+{	// pool (debug builds assert the pool empty) with its seat pointing at a deleted car; a new one is made when hosting again
+	PlayerUnwind();
+	if(host.sensor && PedAlive(host.sensor)){
+		delete host.sensor;
+		printf("[COOP] hidden guest player deleted with the old world\n");
+	}
+	host.sensor = nil;
+	return true;
+}
+
+void
+CCoop::BeforeRestart(void)
+{
+	CoopMultiAll(DropStandin);
+}
+
 // Both sides, a new or loaded game (the world already torn down): the link starts over, rehosting or rejoining by itself when it was up.
 static void
 RestartLinkWithGame(void)
@@ -2040,7 +2059,6 @@ RestartLinkWithGame(void)
 	// the host is gone and the player picked a game of their own: not pulled out of it when the host is back
 	if(coopState == COOP_JOINING && guestWorldIsHosts) wasGuest = false;
 	menuMode = menuPending;
-	menuPending = 0;
 	holdReleased = false;
 	menuTried = false;
 	if(hostWait){	// a load or new game ends the in-story host's wait: the new world is not held
@@ -2078,57 +2096,67 @@ RestartLinkWithGame(void)
 	host.guestMoneyGiven = 0;
 	host.guestMoneyEpoch = 0;
 	host.guestMoneyOwed = 0;
-	CCoop::BeforeRestart();	// (a test restart, COOP_TESTRESTART, comes here without the engine's)
+	DropStandin();	// (a test restart, COOP_TESTRESTART, comes here without the engine's)
+}
+
+static bool
+RestartGuest(void)
+{
+	ResetStoryState();
+	RestartLinkWithGame();
+	return true;
 }
 
 void
 CCoop::Init(void)
 {
 	ClaimAvatarModel();
-	ResetStoryState();
 	KeepAllIslandsLoaded();
 	StartLogAndCrashReports();
 	ApplyTestSeed();
 	// over the settings file [CoOp] Key (tests, a shortcut's environment)
 	if(const char *k = getenv("COOP_SESSIONKEY")) snprintf(key, sizeof(key), "%s", k);
-	RestartLinkWithGame();
+	CoopMultiAll(RestartGuest);
+	CoopMultiRestarted();
+	menuPending = 0;
+}
+
+static void
+StandinLosesCar(CPlayerPed *p, CVehicle *v)
+{
+	if(!p || p->m_pMyVehicle != v) return;
+	p->m_pMyVehicle = nil;
+	p->bInVehicle = false;
+	p->m_nPedState = COOP_PED_IDLE;
 }
 
 void
 CCoop::VehicleDeleted(CVehicle *v)	// from CVehicle::~CVehicle, before anything else runs in that frame
 {
-	if(host.sensor && host.sensor->m_pMyVehicle == v){
-		host.sensor->m_pMyVehicle = nil;
-		host.sensor->bInVehicle = false;
-		host.sensor->m_nPedState = COOP_PED_IDLE;
-	}
+	StandinLosesCar(host.sensor, v);
+	for(int i = 0; i < CoopMultiCount(); i++) StandinLosesCar(CoopMultiOtherSensor(i), v);
 	if(watchVehRef == CPools::GetVehicleRef(v)) watchVehRef = -1;
 	if(predVehRef == CPools::GetVehicleRef(v)) predVehRef = -1;
 }
 
 // from CCopPed::~CCopPed: its ClearPursuit looks only in the host's list, so a cop chasing the guest would stay in the stand-in's
-void
-CCoop::CopDeleted(CCopPed *cop)
+static void
+StandinLosesCop(CPlayerPed *p, CCopPed *cop)
 {	// (its pointer reused by the next ped: the guest's death or arrest set that ped wandering, CWanted::ResetPolicePursuit)
 	// CWorld::ShutDown deletes the pool in order: the stand-in may already be gone (ASan use-after-free on quit)
-	if(!host.sensor || !PedAlive(host.sensor) || !host.sensor->m_pWanted) return;
-	CWanted *w = host.sensor->m_pWanted;
+	if(!p || !PedAlive(p) || !p->m_pWanted) return;
+	CWanted *w = p->m_pWanted;
 	for(int i = 0; i < (int)ARRAY_SIZE(w->m_pCops); i++) if(w->m_pCops[i] == cop){
 		w->m_pCops[i] = nil;
 		w->m_CurrentCops--;
 	}
 }
 
-// from CGame::ShutDownForRestart before CWorld::ClearForRestart: the stand-in is never in the world, so the clear left it in the
 void
-CCoop::BeforeRestart(void)
-{	// pool (debug builds assert the pool empty) with its seat pointing at a deleted car; a new one is made when hosting again
-	PlayerUnwind();
-	if(host.sensor && PedAlive(host.sensor)){
-		delete host.sensor;
-		printf("[COOP] hidden guest player deleted with the old world\n");
-	}
-	host.sensor = nil;
+CCoop::CopDeleted(CCopPed *cop)
+{
+	StandinLosesCop(host.sensor, cop);
+	for(int i = 0; i < CoopMultiCount(); i++) StandinLosesCop(CoopMultiOtherSensor(i), cop);
 }
 
 // a mission passed: the exe's REGISTER_MISSION_PASSED only counts; the count is watched here (co-op calls from the command itself)

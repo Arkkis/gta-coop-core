@@ -8,6 +8,10 @@
 #include <stdlib.h>
 #include <vector>
 
+// coop_multi.cpp (engine): one guest
+int CoopMultiCur(void) { return 0; }
+void CoopMultiSent(int) {}
+
 int failures;
 
 struct Rng { uint32 s; uint32 Next(void) { s = s*1103515245u + 12345u; return (s >> 8) & 0xFFFFFF; } bool Chance(int pct) { return (int)(Next() % 100) < pct; } int Range(int n) { return n ? (int)(Next() % n) : 0; } };

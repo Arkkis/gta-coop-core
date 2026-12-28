@@ -246,7 +246,7 @@ extern bool remoteReady;
 extern int otherClaim;
 extern bool otherClaimDriver;
 extern uint32 otherClaimTime;
-extern int menuPending, menuMode;
+extern int menuPending, menuMode;	// menuPending: coop_multi.cpp (one for all the guests)
 extern bool hostWait;	// coop.cpp: the in-story host waits for the friend (the world paused)
 extern bool holdReleased, menuTried;
 extern CRunningScript *heldScript;
