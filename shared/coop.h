@@ -485,6 +485,7 @@ public:
 	static bool GuestTexts(void);	// host: the guest's own taxi job's message queues are in (SideBegin)
 	static bool HostAloneCommand(void);	// host: this script command shows, sounds and holds on the host's side only
 	static bool GuestTaxiCommand(void);	// host: this script command is the guest's own taxi job's
+	static bool HostTaxiCommand(void);	// host: this script command belongs to the host's own taxi job
 	static void ScriptBars(bool on);	// host: SWITCH_WIDESCREEN ran: whose letterbox it is
 	static bool CleanupIsGuests(void);	// host: the mission cleanup running now ends the guest's side job: the host's camera is not touched
 	static bool ScriptPlayerPlaying(bool hostPlaying);	// host: IS_PLAYER_PLAYING 0: in a side job both players, in a taxi job its driver

@@ -68,6 +68,13 @@ CCoop::GuestTaxiCommand(void)
 	return isHost && IsHostLinked() && host.inSide && host.sideNum == COOP_SIDE_TAXI && host.sideOwnerGuest;
 }
 
+// host: this command belongs to the host's own taxi job: the guest at the wheel of its cab is not the job's driver
+bool
+CCoop::HostTaxiCommand(void)
+{
+	return isHost && IsHostLinked() && host.inSide && host.sideNum == COOP_SIDE_TAXI && !host.sideOwnerGuest;
+}
+
 // host: a script switched the letterbox: whether the bars are the host's alone (FillActions leaves those out of the state)
 void
 CCoop::ScriptBars(bool on)

@@ -480,7 +480,8 @@ struct CoopGuest {
 		// the host stopped holding the guest (ctrlLock 0, no cutscene here) since: after a second a leftover cutscene lock is undone
 		uint32 freeSince;
 		uint32 forceExitSince;	// GuestLinkedFrame: since when the host has been pulling us out (its avatar's carjack is given a moment)
-		int32 evictedVeh; uint32 evictedAt;	// GuestEvictedStillSeated: the car the host pulled us out of, and when (0: out of it)
+		int32 evictedVeh;	// GuestEvictedStillSeated: the car the host pulled us out of
+		uint32 evictedAt;	// and when (0: out of it)
 		PlacedPath hostCarPath;	// the host's car as it was last drawn for a passenger (SteadyPlacing)
 		bool hostReversing;	// audit: the host's car's pedals, on change
 		CoopGuestLinkGame game;	// what only this game has (coop_game.h)
