@@ -25,9 +25,6 @@ struct TagPlace { float x, y, shrink; };	// beside the usual place in the tag's 
 static TagPlace TagPlaceOf(const TagShown *tags, int n, int i);
 static void DrawTagOf(const PlayerLook &p, uint32 &seenAt, const TagPlace &place);
 
-int8 CCoop::tagSetting = 1;
-char CCoop::playerName[COOP_NAME_CHARS + 1];
-
 // once: with the other settings, or before that when the main menu shows the rows (III and San Andreas read the rest at the first game frame)
 void
 TagReadSettings(void)
@@ -58,11 +55,12 @@ CCoop::TagMenuNext(void)
 	printf("[COOP] menu: PLAYER TAG %s\n", tagSetting ? "ON" : "OFF");
 }
 
-// the PLAYER NAME row's typing: idle, open (keys go into nameEntry), or closing until the key that ended it is up, or the menu would take it
+// the PLAYER NAME row's typing, and the PLAYERS row's: idle, open (keys go into nameEntry), or closing until the key that ended it is up, or the menu would take it
 enum { NAME_IDLE, NAME_OPEN, NAME_CLOSING };
-static uint8 nameState;
-static char nameEntry[COOP_NAME_CHARS + 1];
-static bool nameEnterHeld;	// the Enter that picked the row is still down
+COOP_SCRATCH static uint8 nameState;	// one for all the guests' places
+COOP_SCRATCH static bool typePlayers;	// it is the PLAYERS row's
+COOP_SCRATCH static char nameEntry[COOP_NAME_CHARS + 1];
+COOP_SCRATCH static bool nameEnterHeld;	// the Enter that picked the row is still down
 
 bool
 CCoop::NameTyping(void)
@@ -75,7 +73,7 @@ CCoop::NameMenuText(void)
 {
 	TagReadSettings();
 	static char text[64];	// style-ok: function-static, the caller copies it or the game keeps the returned text
-	if(nameState == NAME_OPEN) snprintf(text, sizeof(text), "TYPE NAME: %s%s", nameEntry, NowMs()/400 % 2 ? "-" : "");
+	if(nameState == NAME_OPEN && !typePlayers) snprintf(text, sizeof(text), "TYPE NAME: %s%s", nameEntry, NowMs()/400 % 2 ? "-" : "");
 	else snprintf(text, sizeof(text), "PLAYER NAME: %s", playerName[0] ? playerName : "NOT SET");
 	return text;
 }
@@ -86,8 +84,63 @@ CCoop::NameMenuPick(void)
 	if(nameState != NAME_IDLE) return;
 	TagReadSettings();
 	snprintf(nameEntry, sizeof(nameEntry), "%s", playerName);
+	typePlayers = false;
 	nameEnterHeld = true;
 	nameState = NAME_OPEN;
+}
+
+bool
+CCoop::PlayersTyping(void)
+{
+	return typePlayers && nameState != NAME_IDLE;
+}
+
+static bool
+PlayersIsHosts(void)
+{
+	return !isHost && coopState == COOP_LINKED;
+}
+
+const char *
+CCoop::PlayersMenuText(void)
+{
+	static char text[64];	// style-ok: function-static, the caller copies it or the game keeps the returned text
+	if(typePlayers && nameState == NAME_OPEN)
+		snprintf(text, sizeof(text), "PLAYERS (2-%d): %s%s", MULTI_MAX + 1, nameEntry, NowMs()/400 % 2 ? "-" : "");
+	else if(PlayersIsHosts()) snprintf(text, sizeof(text), "PLAYERS: SET BY HOST");
+	else snprintf(text, sizeof(text), "PLAYERS: %d", PlayersSetting());
+	return text;
+}
+
+void
+CCoop::PlayersMenuPick(void)
+{
+	if(nameState != NAME_IDLE) return;
+	if(PlayersIsHosts()){
+		Say("THE HOST SETS PLAYERS.");
+		return;
+	}
+	nameEntry[0] = 0;
+	typePlayers = true;
+	nameEnterHeld = true;
+	nameState = NAME_OPEN;
+}
+
+// the number typed, or stepped with the pad from the one set
+static void
+PlayersEntryFrame(void)
+{
+	CKeyboardState &k = CPad::NewKeyState, &o = CPad::OldKeyState;
+	size_t len = strlen(nameEntry);
+	for(int c = '0'; c <= '9' && len < 3; c++){
+		if(!k.VK_KEYS[c] || o.VK_KEYS[c] || (c == '0' && !len)) continue;
+		nameEntry[len++] = c;
+		nameEntry[len] = 0;
+	}
+	if(k.BACKSP && !o.BACKSP && len > 0) nameEntry[len - 1] = 0;
+	CPad *pad = CPad::GetPad(0);
+	int step = (pad->NewState.DPadRight && !pad->OldState.DPadRight) - (pad->NewState.DPadLeft && !pad->OldState.DPadLeft);
+	if(step) snprintf(nameEntry, sizeof(nameEntry), "%d", Clamp((nameEntry[0] ? atoi(nameEntry) : CCoop::PlayersSetting()) + step, 2, MULTI_MAX + 1));
 }
 
 void
@@ -99,26 +152,30 @@ CCoop::NameMenuFrame(bool rowShown)
 		return;
 	}
 	CKeyboardState &k = CPad::NewKeyState, &o = CPad::OldKeyState;
-	bool enterDown = k.ENTER || k.EXTENTER, escDown = k.ESC || k.VK_KEYS[27];
+	CPad *pad = CPad::GetPad(0);
+	bool enterDown = k.ENTER || k.EXTENTER || (typePlayers && pad->NewState.Cross), escDown = k.ESC || k.VK_KEYS[27];
 	if(nameState == NAME_CLOSING){
-		if(!enterDown && !escDown && !o.ENTER && !o.EXTENTER && !o.ESC && !o.VK_KEYS[27]) nameState = NAME_IDLE;
+		if(!enterDown && !escDown && !o.ENTER && !o.EXTENTER && !o.ESC && !o.VK_KEYS[27] && !(typePlayers && pad->OldState.Cross)) nameState = NAME_IDLE;
 		return;
 	}
 	size_t len = strlen(nameEntry);
-	for(int c = ' '; c < COOP_TYPED_KEYS && len < COOP_NAME_CHARS; c++){
+	if(typePlayers) PlayersEntryFrame();
+	else for(int c = ' '; c < COOP_TYPED_KEYS && len < COOP_NAME_CHARS; c++){
 		bool letter = c >= 'A' && c <= 'Z';
 		if(!letter && !(c >= '0' && c <= '9') && c != ' ' && c != '-' && c != '.') continue;
 		if(!k.VK_KEYS[c] || o.VK_KEYS[c]) continue;
 		nameEntry[len++] = letter && !k.LSHIFT && !k.RSHIFT ? c + 32 : c;
 		nameEntry[len] = 0;
 	}
-	if(k.BACKSP && !o.BACKSP && len > 0) nameEntry[len - 1] = 0;
+	if(!typePlayers && k.BACKSP && !o.BACKSP && len > 0) nameEntry[len - 1] = 0;
 	if(nameEnterHeld){
 		nameEnterHeld = enterDown;
 		return;
 	}
 	if(!enterDown && !escDown) return;
-	if(enterDown){
+	if(enterDown && typePlayers){
+		if(nameEntry[0]) CCoop::PlayersSet(atoi(nameEntry));
+	}else if(enterDown){
 		CoopTagName(nameEntry, playerName, sizeof(playerName));
 		CoopIniWrite("coop", "name", playerName);
 		coopLink.nameSentAt = 0;	// the other player's game gets it with the next packet

@@ -1,4 +1,4 @@
-// One host, up to MULTI_MAX guests (the host's ini players=, or COOP_GUESTS=n). Every guest is a whole copy of the one-guest link: the variables of
+// One host, up to MULTI_MAX guests (the CO-OP menu's PLAYERS row, [coop] players=; COOP_GUESTS=n for a test). Every guest is a whole copy of the one-guest link: the variables of
 // the files between coop_multi_begin.obj and coop_multi_end.obj are swapped, so the code in them runs once per guest unchanged. They
 // all join on COOP_PORT (coop_transport.cpp hands each its packets); a place a guest leaves is open again at once while the host hosts.
 // The first linked guest is in while the engine and the script hooks run.
@@ -19,6 +19,7 @@ void CoopMultiRestarted(void);	// after a new or loaded game's reset of each gue
 bool CoopMultiPlaceFree(void);	// the host still waits for a guest
 bool CoopMultiOthersHosted(void);	// another place than this one is open or taken
 bool CoopHostPlace(void);	// coop.cpp: this place open for a guest
+void CoopClosePlace(void);	// and closed again before one came
 CPlayerPed *CoopMultiOtherSensor(int c);	// guest c's stand-in, nil for the one in
 void CoopMultiPostWorld(void);	// CCoop::PostWorld for each guest
 bool CoopMultiOwned(int32 id, bool isVeh);	// another guest runs it

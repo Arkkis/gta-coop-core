@@ -6,8 +6,18 @@
 extern char coopMultiDataBegin[], coopMultiDataEnd[], coopMultiBssBegin[], coopMultiBssEnd[];
 void CoopTransportShared(char *&a, int &aLen, char *&b, int &bLen);	// coop_transport.cpp
 
+// the player's settings, here because a guest's place has its own copy of the variables in coop.cpp and coop_tag.cpp
+uint8 CCoop::keys[5] = { 9, 10, 11, 'V', 'T' };
+bool CCoop::off;
+int8 CCoop::fpsSetting;	// 30 fps unless the .ini's [coop] fps says 60
+int8 CCoop::reviveSetting;	// off unless the .ini's [coop] revive says on
+int8 CCoop::tagSetting = 1;
+char CCoop::playerName[COOP_NAME_CHARS + 1];
+
 static char *saved[MULTI_MAX];
+static char *blank;	// a place no guest has been in: what a new one starts from
 static int count, cur;
+static int want;	// guests the host takes ([coop] players less the host), 0 before it is read; count follows it (Settle)
 struct Range { char *at; int len; };
 static Range range[6];
 static int ranges, imageLen;
@@ -180,6 +190,14 @@ CoopMultiPlaceFree(void)
 	return false;
 }
 
+static int
+Hosted(void)	// places open or taken
+{
+	int n = 0;
+	for(int i = 0; i < count; i++) n += seen[i].hosted;
+	return n;
+}
+
 static bool
 WantPlace(void)	// one more place to open for a guest
 {
@@ -187,7 +205,7 @@ WantPlace(void)	// one more place to open for a guest
 	for(int i = 0; i < count; i++) n += seen[i].waiting;
 	bool any = false;	// one place hosts, so more do
 	for(int i = 0; i < count; i++) any |= seen[i].hosted;
-	return !leaving && any && n < MULTI_WAITING;
+	return !leaving && any && n < MULTI_WAITING && Hosted() < want;
 }
 
 bool
@@ -209,24 +227,75 @@ CoopMultiBase(void)
 static void
 Start(void)
 {
-	const char *e = getenv("COOP_GUESTS");
-	count = e ? atoi(e) : CoopIniInt("coop", "players", 2) - 1;	// (the host's file: players=4 is this game and three guests)
-	if(count < 1) count = 1;
-	if(count > MULTI_MAX) count = MULTI_MAX;
-	if(count == 1) return;
 	Range skip[3];
 	CoopTransportShared(skip[0].at, skip[0].len, skip[1].at, skip[1].len);
 	skip[2].at = (char*)&guest;
 	skip[2].len = sizeof(guest);
 	AddRange(coopMultiDataBegin, coopMultiDataEnd, skip, 3);
 	AddRange(coopMultiBssBegin, coopMultiBssEnd, skip, 3);
-	for(int i = 0; i < count; i++){
-		saved[i] = (char*)malloc(imageLen);
-		CopyOut(saved[i]);	// no guest yet: each starts as the untouched link
-		if(i == 0) CoopTablesForget();
-	}
+	saved[0] = (char*)malloc(imageLen);
+	blank = (char*)malloc(imageLen);
+	CopyOut(saved[0]);
+	CoopTablesForget();
+	CopyOut(blank);	// no guest yet: the untouched link
 	CopyIn(saved[0]);
-	printf("[COOP] multi: %d guests, %d bytes each\n", count, imageLen);
+	count = 1;
+	printf("[COOP] multi: %d bytes a guest\n", imageLen);
+}
+
+static void
+ReadWant(void)	// the menu's PLAYERS row is up before the first game frame
+{
+	if(want) return;
+	const char *e = getenv("COOP_GUESTS");
+	want = Clamp(e ? atoi(e) : CoopIniInt("coop", "players", 2) - 1, 1, MULTI_MAX);	// players=4: this game and three guests
+}
+
+// the places follow the PLAYERS row in play. More: they are there at once. Fewer: the ones that wait for a guest close, a guest that is
+// in stays until it leaves
+static void
+Settle(void)
+{
+	int before = count;
+	ReadWant();
+	while(count < want){
+		saved[count] = (char*)malloc(imageLen);
+		if(!saved[count]) break;
+		memcpy(saved[count], blank, imageLen);
+		memset(&seen[count], 0, sizeof(seen[count]));
+		seen[count].closed = MULTI_IDLE;
+		hasPlace[count] = false;
+		numRelay[count] = 0;
+		sent[count] = 0;
+		count++;
+	}
+	for(int i = count - 1; i >= 0 && Hosted() > want; i--){
+		if(!seen[i].waiting) continue;
+		SwapTo(i);
+		if(coopState == COOP_HOSTING) CoopClosePlace();
+		seen[i].waiting = seen[i].hosted = false;
+	}
+	while(count > want && Idle(count - 1) && cur != count - 1) free(saved[--count]);
+	if(count == before) return;
+	if(count == 1) memset(&seen[0], 0, sizeof(seen[0]));
+	printf("[COOP] multi: places for %d guests\n", count);
+}
+
+int
+CCoop::PlayersSetting(void)
+{
+	ReadWant();
+	return want + 1;
+}
+
+void
+CCoop::PlayersSet(int players)
+{
+	want = Clamp(players - 1, 1, MULTI_MAX);
+	char v[8];
+	snprintf(v, sizeof(v), "%d", want + 1);
+	CoopIniWrite("coop", "players", v);
+	printf("[COOP] menu: players %d\n", want + 1);
 }
 
 static void
@@ -282,6 +351,7 @@ void
 CoopMultiProcess(void)
 {
 	if(!count) Start();
+	Settle();
 	double t = Ms();
 	CoopMultiEvery(ChatNotices);
 	ChatFrame();	// first: the keys are the chat's while a line is typed

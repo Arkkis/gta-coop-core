@@ -82,12 +82,8 @@ static char shownLine[160];	// the address line last drawn (LogShownLine)
 int menuMode;	// 1 host, 2 host online, 3 join (menuPending: coop_multi.cpp)
 extern int hostLoaded;	// 1 host, 2 host online: the save picked in the menu, hosted from its first ready frame
 static int menuKey;	// a pause-menu choice standing in for an F key this frame
-uint8 CCoop::keys[5] = { 9, 10, 11, 'V', 'T' };
-bool CCoop::off;
 static uint32 hudReadyAt, hudOffAt;	// the co-op panel: READY's first drawn frame (shown 15 s; 0 before it), OFF's (said for 5 s; 1 before it, 0 for none)
 static uint32 hudJoiningAt, hudLinkedAt;	// and when JOINING began (its seconds counted), when LINKED began (said for 5 s)
-int8 CCoop::fpsSetting;	// 30 fps unless the .ini's [coop] fps says 60
-int8 CCoop::reviveSetting;	// off unless the .ini's [coop] revive says on
 int CCoop::frameCap;
 bool holdReleased, menuTried;
 CRunningScript *heldScript;
@@ -221,6 +217,15 @@ CoopHostPlace(void)
 	coopState = COOP_HOSTING;
 	isHost = true;
 	return true;
+}
+void
+CoopClosePlace(void)
+{
+	CloseSocket();
+	haveRemote = false;
+	autoRehost = false;
+	rehostAt = 0;
+	coopState = COOP_READY;
 }
 void CCoop::MenuKey(int fkey) {
 	if(off) SetOff(false);	// the player picked HOST or JOIN: co-op is wanted after all

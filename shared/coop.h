@@ -94,6 +94,13 @@ public:
 	static void NameMenuPick(void);
 	static bool NameTyping(void);	// the keys are the name's: the menu and the cheats take none
 	static void NameMenuFrame(bool rowShown);	// every menu frame, after the menu's own; false: its page is gone, the typing stops
+	// PLAYERS row (coop_tag.cpp, coop_multi.cpp): how many this game hosts for, itself too, saved as [coop] players=. Picked, the number is
+	// typed as the name is (or DPad left and right, Cross); NameTyping and NameMenuFrame are for both rows
+	static int PlayersSetting(void);
+	static void PlayersSet(int players);
+	static const char *PlayersMenuText(void);
+	static void PlayersMenuPick(void);	// a linked guest is refused
+	static bool PlayersTyping(void);
 	static int frameCap;	// the framerate co-op holds this game at (the setting; a linked guest: the host's), 0 = this game's own limiter and cap
 	static int FrameCap(void) { return frameCap; }
 	static void FramerateLock(void);	// each frame: FrameCap() from the setting (Process does it; a plugin that caps the main menu calls it there)
