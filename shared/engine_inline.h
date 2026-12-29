@@ -5,6 +5,7 @@
 #include <cmath>
 
 template<class T> inline T &AsiAt(const void *p, int off) { return *(T *)((char *)p + off); }
+inline float &DoorAngle(void *door) { return AsiAt<float>(door, 0xC); }	// CDoor::m_fAngle, the same place in every game
 
 // ---- maths: the C library's functions under the names the shared files use
 inline float Abs(float v) { return std::fabs(v); }

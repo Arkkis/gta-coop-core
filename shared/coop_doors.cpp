@@ -74,10 +74,10 @@ DoorAudit(const char *who)
 	if(i == COOP_CAR_DOORS) return;
 	CAutomobile *a = (CAutomobile*)v;
 	float r = DoorRatio(a, doorMap[i].door);
-	// what is drawn: the door frame's turn (a door turns about its z), beside the angle the engine keeps (CDoor +0xC)
+	// what is drawn: the door frame's turn (a door turns about its z), beside the angle the engine keeps
 	RwFrame *f = a->m_aCarNodes[comp];
 	float drawn = f ? atan2f(RwFrameGetMatrix(f)->right.y, RwFrameGetMatrix(f)->right.x) : 0.0f;
-	float angle = AsiAt<float>(&a->Doors[doorMap[i].door], 0xC);
+	float angle = DoorAngle(&a->Doors[doorMap[i].door]);
 	if(Abs(r - auditLast[slot]) > 0.01f || Abs(drawn - auditDrawn[slot]) > 0.02f){
 		printf("[COOP] DOORAUDIT %s t=%u state %d door %d: %.2f -> %.2f angle %.2f drawn %.2f -> %.2f status %d (changed after %s, before %s) "
 			"in %x out %x speed %.2f\n", isHost ? "host" : "guest", NowMs(), CoopLogState(st), i, auditLast[slot], r, angle, auditDrawn[slot],
