@@ -156,6 +156,26 @@ CoopPeerNearer(const CVector &from, CVector *at)
 	}
 }
 
+static int wheelVeh;	// CoopPeerHasWheel's question to every guest's variables
+
+static bool
+ClaimsWheel(void)
+{
+	return coopState == COOP_LINKED && otherClaimDriver && otherClaim == wheelVeh && otherClaimTime
+		&& (int32)(NowMs() - otherClaimTime) < 1000;
+}
+
+bool
+CoopPeerHasWheel(CVehicle *v)
+{
+	if(!CoopMultiMany()) return false;
+	wheelVeh = HandleOfVehicle(v);
+	if(isHost) return CoopMultiIsProxy(v->pDriver) || (wheelVeh >= 0 && CoopMultiAll(ClaimsWheel));
+	for(MirrorPed &m : guest.mirrorPeds)
+		if(m.ped && PeerOf(m.id) && (v->pDriver == m.ped || (m.entering && m.enterDriver && wheelVeh >= 0 && m.enterVeh == wheelVeh))) return true;
+	return false;
+}
+
 const char *
 PeerSkin(CEntity *e)
 {

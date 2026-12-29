@@ -22,6 +22,7 @@ struct MirrorPed {
 	bool entering, exiting;
 	uint32 stageStart;
 	int32 enterVeh;
+	bool enterDriver;	// ... for its wheel
 	int8 enterDoor;
 	uint32 doorUntil, seatSince;
 	int weapon;

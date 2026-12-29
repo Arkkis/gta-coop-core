@@ -143,6 +143,7 @@ PuppetCarEntry(MirrorPed *m, const NpcPed &np, CPed *ped, const CVector &pos, ui
 				np.id, np.targetVeh, (np.entryBits & ENTRY_DRIVER) ? "driver" : "passenger", ((np.entryBits >> ENTRY_DOOR_SHIFT) & ENTRY_DOOR_MASK) - 1);
 		}
 		m->enterVeh = np.targetVeh;
+		m->enterDriver = (np.entryBits & ENTRY_DRIVER) != 0;
 		m->enterDoor = ((np.entryBits >> ENTRY_DOOR_SHIFT) & ENTRY_DOOR_MASK) - 1;
 		// its door follows the host's for that long after the last word (the close after sitting down, the walk away after giving up)
 		m->doorUntil = now + 2000;

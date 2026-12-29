@@ -1,5 +1,6 @@
 // The other player's avatar: the proxy ped and its car, seats, steals, car entry/exit, aim and shots.
 #include "coop_internal.h"
+#include "coop_multi.h"
 #include "RwHelper.h"
 #include "CdStream.h"
 #include "Directory.h"
@@ -1174,7 +1175,7 @@ CCoop::EnterObjective(CPed *ped, CVehicle *v)
 	// to ride with)
 	bool atWheel = coopState == COOP_LINKED && proxy && v->pDriver == proxy;
 	// the driver seat is theirs: take the next free seat; if they only hold a passenger seat the driver seat is free
-	if((claimed && otherClaimDriver || atWheel) && (v->IsCar() || v->IsBike())){
+	if((claimed && otherClaimDriver || atWheel || CoopPeerHasWheel(v)) && (v->IsCar() || v->IsBike())){
 		ped->SetObjective(OBJECTIVE_ENTER_CAR_AS_PASSENGER, v);
 		watchVehRef = CPools::GetVehicleRef(v);
 		watchStart = NowMs();
