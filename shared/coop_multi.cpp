@@ -196,7 +196,7 @@ static void
 Start(void)
 {
 	const char *e = getenv("COOP_GUESTS");
-	count = e ? atoi(e) : 1;
+	count = e ? atoi(e) : CoopIniInt("coop", "players", 2) - 1;	// (the host's file: players=4 is this game and three guests)
 	if(count < 1) count = 1;
 	if(count > MULTI_MAX) count = MULTI_MAX;
 	if(count == 1) return;
