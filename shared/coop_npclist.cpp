@@ -1170,8 +1170,8 @@ int
 NearVehicles(CVehicle **out)
 {
 	CVector me = FindPlayerCoors();
-	static CVehicle *cand[COOP_POOL_SLOTS];	// not NUMVEHICLES: a raised pool had its upper slots left out
-	static float dist[COOP_POOL_SLOTS];
+	COOP_SCRATCH static CVehicle *cand[COOP_POOL_SLOTS];	// not NUMVEHICLES: a raised pool had its upper slots left out
+	COOP_SCRATCH static float dist[COOP_POOL_SLOTS];
 	int n = 0;
 	CPool<CVehicle,CAutomobile> *vp = CPools::GetVehiclePool();
 	for(int i = 0; i < vp->GetSize() && n < COOP_POOL_SLOTS; i++){
@@ -1228,38 +1228,54 @@ NpcDue(CEntity *e, int id, float nearDist)
 	return (tick + id) % every == 0;
 }
 
-static uint16 pedSoundSnap[COOP_POOL_SLOTS];
+// the lists' tables by pool slot, a copy for each guest: behind a pointer like CoopHostTables
+static struct ListTables {
+	uint16 soundSnap[COOP_POOL_SLOTS], soundHeld[COOP_POOL_SLOTS];	// SnapPedSounds
+	uint8 soundSends[COOP_POOL_SLOTS];
+	float pedPrio[COOP_POOL_SLOTS], vehPrio[COOP_POOL_SLOTS];	// PacedSelect
+	uint32 pedSentAt[COOP_POOL_SLOTS], vehSentAt[COOP_POOL_SLOTS];
+} *listTables;
+static ListTables&
+Tables(void)
+{
+	if(!listTables) listTables = (ListTables*)calloc(1, sizeof(ListTables));
+	return *listTables;
+}
+static bool pedSoundSnapClear;	// the table set to no line (it starts as zeros, and 0 is a sound)
+void
+NpcTablesForget(void)
+{
+	listTables = nil;
+	pedSoundSnapClear = false;
+}
 // how many more lists carry it, so that one lost packet does not lose the line. The receiver says a line once while the lists go on naming it
 enum { COOP_PED_LINE_SENDS = 3 };
-static uint8 pedSoundSends[COOP_POOL_SLOTS];
-static bool pedSoundSnapClear;	// the table set to no line (it starts as zeros, and 0 is a sound)
 // the line a ped still has queued from an earlier frame: taken once. A ped the step does not process keeps its line queued (four peds
 // sent sound 103 every list for minutes, 8000 audit lines in one host log); the copy says it once anyway (MirrorPed lastSound)
-static uint16 pedSoundHeld[COOP_POOL_SLOTS];
 static bool
 NewPedLine(int slot, uint16 sound)
 {
-	if(sound == SOUND_NO_SOUND || sound == pedSoundHeld[slot]){
-		pedSoundHeld[slot] = sound;
+	if(sound == SOUND_NO_SOUND || sound == Tables().soundHeld[slot]){
+		Tables().soundHeld[slot] = sound;
 		return false;
 	}
-	pedSoundHeld[slot] = sound;
+	Tables().soundHeld[slot] = sound;
 	return true;
 }
 static void
 QueuePedLine(int slot, uint16 sound)
 {
-	pedSoundSnap[slot] = sound;
-	pedSoundSends[slot] = COOP_PED_LINE_SENDS;
+	Tables().soundSnap[slot] = sound;
+	Tables().soundSends[slot] = COOP_PED_LINE_SENDS;
 }
 // the line for this list's entry of a ped. again: the receiver takes a repeated one for the same line (else it goes once)
 static uint16
 TakePedLine(int slot, bool again)
 {
-	uint16 sound = pedSoundSnap[slot];
+	uint16 sound = Tables().soundSnap[slot];
 	if(sound == SOUND_NO_SOUND) return sound;
-	if(again && pedSoundSends[slot] > 1) pedSoundSends[slot]--;
-	else pedSoundSnap[slot] = SOUND_NO_SOUND;
+	if(again && Tables().soundSends[slot] > 1) Tables().soundSends[slot]--;
+	else Tables().soundSnap[slot] = SOUND_NO_SOUND;
 	return sound;
 }
 void
@@ -1270,7 +1286,7 @@ SnapPedSounds(void)
 	int n = 0;
 	// (0 is a sound id: a never-written slot is no line)
 	if(!pedSoundSnapClear){
-		for(int i = 0; i < COOP_POOL_SLOTS; i++) pedSoundSnap[i] = pedSoundHeld[i] = SOUND_NO_SOUND;
+		for(int i = 0; i < COOP_POOL_SLOTS; i++) Tables().soundSnap[i] = Tables().soundHeld[i] = SOUND_NO_SOUND;
 		pedSoundSnapClear = true;
 	}
 	// guest: the peds it owns only (SendOwned carries their lines to the host's copies, every frame); a mirror's lines are the host's
@@ -1288,7 +1304,7 @@ SnapPedSounds(void)
 	// a line stays until a list carries it: above 30 fps frames pass between lists
 	for(int i = 0; i < pp->GetSize() && i < COOP_POOL_SLOTS; i++){
 		CPed *p = pp->GetSlot(i);
-		if(!p) pedSoundSnap[i] = pedSoundHeld[i] = SOUND_NO_SOUND;
+		if(!p) Tables().soundSnap[i] = Tables().soundHeld[i] = SOUND_NO_SOUND;
 		else if(NewPedLine(i, p->m_queuedSound)){
 			QueuePedLine(i, p->m_queuedSound);
 			n++;
@@ -1497,7 +1513,7 @@ PedSig(CPed *p)
 static bool
 PedChangedSinceList(CPed *p, CPool<CPed,CPlayerPed> *pp)
 {
-	uint32 *pedSig = host.link.pedSig;
+	uint32 *pedSig = HostTables().pedSig;
 	uint32 sig = PedSig(p);
 	int idx = PedSlot(p);	// the slot (GetIndex is slot << 8 | id)
 	bool changed = pedSig[idx] != sig;
@@ -1527,17 +1543,22 @@ CollectNpcPeds(NpcPed *peds, const CVector &me, int &nearGuest)
 	int np = 0;
 	CPool<CPed,CPlayerPed> *pp = CPools::GetPedPool();
 	// the guest is the one who sees these: its surroundings first, the host's only with what room is left
-	for(int pass = 0; pass < 2 && np < COOP_NPC_MAX_PEDS; pass++)
-	for(int i = 0; i < pp->GetSize() && np < COOP_NPC_MAX_PEDS; i++){
+	// (the other guests' avatars before both: a player is never the one left out)
+	int most = COOP_NPC_MAX_PEDS;
+	for(int pass = 0; pass < 3; pass++){
+	if(pass == 1) most = Min(np + COOP_NPC_MAX_OTHERS, COOP_NPC_MAX_PEDS);
+	for(int i = 0; i < pp->GetSize() && np < most; i++){
 		CPed *p = pp->GetSlot(i);
 		bool forGuest;
-		if(!p || !ListablePed(p, me, forGuest) || forGuest != (pass == 0)) continue;
+		if(!p || !ListablePed(p, me, forGuest)) continue;
+		if((CoopMultiIsProxy(p) ? 0 : forGuest ? 1 : 2) != pass) continue;
 		// a ped whose state or animations changed goes out now, whatever its rate (standing peds are listed at 2 Hz: an idle variation, a
 		// punch or a fall arrived up to 500 ms late)
 		if(!PedChangedSinceList(p, pp)) continue;
 		if(forGuest) nearGuest++;
 		NpcPed &e = peds[np++];
 		FillNpcPed(p, e);
+	}
 	}
 	return np;
 }
@@ -1598,8 +1619,6 @@ FillSpecialSlots(NpcHeader &h, const NpcPed *peds)
 // is sent: a far one waits longer, none waits forever
 #define PACE_WAIT_MS 1000	// the guest expires a mirror after 1.5 s of silence
 static float listBps;	// what the list sent a second on a clear link (raw bytes, a slow mean)
-static float pedPrio[COOP_POOL_SLOTS], vehPrio[COOP_POOL_SLOTS];
-static uint32 pedSentAt[COOP_POOL_SLOTS], vehSentAt[COOP_POOL_SLOTS];
 struct PaceCand {
 	CEntity *e;
 	float key;	// the order among the rest: the priority, near the guest four times, in its range twice
@@ -1607,7 +1626,7 @@ struct PaceCand {
 	bool must, forGuest;	// goes whatever the budget; in the guest's range
 	uint32 sig;	// a ped's PedSig, kept once it is sent
 };
-static PaceCand paceCand[2*COOP_POOL_SLOTS];	// PacedSelect's candidates
+COOP_SCRATCH static PaceCand paceCand[2*COOP_POOL_SLOTS];	// PacedSelect's candidates
 
 // host: an entry's static part goes when it changed, in the lists of the NPC_STAT_HEAL_MS after (a lost packet), and NPC_STAT_FLOOR_MS after
 // it last went (a late joiner, a loss past that)
@@ -1665,14 +1684,18 @@ PacedSelect(NpcPed *peds, CVehicle **near, int nn, CVehicle **vehOut, int &nv, i
 		if(!p || !ListablePed(p, me, forGuest)) continue;
 		int slot = PedSlot(p);
 		uint32 sig = PedSig(p);
-		pedPrio[slot] += PaceGain(p, 40.0f, nearP) + (sig != host.link.pedSig[slot] ? 1.0f : 0.0f);
-		bool waited = !CoopWithin(now, pedSentAt[slot], PACE_WAIT_MS);
-		if(pedPrio[slot] < 1.0f && !waited) continue;
+		Tables().pedPrio[slot] += PaceGain(p, 40.0f, nearP) + (sig != HostTables().pedSig[slot] ? 1.0f : 0.0f);
+		bool waited = !CoopWithin(now, Tables().pedSentAt[slot], PACE_WAIT_MS);
+		if(Tables().pedPrio[slot] < 1.0f && !waited) continue;
 		PaceCand &c = cand[nc++];
 		c.e = p;
-		c.key = pedPrio[slot]*(nearP ? 4.0f : forGuest ? 2.0f : 1.0f);
-		c.cost = sizeof(NpcPedDyn) + (StatLikely(host.link.pedStat, pp->GetIndex(p), now) ? sizeof(NpcPedStat) : 0);
+		c.key = Tables().pedPrio[slot]*(nearP ? 4.0f : forGuest ? 2.0f : 1.0f);
+		c.cost = sizeof(NpcPedDyn) + (StatLikely(HostTables().pedStat, pp->GetIndex(p), now) ? sizeof(NpcPedStat) : 0);
 		c.must = waited || NearCutscene(p->GetPosition());
+		if(CoopMultiIsProxy(p)){	// another player goes before everything else
+			c.must = true;
+			c.key += 1000000.0f;
+		}
 		c.forGuest = forGuest;
 		c.sig = sig;
 	}
@@ -1681,14 +1704,14 @@ PacedSelect(NpcPed *peds, CVehicle **near, int nn, CVehicle **vehOut, int &nv, i
 		CVehicle *v = near[i];
 		bool nearV;
 		int slot = vp->GetIndex(v) >> 8;
-		vehPrio[slot] += PaceGain(v, 60.0f, nearV);
+		Tables().vehPrio[slot] += PaceGain(v, 60.0f, nearV);
 		bool player = v == FindPlayerVehicle() || (host.guestCurVeh >= 0 && v == CPools::GetVehicle(host.guestCurVeh));
-		bool waited = !CoopWithin(now, vehSentAt[slot], PACE_WAIT_MS);
-		if(vehPrio[slot] < 1.0f && !waited && !player) continue;
+		bool waited = !CoopWithin(now, Tables().vehSentAt[slot], PACE_WAIT_MS);
+		if(Tables().vehPrio[slot] < 1.0f && !waited && !player) continue;
 		PaceCand &c = cand[nc++];
 		c.e = v;
-		c.key = vehPrio[slot]*(nearV ? 4.0f : 1.0f);
-		c.cost = sizeof(NpcVehDyn) + (StatLikely(host.link.vehStat, vp->GetIndex(v), now) ? sizeof(NpcVehStat) : 0);
+		c.key = Tables().vehPrio[slot]*(nearV ? 4.0f : 1.0f);
+		c.cost = sizeof(NpcVehDyn) + (StatLikely(HostTables().vehStat, vp->GetIndex(v), now) ? sizeof(NpcVehStat) : 0);
 		c.must = player || waited || NearCutscene(v->GetPosition());
 		c.forGuest = true;
 		c.sig = 0;
@@ -1708,15 +1731,15 @@ PacedSelect(NpcPed *peds, CVehicle **near, int nn, CVehicle **vehOut, int &nv, i
 		if(ped){
 			CPed *p = (CPed*)c.e;
 			int slot = PedSlot(p);
-			host.link.pedSig[slot] = c.sig;
-			pedPrio[slot] = 0.0f;
-			pedSentAt[slot] = now;
+			HostTables().pedSig[slot] = c.sig;
+			Tables().pedPrio[slot] = 0.0f;
+			Tables().pedSentAt[slot] = now;
 			if(c.forGuest) nearGuest++;
 			FillNpcPed(p, peds[np++]);
 		}else{
 			int slot = vp->GetIndex((CVehicle*)c.e) >> 8;
-			vehPrio[slot] = 0.0f;
-			vehSentAt[slot] = now;
+			Tables().vehPrio[slot] = 0.0f;
+			Tables().vehSentAt[slot] = now;
 			vehOut[nv++] = (CVehicle*)c.e;
 		}
 	}
@@ -1784,15 +1807,15 @@ SendNpcs(void)
 		for(int i = 0; i < nn; i++)
 			if(NpcDue(near[i], vp->GetIndex(near[i]), 60.0f)) chosen[nc++] = near[i];
 		uint32 now = NowMs();	// what went when (the paced list's wait)
-		for(int i = 0; i < np; i++) pedSentAt[PedSlot(CPools::GetPed(peds[i].id))] = now;
-		for(int i = 0; i < nc; i++) vehSentAt[vp->GetIndex(chosen[i]) >> 8] = now;
+		for(int i = 0; i < np; i++) Tables().pedSentAt[PedSlot(CPools::GetPed(peds[i].id))] = now;
+		for(int i = 0; i < nc; i++) Tables().vehSentAt[vp->GetIndex(chosen[i]) >> 8] = now;
 	}
 	SayPedListing(np, nearGuest);	// every 5 s: what the guest's surroundings get (always on)
 	uint32 now = NowMs();
 	int bytes = 0;
 	for(int i = 0; i < np; i++){
 		SplitNpcPed(peds[i], listPedDyn[i], listPedStat[i]);
-		listPedDyn[i].stat = StatDecide(host.link.pedStat, peds[i].id, &listPedStat[i], sizeof(NpcPedStat), now);
+		listPedDyn[i].stat = StatDecide(HostTables().pedStat, peds[i].id, &listPedStat[i], sizeof(NpcPedStat), now);
 		bytes += sizeof(NpcPedDyn) + (listPedDyn[i].stat & NPC_STAT_FOLLOWS ? sizeof(NpcPedStat) : 0);
 	}
 	for(int i = 0; i < nc; i++){
@@ -1801,7 +1824,7 @@ SendNpcs(void)
 		NpcVeh e;
 		FillNpcVeh(v, e);
 		SplitNpcVeh(e, listVehDyn[nv], listVehStat[nv]);
-		listVehDyn[nv].stat = StatDecide(host.link.vehStat, e.id, &listVehStat[nv], sizeof(NpcVehStat), now);
+		listVehDyn[nv].stat = StatDecide(HostTables().vehStat, e.id, &listVehStat[nv], sizeof(NpcVehStat), now);
 		bytes += sizeof(NpcVehDyn) + (listVehDyn[nv].stat & NPC_STAT_FOLLOWS ? sizeof(NpcVehStat) : 0);
 		nv++;
 	}

@@ -1188,7 +1188,7 @@ PartialFilter(WorldObj *objs, int no, uint32 nowMs)
 	int kept = 0;
 	for(int i = 0; i < no; i++){
 		WorldObj &e = objs[i];
-		WorldSent &l = host.link.worldSent[CoopHandleSlot(e.id) & (COOP_POOL_SLOTS-1)];
+		WorldSent &l = HostTables().worldSent[CoopHandleSlot(e.id) & (COOP_POOL_SLOTS-1)];
 		if(l.used && (int32)(nowMs - l.at) < COOP_WORLD_MINGAP) continue;
 		bool diff = !l.used || l.model != e.model || ((l.flags ^ e.flags) & ~WOF_FAR) || PoseDiffers(e, l);
 		if(diff && coopAudit){
@@ -1214,7 +1214,7 @@ RememberSent(const WorldObj *objs, int no, uint32 nowMs)
 {
 for(int i = 0; i < no; i++){	// remember what goes out
 	const WorldObj &e = objs[i];
-	WorldSent &l = host.link.worldSent[CoopHandleSlot(e.id) & (COOP_POOL_SLOTS-1)];
+	WorldSent &l = HostTables().worldSent[CoopHandleSlot(e.id) & (COOP_POOL_SLOTS-1)];
 	l.used = true;
 	l.model = e.model;
 	l.flags = e.flags;
@@ -1334,7 +1334,7 @@ FilterBreakables(BrkEntry *ent, const int *slot, int n, bool full, uint32 now)
 {
 	int kept = 0;
 	for(int i = 0; i < n; i++){
-		BrkSent &s = host.link.brkSent[slot[i]];
+		BrkSent &s = HostTables().brkSent[slot[i]];
 		const BrkEntry &e = ent[i];
 		bool look = e.flags != s.e.flags || e.model != s.e.model || memcmp(e.key, s.e.key, sizeof(e.key));
 		bool motion = (e.flags & BRK_MOVING) || memcmp(e.pos, s.e.pos, sizeof(e.pos)) || memcmp(e.mat, s.e.mat, sizeof(e.mat));
@@ -1362,7 +1362,7 @@ SendBreakables(bool full)
 	CObjectPool *op = CPools::GetObjectPool();
 	for(int i = 0; i < op->GetSize(); i++){
 		CObject *o = op->GetSlot(i);
-		uint32 &sentAt = host.link.brkSent[i & (COOP_POOL_SLOTS-1)].at;
+		uint32 &sentAt = HostTables().brkSent[i & (COOP_POOL_SLOTS-1)].at;
 		uint32 wasSentAt = sentAt;
 		sentAt = 0;	// out of the list, unless it gets past these: back in it, it goes at once
 		if(!o || o->ObjectCreatedBy != GAME_OBJECT) continue;
@@ -2194,7 +2194,7 @@ SendDamage(bool full)
 		ds[n].id = vp->GetIndex(v);
 		n++;
 	}
-	n = FilterDamage(host.link.dmgSent, ds, n, full, now);
+	n = FilterDamage(HostTables().dmgSent, ds, n, full, now);
 	if(!n) return;
 	host.link.dmgListAt = now;
 	SendDamageList(ds, n);
@@ -2749,7 +2749,8 @@ GlideWorldObjects(void)
 	static uint32 said;
 	static float maxStep;
 	static const char *maxName;
-	static float glideSteps[4096], glideLagSum, glideLagMax;
+	COOP_SCRATCH static float glideSteps[4096];	// guest only
+	static float glideLagSum, glideLagMax;
 	static int glideN;
 	static uint32 glideSaid;
 	for(int k = 0; k < (int)ARRAY_SIZE(guest.mirrorObjs); k++){

@@ -384,10 +384,6 @@ struct CoopHost {
 		struct { int32 ped; CVector pos; uint32 since; bool said; } seekWatch[4];
 		bool guestHornOn;	// audit: the guest's horn as last logged (HostLinkedFrame)
 		SeatClaimSeen guestClaimSeen;	// HostGuestVehicle: the guest's seat claim as last logged ("guest says")
-		// SendWorld: each object as last sent to this guest, the fires' key and when they last went (its partial lists send what differs)
-		WorldSent worldSent[COOP_POOL_SLOTS];
-		DmgSent dmgSent[COOP_POOL_SLOTS];
-		BrkSent brkSent[COOP_POOL_SLOTS];
 		// the guest's own taxi job's messages: one queue for both held one player's lines back or lost them while the other's showed
 		// (SwapGuestTexts)
 		tMessage guestBrief[ARRAY_SIZE(CMessages::BriefMessages)];
@@ -406,9 +402,6 @@ struct CoopHost {
 		uint32 pickChanges, fxChanges;
 		uint32 worldKeyFires, worldFiresAt;
 		bool worldFiresKnown;
-		uint32 pedSig[COOP_POOL_SLOTS];	// SendNpcs: each ped (by pool slot) as last sent (anims, state, gait): a change goes out at once
-		// SendNpcs: each ped's and car's static part (by pool slot) as last sent, its seq and when it changed and last went (NpcPedStat)
-		NpcStatSent pedStat[COOP_POOL_SLOTS], vehStat[COOP_POOL_SLOTS];
 		SeatShotHeld seatShots[8];	// SeatShot: seated peds' shots held back (150 ms a ped), a ring
 		int seatShotNext;	// the ring's next entry
 		// PlaceGuestCar: where it last put the copy of the guest's car and when (a move by something else since is a host warp)
@@ -703,4 +696,18 @@ struct CoopLink {	// both sides, reset at every link start (ResetLink)
 };
 extern CoopLink coopLink;
 extern CoopHost host;
+// host: the link's tables by pool slot, zeros at each new link. On their own behind a pointer: a game of many swaps each guest's variables
+// (coop_multi.cpp), and these are a megabyte of them
+struct CoopHostTables {
+	// SendWorld: each object as last sent to this guest (its partial lists send what differs)
+	WorldSent worldSent[COOP_POOL_SLOTS];
+	DmgSent dmgSent[COOP_POOL_SLOTS];
+	BrkSent brkSent[COOP_POOL_SLOTS];
+	uint32 pedSig[COOP_POOL_SLOTS];	// SendNpcs: each ped (by pool slot) as last sent (anims, state, gait): a change goes out at once
+	// SendNpcs: each ped's and car's static part (by pool slot) as last sent, its seq and when it changed and last went (NpcPedStat)
+	NpcStatSent pedStat[COOP_POOL_SLOTS], vehStat[COOP_POOL_SLOTS];
+};
+CoopHostTables &HostTables(void);	// coop.cpp: made at the first use
+void CoopTablesForget(void);	// coop.cpp: the variables in are a copy of another guest's: its tables are not theirs
+void NpcTablesForget(void);	// coop_npclist.cpp
 extern CoopGuest guest;

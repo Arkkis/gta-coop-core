@@ -6,6 +6,7 @@
 // size constant inside a WIRE region; data a build may go without is a tagged block (the end of this file, docs/WIRE.md).
 #pragma once
 #include <stddef.h>
+#include "coop_limits.h"
 #include "coop_channel.h"	// CoopEvent (the state packet ends with them) and the integer typedefs
 #if !defined(COOP_WEAPON_SLOTS) || !defined(COOP_PED_TYPES) || !defined(COOP_MISC_TEXT_LEN)
 #error "coop_packets.h needs the game's coop_game.h first (COOP_WEAPON_SLOTS, COOP_PED_TYPES, COOP_MISC_TEXT_LEN)"
@@ -56,8 +57,6 @@ typedef uint16_t wchar;	// as common.h (TextEntry)
 #define COOP_DMG_PER_PACKET 30
 #define COOP_NPC_PEDS_PER_PACKET 12
 #define COOP_NPC_VEHS_PER_PACKET 5
-#define COOP_NPC_MAX_PEDS 60
-#define COOP_NPC_MAX_VEHS 32
 // ---------------------------------------------------------------- pedestrian animations
 #define COOP_ANIM_HELD 0x8000	// NpcPed.flagsA/B: the animation is stopped on its current frame
 // ---------------------------------------------------------------- on-screen text (mission titles, "MISSION FAILED", help boxes)
@@ -78,8 +77,6 @@ struct OwnReq { int32 id; uint8 isVeh, want, pad[2]; };
 #define COOP_PROFILE "coopguest.sav"
 #define COOP_PROFILE_MAGIC 0x50474F43	// "COGP"
 #define COOP_MAX_DRAWS 50	// a frame's script draws (coronas, shadows, rects); 36 + 50*28 = 1436 bytes, the rest are dropped (logged)
-#define COOP_MIRROR_PEDS 128	// the guest's mirror tables (CoopGuest::mirrorPeds/mirrorVehs): loops use these names, never the literal
-#define COOP_MIRROR_VEHS 64
 
 #define COOP_MAX_PROJ 4
 
@@ -644,6 +641,13 @@ struct ByeHeader {
 	CoopWireHead head;
 };
 // WIRE END
+
+// how much a list and the guest's copy of it hold: each game's own, not the wire's
+#define COOP_NPC_MAX_OTHERS 60	// people who are no players
+#define COOP_NPC_MAX_PEDS (COOP_NPC_MAX_OTHERS + MULTI_MAX)
+#define COOP_NPC_MAX_VEHS 64
+#define COOP_MIRROR_PEDS (128 + MULTI_MAX)	// the guest's mirror tables (CoopGuest::mirrorPeds/mirrorVehs): loops use these names, never the literal
+#define COOP_MIRROR_VEHS 128
 
 // the guest's landing runs ~3 s after entering (its anim is 2.8 s); the host's story starts only once it is over: the INWORLD bit waits it out
 #define COOP_LAND_SETTLE_MS 3000

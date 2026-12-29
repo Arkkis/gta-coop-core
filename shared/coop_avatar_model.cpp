@@ -65,6 +65,7 @@ static const char *RemoteOutfit(void) {
 	return remote.outfit[0] ? remote.outfit : "player";
 }
 
+#define PEDMODELS_KEPT 1	// entries of the game's store left to a mod that adds a ped later
 int coopAvatarModel = COOP_AVATAR_ID;	// COOP_MODEL_COOPAVATAR
 // The avatar's ped model, claimed once every data file is read: the game's usual id, or, when a mod's data files define a model
 // there, the highest free one. Its model is filled by RequestSpecialModel. False when every model slot is taken: the avatar
@@ -84,8 +85,16 @@ ClaimPedModel(CBaseModelInfo *&mine, int &slot, int usual, bool taken)
 		}
 		return false;
 	}
-	// a mod that adds peds may have filled the store: one more would be written past its end
-	if(GamePedModelRoom() < 1){
+	// The game's store has a few free entries, one for each of the first players. Those after them get an entry of ours, a copy of a new one.
+	// A mod that adds peds may have filled the store before the first: one more would be written past its end
+	static char blank[sizeof(CPedModelInfo)];
+	static bool haveBlank;
+	if(haveBlank && GamePedModelRoom() <= PEDMODELS_KEPT){
+		CPedModelInfo *own = (CPedModelInfo*)malloc(sizeof(blank));
+		if(!own) return false;
+		memcpy((void*)own, blank, sizeof(blank));
+		CModelInfo::ms_modelInfoPtrs[id] = own;
+	}else if(GamePedModelRoom() < 1){
 		static bool said;
 		if(!said){
 			said = true;
@@ -93,7 +102,12 @@ ClaimPedModel(CBaseModelInfo *&mine, int &slot, int usual, bool taken)
 		}
 		return false;
 	}
-	CPedModelInfo *mi = CModelInfo::AddPedModel(id);
+	CPedModelInfo *mi = (CPedModelInfo*)CModelInfo::GetModelInfo(id);
+	if(!mi) mi = CModelInfo::AddPedModel(id);
+	if(!haveBlank){
+		memcpy(blank, (void*)mi, sizeof(blank));
+		haveBlank = true;
+	}
 	mi->SetModelName("coopav");
 	mine = mi;
 	slot = id;

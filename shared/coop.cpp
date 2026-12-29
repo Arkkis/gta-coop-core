@@ -27,6 +27,7 @@ static const char* LocalAddress(void);
 static void UpdateFriendBlip(void);
 static void StartJoin(const char *text, uint32 now);
 CoopHost host;
+static CoopHostTables *hostTables;	// this guest's
 CoopGuest guest;
 CoopLink coopLink;
 uint32 processStartMs = NowMs();	// static initialisation: the start-up cost of a test run (log started, both players placed)
@@ -121,6 +122,20 @@ int proxyWeapon = -1;
 int enteredFrame = -1;
 
 // a new link, or the guest restarted: nothing compared with the last peer's state carries over (guest.link goes at GuestEnter)
+CoopHostTables &
+HostTables(void)
+{
+	if(!hostTables) hostTables = (CoopHostTables*)calloc(1, sizeof(CoopHostTables));
+	return *hostTables;
+}
+
+void
+CoopTablesForget(void)
+{
+	hostTables = nil;
+	NpcTablesForget();
+}
+
 void
 ResetLink(void)
 {
@@ -131,6 +146,8 @@ ResetLink(void)
 	coopLink.jackHeldVeh = -1;
 	coopLink.claimSent = SeatClaimSeen();
 	memset(&host.link, 0, sizeof(host.link));
+	free(hostTables);
+	hostTables = nil;
 	host.link.guestClaimSeen = SeatClaimSeen();
 	ClearAvatarStates();
 }

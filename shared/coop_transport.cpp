@@ -9,7 +9,8 @@
 #include <atomic>
 
 int CoopMultiCur(void);	// coop_multi.cpp: the guest whose variables are in, 0 without more than one
-#define COOP_PLACES 3
+#include "coop_limits.h"
+#define COOP_PLACES MULTI_MAX
 // The one real socket. With more than one guest (coop_multi.h) they all come in on it: each guest has a place here, and NextPacket hands a
 // guest's packets to its place only. `port` and `queues` are not swapped with the guests' variables: the net thread uses them at any time.
 struct Place { bool open, have; sockaddr_in peer; };	// have: peer is who this place talks to
@@ -19,8 +20,10 @@ static struct Port {
 	std::atomic<bool> threadOn{false};
 	pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 	Place place[COOP_PLACES];
+	uint32 changed;	// counts what is done to the places (PlaceOf is asked again)
 } port;
-static Place &Mine(void) { return port.place[CoopMultiCur()]; }
+static const Place &Mine(void) { return port.place[CoopMultiCur()]; }
+static Place &ChangeMine(void) { port.changed++; return port.place[CoopMultiCur()]; }
 uint32 lastRecv;
 int dbgRecv, dbgBadSize, dbgBadMagic, dbgBadPeer;
 
@@ -59,14 +62,17 @@ static double simFreeAt;	// when the simulated uplink has sent everything before
 #define SIM_LIST_MAGIC 0x4E504331	// the vehicle and ped lists (COOP_NPC_MAGIC: the packets are not known here)
 struct LagPacket { uint32 due; int len, place; sockaddr_in to; uint8 data[2048]; };
 #define LAG_QUEUE 512
-struct RxPacket { uint32 at; int len; uint32 offered; sockaddr_in from; uint8 data[COOP_MAX_DATAGRAM]; };	// offered: a bit per place that had it
-#define RX_RING 256
+struct RxPacket { uint32 at; int len; sockaddr_in from; uint8 data[COOP_MAX_DATAGRAM]; };
+// who still has to see a packet, apart from it: every place looks through these. owner: PlaceOf as of port.changed == asked
+struct RxFor { uint32 asked; int16 owner; bool side, known; uint32 offered[(COOP_PLACES + 31)/32]; };	// offered: a bit per place that had it
+#define RX_RING 4096	// a hundred players' packets over a slow frame
 struct SidePacket { int len; sockaddr_in from; uint8 data[COOP_SIDE_PACKET]; };	// read on the main thread only
 #define SIDE_QUEUE 8
 static struct {
 	LagPacket lag[LAG_QUEUE];
 	int lagCount;
 	RxPacket rx[RX_RING];
+	RxFor rxFor[RX_RING];
 	int rxHead, rxTail;
 	SidePacket side[SIDE_QUEUE];
 	int sideCount;
@@ -174,7 +180,7 @@ ReadSocketLocked(void)
 		if(n < 0) break;
 		r.len = n;
 		r.at = NowMs();
-		r.offered = 0;
+		memset(&queues.rxFor[queues.rxHead], 0, sizeof(RxFor));
 		queues.rxHead = next;
 	}
 }
@@ -308,33 +314,47 @@ PlaceOf(const sockaddr_in &from)
 	return -1;
 }
 
-static uint32	// a bit per place that still has to see it
-Wanting(const RxPacket &r)
+static bool Offered(const RxFor &f, int c) { return f.offered[c/32] >> c%32 & 1; }
+static void Offer(RxFor &f, int c) { f.offered[c/32] |= 1u << c%32; }
+
+static bool	// place c still has to see packet i of the ring
+WantedBy(int i, int c)
 {
-	int owner = PlaceOf(r.from);
-	if(owner >= 0) return (1u << owner) & ~r.offered;
-	uint32 open = 0;	// a new guest, or one whose address changed: each place may know it
-	for(int i = 0; i < COOP_PLACES; i++) if(port.place[i].open) open |= 1u << i;
-	return open & ~r.offered;
+	RxFor &f = queues.rxFor[i];
+	if(!f.known || f.asked != port.changed){
+		f.known = true;
+		f.asked = port.changed;
+		f.owner = (int16)PlaceOf(queues.rx[i].from);
+	}
+	if(f.side || Offered(f, c)) return false;
+	return f.owner >= 0 ? f.owner == c : port.place[c].open;	// a new guest, or one whose address changed: each place may know it
+}
+
+static bool
+Wanted(int i)	// any place still has to
+{
+	for(int c = 0; c < COOP_PLACES; c++) if(WantedBy(i, c)) return true;
+	return false;
 }
 
 static int	// the next packet for this place: out of the ring; unpacked; sets arrivedMs
 NextLinkPacket(uint8 *buf, int cap, sockaddr_in &from)
 {
 	int n = -1;
-	uint32 mine = 1u << CoopMultiCur();
+	int mine = CoopMultiCur();
 	Lock();
 	if(!port.threadOn && port.sock >= 0) ReadSocketLocked();
 	for(int i = queues.rxTail; n < 0 && i != queues.rxHead; i = (i + 1) % RX_RING){
 		RxPacket &r = queues.rx[i];
-		if(!(Wanting(r) & mine)) continue;
-		r.offered = IsSidePacket(r.data, r.len) ? ~0u : r.offered | mine;
+		if(!WantedBy(i, mine)) continue;
+		Offer(queues.rxFor[i], mine);
+		queues.rxFor[i].side = IsSidePacket(r.data, r.len);
 		n = r.len < cap ? r.len : cap;
 		memcpy(buf, r.data, n);
 		from = r.from;
 		arrivedMs = r.at;
 	}
-	while(queues.rxTail != queues.rxHead && !Wanting(queues.rx[queues.rxTail])) queues.rxTail = (queues.rxTail + 1) % RX_RING;
+	while(queues.rxTail != queues.rxHead && !Wanted(queues.rxTail)) queues.rxTail = (queues.rxTail + 1) % RX_RING;
 	Unlock();
 	if(n < 0) return -1;
 	uint32 magic = 0;
@@ -483,7 +503,8 @@ NetStats(const char *side, float rttMs, const char *(*typeName)(uint32 magic), c
 void
 CloseSocket(void)
 {
-	Mine().open = Mine().have = false;
+	ChangeMine().open = false;
+	ChangeMine().have = false;
 	// the test lag queue's packets were the old link's: a relink sent them to the new peer
 	Lock();
 	int k = 0;
@@ -513,8 +534,8 @@ PeerMatch(const sockaddr_in &from)
 void
 AdoptPeer(const sockaddr_in &from)
 {
-	Mine().peer = from;
-	Mine().have = true;
+	ChangeMine().peer = from;
+	ChangeMine().have = true;
 }
 const char *PeerAddr(void) { return inet_ntoa(Mine().peer.sin_addr); }
 
@@ -556,7 +577,7 @@ SetPeer(const sockaddr_in &a, int port)
 	sockaddr_in p = a;
 	p.sin_family = AF_INET;
 	p.sin_port = htons(port > 0 ? port : COOP_PORT);
-	Mine().peer = p;
+	ChangeMine().peer = p;
 }
 
 int
@@ -571,7 +592,7 @@ ResolvePeer(const char *text)
 	}
 	sockaddr_in none;
 	memset(&none, 0, sizeof(none));
-	Mine().peer = none;
+	ChangeMine().peer = none;
 	// Windows: getaddrinfo fails before WSAStartup, and a typed address is looked up before any socket opens (every join from the box said
 	// "could not find that address")
 	CoopNetInit();
@@ -630,7 +651,7 @@ bool
 Join(uint32 now)
 {
 	if(!OpenSocket(false)) return false;
-	Mine().have = true;
+	ChangeMine().have = true;
 	lastRecv = now;
 	return true;
 }
@@ -697,9 +718,9 @@ OpenSocket(bool bindPort)
 	CloseSocket();
 	if(port.sock < 0 && !OpenPort(bindPort)) return false;
 	Lock();	// what landed before is not for this place
-	for(int i = queues.rxTail; i != queues.rxHead; i = (i + 1) % RX_RING) queues.rx[i].offered |= 1u << CoopMultiCur();
+	for(int i = queues.rxTail; i != queues.rxHead; i = (i + 1) % RX_RING) Offer(queues.rxFor[i], CoopMultiCur());
 	Unlock();
-	Mine().open = true;
+	ChangeMine().open = true;
 	wireLimit = WireLimitRead();
 	printf("[COOP] wire limit %d bytes a datagram\n", WireLimit());
 	return true;

@@ -361,7 +361,7 @@ void ApplyPeersBlock(const uint8 *data, int len);
 int PeerModel(int32 id, int model);	// guest: the model that ped of the host's list wears here
 void PeersFrame(void);	// guest: their arrows on the radar
 struct TagShown { PlayerLook look; uint32 *seenAt; };	// a player's tag, and when it was last in sight
-#define COOP_TAGS_MAX 4
+#define COOP_TAGS_MAX (1 + MULTI_MAX)
 int PeerTags(TagShown *out, int cap);
 #define COOP_TAG_STARS 6	// the games' highest wanted level
 bool PeerHere(int num, char *name, size_t n);	// guest: that other guest is in the game; its name, empty when it chose none

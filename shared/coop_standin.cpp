@@ -1754,6 +1754,18 @@ GuestSpot(const CVector &at)
 	CVector first = at + CVector(1.5f, 0.0f, 0.0f);
 	int num = CoopGuestNum();
 	if(num <= 2) return first;
+	if(num > 4){	// rings round the host, 6 more places in each: the nearest are the first four's
+		int ring = 2, k = num - 5;
+		for(; k >= 6*ring; ring++) k -= 6*ring;
+		float a = 2.0f*PI*(float)k/(float)(6*ring), r = 1.5f*(float)ring;
+		CVector there = at + CVector(r*cosf(a), r*sinf(a), 0.0f), high(0.0f, 0.0f, 0.8f);
+		bool ground = false;
+		float z = CWorld::FindGroundZFor3DCoord(there.x, there.y, there.z + 1.0f, &ground);
+		// not behind a wall, not over an edge
+		if(ground && Abs(z + 1.0f - at.z) < 1.0f
+			&& CWorld::GetIsLineOfSightClear(at + high, there + high, true, false, false, true, false, false, false)) return there;
+		return at + CVector(0.8f*cosf(a), 0.8f*sinf(a), 0.0f);
+	}
 	CVector to = at + (num == 3 ? CVector(-1.5f, 0.0f, 0.0f) : CVector(0.0f, -1.5f, 0.0f));
 	CVector up(0.0f, 0.0f, 0.8f);
 	if(CWorld::GetIsLineOfSightClear(at + up, to + up, true, false, false, true, false, false, false)) return to;

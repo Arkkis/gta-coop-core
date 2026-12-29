@@ -1,8 +1,9 @@
-// One host, up to three guests (COOP_GUESTS=n on the host). Every guest is a whole copy of the one-guest link: the variables of
+// One host, up to MULTI_MAX guests (the host's ini players=, or COOP_GUESTS=n). Every guest is a whole copy of the one-guest link: the variables of
 // the files between coop_multi_begin.obj and coop_multi_end.obj are swapped, so the code in them runs once per guest unchanged. They
 // all join on COOP_PORT (coop_transport.cpp hands each its packets); a place a guest leaves is open again at once while the host hosts.
 // The first linked guest is in while the engine and the script hooks run.
 #pragma once
+#include "coop_limits.h"
 class CEntity;
 class CPlayerPed;
 class CVector;
@@ -34,7 +35,6 @@ void CoopMultiWith(int c, void (*f)(void));	// f with guest c's variables in
 bool CoopMultiIsProxy(CEntity *e);	// any guest's avatar
 bool CoopMultiIsSensor(CEntity *e);	// any guest's stand-in
 bool CoopMultiOtherHit(CEntity *victim, CEntity *by, int weapon, float damage, int piece, int dir);	// a hit on another guest's avatar: kept for it
-#define MULTI_MAX 3	// guests
 // where a guest is, for what looks at every player at once (police, traffic, map loading)
 struct CoopPlace {
 	CPlayerPed *sensor;	// its stand-in, nil for none
@@ -46,6 +46,8 @@ struct CoopPlace {
 	bool hasCam;
 	CMatrix cam;	// its camera as a world matrix
 };
+// a big table written anew at each use: one for all the guests, out of what is swapped
+#define COOP_SCRATCH __attribute__((section(".cscr")))
 #define COOP_TOGETHER_M 60.0f	// players this near each other share one street: one police chase, one population
 bool CoopGuestPlace(CoopPlace &p);	// coop_standin.cpp: the guest whose variables are in
 bool CoopMultiPlace(int c, CoopPlace &p);	// host: guest c, false when it is not in the game

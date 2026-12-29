@@ -4,7 +4,8 @@
 #include "coop_internal.h"
 #include "coop_multi.h"
 
-#define PEERS_MAX 3
+#define PEERS_MAX MULTI_MAX
+#define PEERS_PER_PACKET 4	// many players: the block goes in parts, a state packet each
 #define PEERS_SEND_MS 250
 #define PEERS_LOST_MS 3000	// not told of for so long: gone
 
@@ -12,19 +13,22 @@
 int
 FillPeersBlock(uint8 *out, int cap)
 {
-	static uint32 sentAt[PEERS_MAX];
-	int me = CoopMultiCur(), n = 0;
-	if(!isHost || !CoopMultiMany() || me >= PEERS_MAX || !CoopLongAgo(NowMs(), sentAt[me], PEERS_SEND_MS)) return 0;
+	static uint32 sentAt[PEERS_MAX];	// when this round over the players began
+	static int next[PEERS_MAX];	// the player it goes on with, 0 a new round
+	int me = CoopMultiCur(), n = 0, c = next[me];
+	if(!isHost || !CoopMultiMany() || (!c && !CoopLongAgo(NowMs(), sentAt[me], PEERS_SEND_MS))) return 0;
+	if(!c) sentAt[me] = NowMs();
 	// first the guest itself: its own number, no ped
 	PeerWire own;
 	memset(&own, 0, sizeof(own));
 	own.num = (uint8)(me + 2);
 	if((int)sizeof(own) > cap) return 0;
 	memcpy(out + n++*sizeof(own), &own, sizeof(own));
-	for(int c = 0; c < PEERS_MAX; c++){
+	for(; c < CoopMultiCount(); c++){
 		PlayerLook p;
 		int32 id = c == me ? 0 : CoopMultiLook(c, p);
-		if(!id || (n + 1)*(int)sizeof(PeerWire) > cap) continue;
+		if(!id) continue;
+		if(n > PEERS_PER_PACKET || (n + 1)*(int)sizeof(PeerWire) > cap) break;
 		PeerWire w;
 		memset(&w, 0, sizeof(w));
 		w.id = id;
@@ -39,7 +43,7 @@ FillPeersBlock(uint8 *out, int cap)
 		w.num = (uint8)p.num;
 		memcpy(out + n++*sizeof(w), &w, sizeof(w));
 	}
-	sentAt[me] = NowMs();
+	next[me] = c < CoopMultiCount() ? c : 0;
 	return n*sizeof(PeerWire);
 }
 
@@ -129,6 +133,9 @@ PeerModel(int32 id, int model)
 	const char *skin = SkinHere(p->look.skin), *want = p->look.outfit[0] ? p->look.outfit : "player";
 	if(skin) want = SkinDressed(skin, want);
 	if(!HaveSpecial(want)) want = "player";
+	// players dressed alike share a model
+	if(CGeneral::faststricmp(p->worn, want))
+		for(Peer &q : peers) if(&q != p && PeerOf(q.id) == &q && q.mine && !CGeneral::faststricmp(q.worn, want)) return q.model;
 	if(!HaveSpecial(want) || !ClaimPedModel(p->mine, p->model, COOP_AVATAR_ID, true)) return model;
 	if(CGeneral::faststricmp(p->worn, want)){
 		printf("[COOP] player %d wears %s (model %d)\n", p->look.num, want, p->model);
@@ -212,13 +219,21 @@ PeerTags(TagShown *out, int cap)
 }
 
 // ---------------------------------------------------------------- the radar: an arrow for each player, in its colour
-static struct { int blip, kind, handle; bool told; } blips[PEERS_MAX + 1] = { { -1 }, { -1 }, { -1 }, { -1 } };	// by player number - 1
+static struct { int blip = -1, kind, handle; bool told; } blips[PEERS_MAX + 1];	// by player number - 1
+#define PEERS_BLIPS_LEFT 25	// of the radar's blips, for the game's missions (it writes past the table when none is free)
 
 uint32
 PlayerColour(int num)
 {
 	static const uint32 colour[] = { 0x38C8FFFFu, 0xE07BFFFFu, 0xFFB43CFFu, 0x78E66EFFu };	// style-ok: function-static, a constant table
-	return colour[CoopMultiMany() && num >= 1 && num <= (int)ARRAY_SIZE(colour) ? num - 1 : 0];
+	if(!CoopMultiMany() || num < 1) return colour[0];
+	if(num <= (int)ARRAY_SIZE(colour)) return colour[num - 1];
+	// further players: hues a golden angle apart, no two the same (PlayerBlipOf tells them apart by it)
+	int hue = num*137 % 360, up = 90 + (hue % 60)*165/60, down = 345 - up;
+	static const uint8 at[6][3] = { { 0, 1, 2 }, { 3, 0, 2 }, { 2, 0, 1 }, { 2, 3, 0 }, { 1, 2, 0 }, { 0, 2, 3 } };	// style-ok: function-static, a constant table
+	int part[] = { 255, up, 90, down };
+	const uint8 *rgb = at[hue/60];
+	return (uint32)part[rgb[0]] << 24 | part[rgb[1]] << 16 | part[rgb[2]] << 8 | 0xFF;
 }
 
 int
@@ -233,7 +248,10 @@ PlayerBlip(int num, int kind, int handle)
 	}
 	b.kind = kind;
 	b.handle = handle;
-	if(kind){
+	int room = 0;
+	for(int i = 0; kind && i < NUMRADARBLIPS; i++) room += !CRadar::ms_RadarTrace[i].m_bInUse;
+	if(kind && room <= PEERS_BLIPS_LEFT) b.kind = 0;	// asked again while there is none
+	else if(kind){
 		b.blip = CRadar::SetEntityBlip((eBlipType)kind, handle, 0, BLIP_DISPLAY_BLIP_ONLY);
 		b.told = false;
 		if(b.blip >= 0){

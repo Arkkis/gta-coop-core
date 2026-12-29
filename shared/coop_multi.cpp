@@ -2,7 +2,7 @@
 #include "coop_internal.h"
 #include "coop_multi.h"
 
-#define MULTI_EVENTS 32
+#define MULTI_EVENTS 128
 extern char coopMultiDataBegin[], coopMultiDataEnd[], coopMultiBssBegin[], coopMultiBssEnd[];
 void CoopTransportShared(char *&a, int &aLen, char *&b, int &bLen);	// coop_transport.cpp
 
@@ -11,7 +11,9 @@ static int count, cur;
 struct Range { char *at; int len; };
 static Range range[6];
 static int ranges, imageLen;
-struct GuestSeen { bool up, linked, hosted, waiting; CPed *proxy; int32 proxyRef; CPlayerPed *sensor; CVector at; int area; uint32 act; void *side, *side2, *odd; uint32 frame; int sideNum; bool sideGuest; int numOwned; struct { int32 id; bool isVeh; } owned[COOP_MAX_OWNED]; };
+#define MULTI_WAITING 3	// places open for a guest at a time: one that is taken opens the next
+#define MULTI_IDLE 3	// frames a place has been closed after which its variables stay out
+struct GuestSeen { int closed; bool up, linked, hosted, waiting; CPed *proxy; int32 proxyRef; CPlayerPed *sensor; CVector at; int area; uint32 act; void *side, *side2, *odd; uint32 frame; int sideNum; bool sideGuest; int numOwned; struct { int32 id; bool isVeh; } owned[COOP_MAX_OWNED]; };
 static GuestSeen seen[MULTI_MAX];
 static PlayerLook looks[MULTI_MAX];
 static uint32 sent[MULTI_MAX];	// UDP payload bytes since the last line
@@ -20,13 +22,13 @@ void CoopMultiSent(int bytes) { sent[cur] += bytes; }
 struct KeptHit { int ctx, weapon, piece, dir; float damage; bool byPlayer; int32 by; bool byVeh; };
 static CoopPlace places[MULTI_MAX];
 static bool hasPlace[MULTI_MAX];
-static KeptHit hits[64];
+static KeptHit hits[64 + 4*MULTI_MAX];
 static int numHits;
 static CoopEvent relay[MULTI_MAX][MULTI_EVENTS];
 static int numRelay[MULTI_MAX];
 static bool relaying;
 static int askCtx = -1;	// the guest who would pass the check that just failed
-static struct { int32 id; int ctx; } taken[16];	// pickups the guests took, until their script asks
+static struct { int32 id; int ctx; } taken[16 + MULTI_MAX];	// pickups the guests took, until their script asks
 static int takenAt;
 static bool leaving;
 int menuPending;	// the menu's pick, whichever guest is in: coop.cpp, taken by the next new or loaded game
@@ -105,6 +107,7 @@ SwapTo(int c)
 }
 
 int CoopMultiCur(void) { return cur; }
+static bool Idle(int c) { return c > 0 && seen[c].closed >= MULTI_IDLE; }	// a place nobody uses: the first is this game's own
 
 void
 CoopMultiWith(int c, void (*f)(void))
@@ -135,7 +138,7 @@ CoopMultiAll(bool (*f)(void))
 	int was = cur;
 	bool any = false;
 	for(int i = 0; i < count; i++){
-		if(i == was) continue;
+		if(i == was || Idle(i)) continue;
 		SwapTo(i);
 		any |= f();
 	}
@@ -148,6 +151,7 @@ CoopMultiEvery(void (*f)(void))	// linked or not
 {
 	int was = cur;
 	for(int i = 0; i < count; i++){
+		if(Idle(i)) continue;
 		SwapTo(i);
 		f();
 	}
@@ -174,6 +178,16 @@ CoopMultiPlaceFree(void)
 {
 	for(int i = 0; i < count; i++) if(i != cur && seen[i].waiting) return true;
 	return false;
+}
+
+static bool
+WantPlace(void)	// one more place to open for a guest
+{
+	int n = 0;
+	for(int i = 0; i < count; i++) n += seen[i].waiting;
+	bool any = false;	// one place hosts, so more do
+	for(int i = 0; i < count; i++) any |= seen[i].hosted;
+	return !leaving && any && n < MULTI_WAITING;
 }
 
 bool
@@ -209,7 +223,9 @@ Start(void)
 	for(int i = 0; i < count; i++){
 		saved[i] = (char*)malloc(imageLen);
 		CopyOut(saved[i]);	// no guest yet: each starts as the untouched link
+		if(i == 0) CoopTablesForget();
 	}
+	CopyIn(saved[0]);
 	printf("[COOP] multi: %d guests, %d bytes each\n", count, imageLen);
 }
 
@@ -217,6 +233,7 @@ static void
 Note(void)
 {
 	GuestSeen &g = seen[cur];
+	g.closed = coopState == COOP_READY ? g.closed + 1 : 0;
 	g.up = coopState == COOP_LINKED;	// sends start here: the guest is ready only once it heard the host
 	g.linked = isHost && coopState == COOP_LINKED && haveRemote;
 	g.waiting = isHost && coopState == COOP_HOSTING;
@@ -274,9 +291,10 @@ CoopMultiProcess(void)
 	}
 	bool wasLeaving = leaving;
 	for(int i = 0; i < count; i++){
+		if(Idle(i) && !WantPlace()) continue;
 		SwapTo(i);
-		// one place hosts, so all do: a guest that left can come back while the others play on
-		if(coopState == COOP_READY && !leaving && CoopMultiOthersHosted() && CoopHostPlace())
+		// a guest that left can come back while the others play on
+		if(coopState == COOP_READY && WantPlace() && CoopHostPlace())
 			printf("[COOP] multi: place %d open for a guest\n", i + 1);
 		if(i == 0 || coopState != COOP_READY) CCoop::Process();	// the first is this game's own while nobody hosts
 		TakeKept();
@@ -292,11 +310,14 @@ CoopMultiProcess(void)
 	workFrames++;
 	uint32 now = NowMs();
 	if(CoopEveryAt(now, saidAt, 5000)){
-		printf("[COOP] multi: %u frames, %.2f ms a frame in co-op (%.2f of it swapping, %.1f swaps), peds %d/%d, cars %d/%d, linked %d%d%d\n",
+		int linked = 0;
+		for(int i = 0; i < count; i++) linked += seen[i].linked;
+		printf("[COOP] multi: %u frames, %.2f ms a frame in co-op (%.2f of it swapping, %.1f swaps), peds %d/%d, cars %d/%d, linked %d of %d\n",
 			workFrames, workMs/workFrames, swapMs/workFrames, (double)swaps/workFrames, CPools::GetPedPool()->GetNoOfUsedSpaces(),
 			CPools::GetPedPool()->GetSize(), CPools::GetVehiclePool()->GetNoOfUsedSpaces(), CPools::GetVehiclePool()->GetSize(),
-			seen[0].linked, seen[1].linked, seen[2].linked);
+			linked, count);
 		for(int i = 0; i < count; i++){
+			if(!seen[i].up) continue;
 			printf("[COOP] multi: guest %d: %.1f KB/s sent, owns %d, avatar %d, at %.0f %.0f %.0f\n", i + 1, sent[i]/5000.0f,
 				seen[i].numOwned, Live(i), seen[i].at.x, seen[i].at.y, seen[i].at.z);
 			sent[i] = 0;
