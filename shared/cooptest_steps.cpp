@@ -2382,6 +2382,7 @@ AutoPickBlip(CPed *me, CVehicle *myCar, AutoTarget &tg)
 		sRadarTrace &t = CRadar::ms_RadarTrace[i];
 		if(!t.m_bInUse || t.m_eBlipDisplay == BLIP_DISPLAY_NEITHER || t.m_eRadarSprite != COOP_RADAR_SPRITE_NONE) continue;
 		CEntity *e = nil;
+		if(CoopMultiPlayerBlip(i)) continue;	// another guest of a game for four
 		bool red = t.m_nColor == COOP_RADAR_TRACE_RED, foe = false;
 		int r;
 		if(t.m_eBlipType == BLIP_CHAR){

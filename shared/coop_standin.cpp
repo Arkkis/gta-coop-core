@@ -1610,6 +1610,14 @@ CCoop::GroupLeader(CPed *follower, CPed *player)
 	return withGuest ? GuestStandIn() : player;
 }
 
+// a follower waits beside its leader's car for as long as another player drives it
+static bool
+DrivenBy(CVehicle *v, CPed *leader)
+{
+	CoopPlace at;
+	return v && v->pDriver && (v->pDriver == leader || (CoopMultiGuestOf(v->pDriver, at) && at.sensor == leader));
+}
+
 // host: a follower in a player's group keeps following whichever player is nearer: SET_PLAYER_AS_LEADER picks
 // one once (GroupLeader) and she would walk after the host for the rest of the mission while the guest stands beside her. Re-picked every
 // half second while she is on foot and not boarding a car, and only for a clear 5 m: a pair walking together does not flip her; at once when her
@@ -1621,7 +1629,8 @@ CCoop::FollowNearerPlayer(CPed *p)
 	CPed *hp = RealHostPed();
 	CPed *si = GuestStandIn();
 	if(CoopMultiMany()){
-		if(!IsHostLinked() || !LeaderNum(p->m_leader) || p->bInVehicle || p->m_objective == OBJECTIVE_ENTER_CAR_AS_PASSENGER
+		if(!IsHostLinked() || !LeaderNum(p->m_leader) || p->bInVehicle
+			|| (p->m_objective == OBJECTIVE_ENTER_CAR_AS_PASSENGER && DrivenBy(p->m_carInObjective, p->m_leader))
 			|| p->m_objective == OBJECTIVE_ENTER_CAR_AS_DRIVER || !p->IsPedInControl() || SideOwned())
 			return;
 		if((PedOrCarPos(p->m_leader) - p->GetPosition()).MagnitudeSqr() <= 30.0f * 30.0f
@@ -1833,11 +1842,17 @@ CCoop::ScriptWarpsFromCar(const CVector &pos)
 	cutOnlyFor = 0;
 }
 
+static int garageRun;	// the garage between GarageBegin and GarageEnd
 bool
 CCoop::GarageBegin(int garage, float x, float y)
 {
+	CoopMultiGarageIn(garage, CVector2D(x, y));
+	garageRun = garage;
 	CVector g;
-	if(!host.sensor || !FindPlayerPed() || !GuestWorldPos(&g) || garage < 0 || garage >= NUM_GARAGES) return false;
+	if(!host.sensor || !FindPlayerPed() || !GuestWorldPos(&g) || garage < 0 || garage >= NUM_GARAGES){
+		CoopMultiGarageOut(garage, false);
+		return false;
+	}
 	bool guestLocked = (host.guestPadMask & PLAYERCONTROL_GARAGE) != 0,
 		hostLocked = (CPad::GetPad(0)->DisablePlayerControls & PLAYERCONTROL_GARAGE) != 0;
 	// nobody's controls are held by a garage: whose is this one. Both in one car: the driver's (by distance the two would flip frame by frame,
@@ -1856,7 +1871,10 @@ CCoop::GarageBegin(int garage, float x, float y)
 			printf("[COOP] garage %d: the %s is its customer\n", garage, guest ? "guest" : "host");
 		host.garageCustomer[garage] = guest;
 	}
-	if(host.garageCustomer[garage] != 1) return false;
+	if(host.garageCustomer[garage] != 1){
+		CoopMultiGarageOut(garage, false);
+		return false;
+	}
 	host.garageForGuest = true;
 	PlayerPush(host.sensor, PS_PED | PS_PAD | PS_TEXT | PS_GARAGECAM);
 	textFor = 2;	// the garage's texts are its customer's
@@ -1887,6 +1905,7 @@ CCoop::GarageEnd(void)
 	host.guestPadMask = CPad::GetPad(0)->DisablePlayerControls;
 	PlayerPop();
 	textFor = 1;	// what comes after the garage is this game's own, whatever the last script command left
+	CoopMultiGarageOut(garageRun, (host.guestPadMask & PLAYERCONTROL_GARAGE) != 0);
 }
 
 // host: the guest took the wheel of a car nobody owned yet: car theft, on the guest's own wanted level (PedSetInCarCB does

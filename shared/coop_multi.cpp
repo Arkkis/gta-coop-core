@@ -430,6 +430,38 @@ CoopMultiPassOut(void)
 	if(count > 1) SwapTo(CoopMultiBase());
 }
 
+// the guest a garage works for: the one it holds, the one bringing its car, the driver of the host's car, else the nearest
+static int8 garageOf[NUM_GARAGES];	// 1 + the guest whose controls it holds
+void
+CoopMultiGarageIn(int garage, const CVector2D &c)
+{
+	if(count < 2 || garage < 0 || garage >= NUM_GARAGES) return;
+	CVehicle *target = CGarages::aGarages[garage].m_pTarget, *hv = FindPlayerVehicle();
+	int best = -1, bestRank = -1;
+	float bestDist = 0.0f;
+	for(int i = 0; i < count; i++){
+		CoopPlace p;
+		if(!CoopMultiPlace(i, p) || !p.sensor) continue;
+		CVehicle *v = p.sensor->bInVehicle ? p.sensor->m_pMyVehicle : nil;
+		int rank = garageOf[garage] == i + 1 ? 3 : v && v == target ? 2 : hv && p.proxy && hv->pDriver == p.proxy ? 1 : 0;
+		float d = (CVector2D(p.at) - c).MagnitudeSqr();
+		if(rank < bestRank || (rank == bestRank && d >= bestDist)) continue;
+		best = i;
+		bestRank = rank;
+		bestDist = d;
+	}
+	// far from all of them it does the same for any guest: no swap
+	if(best >= 0 && (bestRank > 0 || bestDist < 150.0f*150.0f)) SwapTo(best);
+}
+
+void
+CoopMultiGarageOut(int garage, bool locked)
+{
+	if(count < 2) return;
+	if(garage >= 0 && garage < NUM_GARAGES) garageOf[garage] = locked ? cur + 1 : 0;
+	SwapTo(CoopMultiBase());
+}
+
 void
 CoopMultiRelay(const CoopEvent &e)
 {
@@ -459,7 +491,16 @@ static bool
 AsksPlayer(int32 cmd)
 {
 	return IsPlayerCheckCommand(cmd) || cmd == COMMAND_STORE_CAR_PLAYER_IS_IN || cmd == COMMAND_STORE_CAR_PLAYER_IS_IN_NO_SAVE
-		|| cmd == 0x010F /* IS_WANTED_LEVEL_GREATER */ || cmd == 0x0D6 /* ANDOR */ || cmd == COMMAND_GOTO_IF_FALSE;
+		|| cmd == 0x010F /* IS_WANTED_LEVEL_GREATER */;
+}
+
+// arithmetic and compares on script variables, jumps and calls: the same for any guest, so they run with whoever's variables are in. A mission's
+// `if` between them would go to the base context and back each time, 85 of them a frame
+static bool
+AsksNobody(int32 cmd)
+{
+	return cmd == 0x0002 /* GOTO */ || cmd == 0x00D6 /* ANDOR */ || (cmd >= 0x0004 && cmd <= 0x0048) || cmd == 0x0050 /* GOSUB */ || cmd == 0x0051 /* RETURN */
+		|| (cmd >= 0x0058 && cmd <= 0x0097);
 }
 
 static int
@@ -468,9 +509,16 @@ HomeOf(CRunningScript *s, int32 cmd)
 	NoteJobs();
 	for(int i = 0; i < count; i++)
 		if(seen[i].linked && (s == seen[i].side || s == seen[i].side2 || s == seen[i].odd)) return i;
+	// the `if` a guest was asked in ends with that guest's variables in (SubjectBlockEnds), any other with whoever's are
+	static CRunningScript *asked;
+	bool asks = AsksPlayer(cmd), ends = cmd == COMMAND_GOTO_IF_FALSE;
+	bool ofAsked = ends && asked == s;
+	if(asks) asked = s;
+	else if(ends) asked = nil;
+	if((AsksNobody(cmd) || (ends && !ofAsked)) && seen[cur].linked) return cur;
 	int g = s->m_coop.guestNo;
 	if(g >= count || !seen[g].linked) return CoopMultiBase();
-	if(s->m_bIsMissionScript && s->m_nIp >= SIZE_MAIN_SCRIPT && !AsksPlayer(cmd)) return CoopMultiBase();
+	if(s->m_bIsMissionScript && s->m_nIp >= SIZE_MAIN_SCRIPT && !asks && !ofAsked) return CoopMultiBase();
 	return g;
 }
 

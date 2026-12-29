@@ -6,6 +6,7 @@
 class CEntity;
 class CPlayerPed;
 class CVector;
+class CVector2D;
 class CRunningScript;
 class CPed;
 class CVehicle;
@@ -58,4 +59,6 @@ int CoopMultiTaxiElsewhere(void);	// the running mission is another guest's cont
 void CoopMultiCollected(int32 id);	// the guest in took this pickup
 void CoopMultiPassIn(bool forPolice);	// a second population pass: the guests who need one take turns
 void CoopMultiPassOut(void);
+void CoopMultiGarageIn(int garage, const CVector2D &c);	// the guest this garage would serve is in
+void CoopMultiGarageOut(int garage, bool locked);	// locked: its controls stay held by a garage
 void CoopMultiRelay(const CoopEvent &e);	// a world event for the other guests too
