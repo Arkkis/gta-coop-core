@@ -177,14 +177,6 @@ CoopSpecialPick(const int *pedSlots, int nPeds, int nSlots, int &rot, int out[4]
 	}
 }
 
-float
-CoopFullListReach(const float *d2, int n, float margin)
-{
-	float far2 = 0.0f;
-	for(int i = 0; i < n; i++) if(d2[i] > far2) far2 = d2[i];
-	return sqrtf(far2) - margin;
-}
-
 bool
 CoopPickupGone(bool full, float reach, float d2Me, float d2Other, float listRange)
 {

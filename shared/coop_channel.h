@@ -73,9 +73,9 @@ enum {	// EvGame.what of the events that are not EV_CONTENT/EV_MODS parts (the l
 	EVG_CHEAT_KEYS = 2,	// a cheat typed on the keyboard
 	EVG_CHEAT_PAD = 3,	// a cheat pressed on a controller
 	EVG_VEHGUN = 4,	// a vehicle gun's round (a police heli's in III)
-	EVG_ADRENALINE = 5,	// III: the guest's adrenaline pill began or ended
-	EVG_MELEEBLOW = 6,	// Vice City: the local player's melee blow (its one-off sound: the other player heard none)
-	EVG_PICKUPSOUND = 7,	// Vice City: a pickup's collect sound (the finder's own game plays it alone)
+	EVG_ADRENALINE = 5,	// the guest's adrenaline pill began or ended
+	EVG_MELEEBLOW = 6,	// the local player's melee blow (its one-off sound: the other player heard none)
+	EVG_PICKUPSOUND = 7,	// a pickup's collect sound (the finder's own game plays it alone)
 	EVG_BIKEKNOCK = 8,	// Vice City, guest: its bike threw its rider; the host, riding pillion as its avatar, falls from its copy too
 	EVG_CHEAT_SWITCHES = 150	// the on/off cheats as they stand
 };

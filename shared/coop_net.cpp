@@ -971,8 +971,8 @@ FillActions(CoopPacket &p)
 	p.letterbox = isHost && TheCamera.m_WideScreenOn && !host.link.saveVisit && !host.link.ownBars;
 	p.session = hostSession;
 	p.peerSession = evPeerSession;
-	strncpy(p.outfit, LocalOutfit(), sizeof(p.outfit) - 1);
-	strncpy(p.skin, LocalSkin(), sizeof(p.skin) - 1);
+	strncpy(p.outfit, SentOutfit(), sizeof(p.outfit) - 1);
+	strncpy(p.skin, SentSkin(), sizeof(p.skin) - 1);
 	p.moveSpeed = FindPlayerPed() ? (uint8)Min(255.0f, FindPlayerPed()->m_fMoveSpeed*COOP_STEPS_PER_S) : 0;
 	p.boatShots = localBoatShots;
 	p.vehRockets = localVehRockets;

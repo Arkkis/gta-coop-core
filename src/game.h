@@ -17,6 +17,10 @@ void CoreKeepRunning(bool on);
 bool CoreInBackground(void);	// a session is on and another program's window has the focus: the player's keys are not for the game
 // after the hooks are placed: the test thread (focus, movies, COOP_WHERE)
 void CoreTestStart(void);
+// mouse.cpp: the smoothing's hooks (off until a game asks), its menu row's pick and text
+void GameMouseSmoothHook(void);
+void MouseSmoothingMenuNext(void);
+const char *MouseSmoothingMenuText(void);
 // the CO-OP menu page's texts (CO_MENU, CO_HOST, CO_ONLN, CO_JOIN, CO_DISC, CO_BUG) for the game's text lookup, nil for any other key
 const unsigned short *CoreMenuText(const char *key);
 // each front-end frame, from the game's FrontendIdle hook after the original: the module log and the CO-OP page's hooks at the first,

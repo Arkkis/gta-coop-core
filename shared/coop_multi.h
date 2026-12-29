@@ -1,4 +1,5 @@
-// One host, up to MULTI_MAX guests (the CO-OP menu's PLAYERS row, [coop] players=; COOP_GUESTS=n for a test). Every guest is a whole copy of the one-guest link: the variables of
+// One host, up to MULTI_MAX guests (the CO-OP menu's PLAYERS row, [coop] players=; COOP_GUESTS=n for a test). Every guest is a whole copy of the
+// one-guest link: the variables of
 // the files between coop_multi_begin.obj and coop_multi_end.obj are swapped, so the code in them runs once per guest unchanged. They
 // all join on COOP_PORT (coop_transport.cpp hands each its packets); a place a guest leaves is open again at once while the host hosts.
 // The first linked guest is in while the engine and the script hooks run.

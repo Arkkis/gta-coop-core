@@ -337,9 +337,13 @@ int CutsceneFollowerModel(bool byGuest);	// the cutscene follower's model: the p
 bool IsAvatarModel(int mi);
 int WireModelOf(CPed *p);	// the model a ped goes out as: a ped wearing the avatar's slot that is not the avatar, a stock ped
 void TrackPlayerModel(void);	// the outfit follows the player model whatever loaded it (a mod swapping it, not a script)
-const char *LocalOutfit(void);	// what CoopPacket.outfit says
+const char *LocalOutfit(void);	// the outfit the script or a mod put the player's own model in
+// what CoopPacket.outfit and skin say: LocalOutfit and LocalSkin, or the other ped model a mod put the player in
+const char *SentOutfit(void);
+const char *SentSkin(void);
 void DressAvatar(void);	// both: the avatar's model requested when it has none, put back after an undress, re-dressed when the outfit or skin changed
 bool HaveSpecial(const char *name);	// a special model of that name is in the streaming's directory
+struct CStreamingInfo *StreetPedModel(const char *name);	// a street ped's streaming entry by its model's name, nil: not one to wear
 
 // ---- coop_cutfollow.cpp: the other player walking behind a cutscene's player
 void CutsceneFollowerFrame(void);	// both, after the world step
@@ -354,13 +358,23 @@ void ApplyVitalsBlock(const uint8 *data, int len);
 int FillNameBlock(uint8 *out, int cap);	// COOP_BLOCK_NAME: this player's name out, the other player's in
 void ApplyNameBlock(const uint8 *data, int len);
 // ---- coop_peers.cpp: the other guests of a game for more than two (coop_multi.h)
-struct PlayerLook { CPed *ped; char name[COOP_NAME_CHARS + 1], outfit[8], skin[16]; BlockVitals vitals; uint8 weapon, revive, downLeft, stars; int num; };
+struct PlayerLook {
+	CPed *ped;
+	char name[COOP_NAME_CHARS + 1], outfit[8], skin[16];
+	BlockVitals vitals;
+	uint8 weapon, revive, downLeft, stars;
+	int num;
+};
 void OwnRemoteLook(PlayerLook &p);	// coop_tag.cpp: the player this link is with
 int FillPeersBlock(uint8 *out, int cap);	// COOP_BLOCK_PEERS
 void ApplyPeersBlock(const uint8 *data, int len);
 int PeerModel(int32 id, int model);	// guest: the model that ped of the host's list wears here
 void PeersFrame(void);	// guest: their arrows on the radar
-struct TagShown { PlayerLook look; uint32 *seenAt; };	// a player's tag, and when it was last in sight
+// a player's tag, and when it was last in sight
+struct TagShown {
+	PlayerLook look;
+	uint32 *seenAt;
+};
 #define COOP_TAGS_MAX (1 + MULTI_MAX)
 int PeerTags(TagShown *out, int cap);
 #define COOP_TAG_STARS 6	// the games' highest wanted level
@@ -386,11 +400,14 @@ void HudFontPlain(void);
 bool HudWorldShown(void);
 
 // ---- coop_skins.cpp: the player's skin (players/<name>/), picked in the CO-OP menu and kept in coopplayer.txt
-bool IsSkinModel(const char *name);	// one of the skins' models (a skin, or a skin in an outfit)
+bool IsSkinModel(const char *name);	// a skin's model (a skin, or a skin in an outfit), or the picked game ped's: no outfit
+const char *MyPed(void);	// the game's own ped model the player picked, nil: none
+bool IsGamePed(const char *name);	// one of the peds to pick (gamePeds)
 const char *SkinHere(const char *skin);	// that folder's skin model when this game has it, else nil
-const char *LocalSkin(void);	// what CoopPacket.skin says: the pick, or "player"
+const char *LocalSkin(void);	// the pick, or "player"
+void AddSpecial(const char *name, uint32 posn, uint32 sectors);	// a special model's directory entry, when one is free
 const char *SkinDressed(const char *skin, const char *outfit);	// the skin's model for that outfit (its own when it has none)
-const char *MyModel(void);	// the model the player wears now: nil for the game's own in the outfit
+const char *MyModel(void);	// the skin's or ped's model the player wears: nil for the game's own in the outfit
 bool SkinPending(void);	// the player's skin is not on yet
 void WearSkin(void);	// each frame: the skin put on when the player stands idle on foot
 

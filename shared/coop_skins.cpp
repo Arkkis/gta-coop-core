@@ -3,6 +3,8 @@
 // "player2" puts on). Every folder here is a model the other player's avatar can wear: only the names travel (CoopPacket.skin and
 // .outfit), a skin without its folder on this machine shows as the game's own player model. VC: the folder's voice.sdt/voice.raw are
 // the skin's own player lines.
+// The same row offers the game's own ped models (gamePeds): one is worn as a skin without outfits, and travels as the outfit's name, which
+// the other game's avatar puts on with no files needed.
 #include "coop_internal.h"
 #include "Directory.h"
 #include "CdStream.h"
@@ -12,6 +14,10 @@ enum { SKIN_NAME = 16, MODEL_NAME = 20, MAX_SKINS = 32, MAX_SKIN_MODELS = 128, S
 static char skinNames[MAX_SKINS][SKIN_NAME] = { "player" };
 static int numSkins = 1;
 static int mySkin;	// the player's pick
+static int myPed = -1;	// or this one of gamePeds (mySkin is 0 then), -1 none
+static enum { CHOICE_UNCHECKED, CHOICE_HERE, CHOICE_MISSING } myPedState;	// that model is one to wear in this game
+static const char *pedWorn;	// the ped's model last put on the player, nil: none
+static int32 dirEntries = -1;	// the special models' directory's entries before the street ped's own, -1: none in
 struct SkinModel {
 	char name[MODEL_NAME];	// "<skin>", or "<skin>_<outfit>"
 	char files[2][SKIN_PATH];	// the .dff and the .txd, from the game folder
@@ -22,7 +28,7 @@ static SkinModel models[MAX_SKIN_MODELS];
 static int numModels;
 static uint32 filePos[MAX_SKIN_MODELS][2];	// each model's .dff and .txd in the stream image: its sector, its sectors (-1: not there)
 static int32 fileSize[MAX_SKIN_MODELS][2];
-static bool skinsLoaded, imageWritten;
+static bool playersRead, skinsLoaded, imageWritten;
 static char gaveUp[MODEL_NAME];	// the model the player last failed to put on (tried once)
 static bool skinWaiting;
 static const char *const imagePath = "players/coopskins.img";	// every skin file, one stream image (the game has 8)
@@ -120,7 +126,7 @@ ScanSkins(void)	// by name, so the menu lists them the same each time
 		if(strlen(list[i]) < SKIN_NAME && SkinNameOk(list[i]) && strcmp(list[i], "player")) ScanSkin(list[i]);
 }
 
-static void
+void
 AddSpecial(const char *name, uint32 posn, uint32 sectors)	// a special model's directory entry (names are kept without extension)
 {
 	CDirectory *dir = CStreaming::ms_pExtraObjectsDir;
@@ -157,7 +163,7 @@ CopyFile(FILE *out, const char *path)	// appended at a sector's start: its secto
 	return (int32)((n + pad) / CDSTREAM_SECTOR_SIZE);
 }
 
-// the pick, in coopplayer.txt (under COOP_USERFILES in test runs): a folder name
+// the pick, in coopplayer.txt (under COOP_USERFILES in test runs): a folder's name, or a game ped's model
 static void
 PickPath(char *out, size_t n)
 {
@@ -181,6 +187,8 @@ ReadPick(char *out, size_t n)
 	fclose(f);
 }
 
+static const char *PickName(void) { return myPed >= 0 ? gamePeds[myPed].model : skinNames[mySkin]; }
+
 static void
 SavePick(void)
 {
@@ -188,7 +196,7 @@ SavePick(void)
 	PickPath(path, sizeof(path));
 	FILE *f = fopen(path, "w");
 	if(f){
-		fprintf(f, "%s\n", skinNames[mySkin]);
+		fprintf(f, "%s\n", PickName());
 		fclose(f);
 	}
 	else printf("[COOP] skin: %s could not be written: the pick lasts until the game closes\n", path);
@@ -220,6 +228,15 @@ WriteImage(void)
 	return true;
 }
 
+// the game's own player model as a special model too, "player": the avatar of a player in it wears it while this player wears a skin or
+// another ped, and this player goes back to it (player.dff is matched to the player's model at load, so it is not in the directory)
+static void
+EnterPlayer(void)
+{
+	const CStreamingInfo &pi = CStreaming::Info(COOP_MODEL_PLAYER);
+	if(!HaveSpecial("player") && pi.cdSize && CTxdStore::FindTxdSlot("player") != -1) AddSpecial("player", pi.cdPosn, pi.cdSize);
+}
+
 // the image opened, its models in the special models' directory and their texture slots: the models loaded, -1 when it did not open
 static int
 EnterModels(void)
@@ -229,10 +246,6 @@ EnterModels(void)
 		printf("[COOP] skins not loaded: %s did not open\n", imagePath);
 		return -1;
 	}
-	// the game's own player model as a special model too, "player": the avatar of a player without a skin wears it while this player
-	// wears a skin (player.dff is matched to the player's model at load, so it is not in the special models' directory)
-	CStreamingInfo &pi = CStreaming::ms_aInfoForModel[COOP_MODEL_PLAYER];
-	if(!HaveSpecial("player") && pi.cdSize && CTxdStore::FindTxdSlot("player") != -1) AddSpecial("player", pi.cdPosn, pi.cdSize);
 	CDirectory *dir = CStreaming::ms_pExtraObjectsDir;
 	int loaded = 0;
 	for(int i = 0; i < numModels; i++){
@@ -251,7 +264,7 @@ EnterModels(void)
 		AddSpecial(m.name, (uint32)image << 24 | filePos[i][0], size[0]);
 		int txd = CTxdStore::FindTxdSlot(m.name);
 		if(txd == -1) txd = CTxdStore::AddTxdSlot(m.name);
-		CStreamingInfo &ti = CStreaming::ms_aInfoForModel[txd + STREAM_OFFSET_TXD];
+		CStreamingInfo &ti = CStreaming::Info(txd + STREAM_OFFSET_TXD);
 		ti.cdPosn = (uint32)image << 24 | filePos[i][1];
 		ti.cdSize = size[1];
 		for(int k = 0; k < 2; k++) if((uint32)size[k] > CStreaming::ms_streamingBufferSize) CStreaming::ms_streamingBufferSize = size[k];
@@ -268,12 +281,38 @@ SkinsInDirectory(void)
 	return false;
 }
 
+static int
+PedIndex(const char *name)	// in gamePeds, -1: not one
+{
+	for(int i = 0; i < numGamePeds; i++) if(!_stricmp(name, gamePeds[i].model)) return i;
+	return -1;
+}
+
+// the skin folders and the saved pick, once: the main menu's row shows them before the first game loads anything
+static void
+ReadPlayers(void)
+{
+	if(playersRead) return;
+	playersRead = true;
+	ScanSkins();
+	char want[SKIN_NAME];
+	ReadPick(want, sizeof(want));
+	if(TestEnv("COOP_SKIN")) snprintf(want, sizeof(want), "%s", TestEnv("COOP_SKIN"));	// test switch: the pair's sides share a folder
+	Lower(want);
+	for(int i = 0; i < numSkins; i++) if(!strcmp(skinNames[i], want)) mySkin = i;
+	if(mySkin || !strcmp(want, "player")) return;
+	myPed = PedIndex(want);
+	if(myPed < 0) printf("[COOP] skin %s is not here (players/%s/): the game's own model\n", want, want);
+}
+
 // CStreaming::Init, after its directory is read and before it sizes the streaming buffer to the largest file (the game's hook). A
 // restart (a new game or a save picked while playing) closes the stream images and makes the directory and the texture slots anew: the
 // models are entered again, or every skin showed as the game's own player from then on
 void
 CCoop::LoadSkins(void)
 {
+	myPedState = CHOICE_UNCHECKED;
+	EnterPlayer();
 	if(skinsLoaded){
 		if(!imageWritten || SkinsInDirectory()) return;
 		gaveUp[0] = '\0';
@@ -281,16 +320,8 @@ CCoop::LoadSkins(void)
 		return;
 	}
 	skinsLoaded = true;
-	ScanSkins();
-	char want[SKIN_NAME];
-	ReadPick(want, sizeof(want));
-	if(TestEnv("COOP_SKIN")) snprintf(want, sizeof(want), "%s", TestEnv("COOP_SKIN"));	// test switch: the pair's sides share a folder
-	Lower(want);
-	for(int i = 0; i < numSkins; i++) if(!strcmp(skinNames[i], want)) mySkin = i;
-	if(numModels == 0){
-		if(strcmp(want, "player")) printf("[COOP] skin %s is not here (players/%s/): the game's own model\n", want, want);
-		return;
-	}
+	ReadPlayers();
+	if(numModels == 0) return;
 	imageWritten = WriteImage();
 	int loaded = imageWritten ? EnterModels() : -1;
 	if(loaded < 0){
@@ -299,8 +330,7 @@ CCoop::LoadSkins(void)
 		mySkin = 0;
 		return;
 	}
-	if(TestEnv("COOP_SKIN") && strcmp(want, skinNames[mySkin])) printf("[COOP] skin %s is not here (players/%s/): the game's own model\n", want, want);
-	printf("[COOP] skin \"%s\", %d skin folders, %d models loaded\n", skinNames[mySkin], numSkins - 1, loaded);
+	printf("[COOP] skin \"%s\", %d skin folders, %d models loaded\n", PickName(), numSkins - 1, loaded);
 }
 
 static int
@@ -310,14 +340,29 @@ SkinIndex(const char *name)	// a folder here (0: none, or the game's own)
 	return 0;
 }
 
+bool IsGamePed(const char *name) { return PedIndex(name) >= 0; }
+
+const char *
+MyPed(void)
+{
+	if(myPed < 0 || !skinsLoaded) return nil;
+	const char *name = gamePeds[myPed].model;
+	if(myPedState == CHOICE_UNCHECKED){
+		myPedState = (HaveSpecial(name) && CTxdStore::FindTxdSlot(name) != -1) || StreetPedModel(name) ? CHOICE_HERE : CHOICE_MISSING;
+		if(myPedState == CHOICE_MISSING) printf("[COOP] player: the game has no ped model %s to wear: the game's own player\n", name);
+	}
+	return myPedState == CHOICE_HERE ? name : nil;
+}
+
 bool
 IsSkinModel(const char *name)
 {
+	if((pedWorn && !CGeneral::faststricmp(name, pedWorn)) || (MyPed() && !CGeneral::faststricmp(name, MyPed()))) return true;
 	for(int i = 0; i < numModels; i++) if(models[i].loaded && !CGeneral::faststricmp(name, models[i].name)) return true;
 	return false;
 }
 
-// VC's save writes the player's model name (CPools::SavePedPool) and its load streams that model: a skin's would be missing in a game without
+// A save writes the player's model name (CPools::SavePedPool) and its load streams that model: a skin's would be missing in a game without
 // the skin (a crash or an invisible player) and the outfit was lost. The outfit's name is saved, and the skin's put back after.
 static char wornAtSave[MODEL_NAME];
 void
@@ -357,23 +402,44 @@ SkinDressed(const char *skin, const char *wear)
 	return skin;
 }
 
-const char *MyModel(void) { return MySkin() ? SkinDressed(MySkin(), LocalOutfit()) : nil; }	// nil: the game's own player in the outfit
+const char *
+MyModel(void)	// nil: the game's own player in the outfit
+{
+	if(MyPed()) return MyPed();
+	return MySkin() ? SkinDressed(MySkin(), LocalOutfit()) : nil;
+}
 
 // CStreaming::RequestSpecialModel(MI_PLAYER, name) (the game's hook): the outfit the script asks for, and the model the player wears in it
 const char *
 CCoop::PlayerModelName(const char *name)
 {
-	if(!name || numModels == 0) return name;
+	if(!name || (numModels == 0 && !MyPed() && !pedWorn)) return name;
 	if(!IsSkinModel(name)) SetPlayerOutfit(name);
-	return MyModel() ? MyModel() : name;
+	pedWorn = MyPed();
+	if(!pedWorn) return MyModel() ? MyModel() : name;
+	// a street ped's model is in the special models' directory for this request alone
+	if(!HaveSpecial(pedWorn)){
+		CStreamingInfo *street = StreetPedModel(pedWorn);
+		dirEntries = CStreaming::ms_pExtraObjectsDir->numEntries;
+		if(street) AddSpecial(pedWorn, street->cdPosn, street->cdSize);
+	}
+	return pedWorn;
+}
+void
+CCoop::PlayerModelAsked(void)
+{
+	if(dirEntries >= 0) CStreaming::ms_pExtraObjectsDir->numEntries = dirEntries;
+	dirEntries = -1;
 }
 
-// the player still waits to put the skin on: the avatar must not wear the player's model meanwhile (it would hold the swap off)
+// the player still waits to change into or out of a skin or ped: the avatar must not wear the player's model meanwhile (it would hold the
+// swap off)
 bool
 SkinPending(void)
 {
-	return MyModel() && CGeneral::faststricmp(gaveUp, MyModel())
-		&& CGeneral::faststricmp(CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName(), MyModel());
+	const char *now = CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName();
+	if(!MyModel()) return IsSkinModel(now) && CGeneral::faststricmp(gaveUp, LocalOutfit());
+	return CGeneral::faststricmp(gaveUp, MyModel()) && CGeneral::faststricmp(now, MyModel());
 }
 
 // The player in its skin: put on while standing idle on foot (not in a cutscene), as a mission's outfit is; again whenever the game put
@@ -381,7 +447,7 @@ SkinPending(void)
 void
 WearSkin(void)
 {
-	if(numModels == 0 || CCutsceneMgr::IsRunning()) return;
+	if((numModels == 0 && !MyPed() && !pedWorn) || CCutsceneMgr::IsRunning()) return;
 	const char *now = CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName();
 	const char *want = MyModel() ? MyModel() : LocalOutfit();
 	if(!CGeneral::faststricmp(now, want) || !CGeneral::faststricmp(gaveUp, want)) return;
@@ -403,37 +469,105 @@ WearSkin(void)
 	CStreaming::LoadAllRequestedModels(false);
 	pl->m_modelIndex = -1;
 	pl->SetModelIndex(COOP_MODEL_PLAYER);
+	WeaponInHand(pl, pl->GetWeapon()->m_eWeaponType);	// III's weapon model hangs in the body that was deleted
 	if(CGeneral::faststricmp(CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName(), want2)){
 		printf("[COOP] skin %s did not load: the player stays in %s\n", want2, CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName());
 		snprintf(gaveUp, sizeof(gaveUp), "%s", want2);
 	}
 }
 
-// ---- the CO-OP menu's PLAYER row: the pick, cycled by the row and kept in coopplayer.txt
-static unsigned short menuText[40];	// the row's text, as the game's texts are (wide)
+// ---- the CO-OP menu's PLAYER row: DEFAULT, the skin folders and the game's peds, gone through in the row and kept in coopplayer.txt
+enum { REPEAT_FIRST_MS = 400, REPEAT_MS = 90 };	// left or right held
+static bool pickHeld;	// the key is held and goes through the choices: the one shown is taken when it is let go
+static int pickAt;	// that choice: a skin (0 DEFAULT), then the peds
+static int pickDir;	// left or right held: -1, 1
+static uint32 pickStepAt;	// the held key's next step
+static unsigned short menuText[48];	// the row's text, as the game's texts are (wide)
+
+static const char *
+ChoiceLabel(int i)
+{
+	if(i >= numSkins) return gamePeds[i - numSkins].label;
+	return i ? skinNames[i] : "DEFAULT";
+}
+
+static int MyChoice(void) { return myPed >= 0 ? numSkins + myPed : mySkin; }
+
 const unsigned short *
 CCoop::SkinMenuText(void)
 {
-	unsigned short *text = menuText;
-	char s[40];
-	snprintf(s, sizeof(s), "PLAYER: %s", mySkin ? skinNames[mySkin] : "DEFAULT");
+	ReadPlayers();
+	char s[ARRAY_SIZE(menuText)];
+	snprintf(s, sizeof(s), "PLAYER: %s", ChoiceLabel(pickHeld ? pickAt : MyChoice()));
 	int i = 0;
-	for(; s[i] && i < (int)ARRAY_SIZE(menuText) - 1; i++) text[i] = (unsigned short)toupper((unsigned char)s[i]);
-	text[i] = 0;
-	return text;
+	for(; s[i]; i++) menuText[i] = (unsigned short)toupper((unsigned char)s[i]);
+	menuText[i] = 0;
+	return menuText;
+}
+
+static void
+TakeChoice(int i)
+{
+	if(i == MyChoice()) return;
+	mySkin = i < numSkins ? i : 0;
+	myPed = i < numSkins ? -1 : i - numSkins;
+	myPedState = CHOICE_UNCHECKED;
+	gaveUp[0] = '\0';
+	SavePick();
+	printf("[COOP] menu: PLAYER -> %s\n", PickName());
+}
+
+static int
+NextWithLetter(int from, char c)	// the next choice after that one that starts with the letter
+{
+	int n = numSkins + numGamePeds;
+	for(int k = 1; k <= n; k++) if(toupper((unsigned char)ChoiceLabel((from + k) % n)[0]) == c) return (from + k) % n;
+	return from;
 }
 
 void
-CCoop::SkinMenuNext(void)
+CCoop::SkinMenuPick(void)	// Enter or a click: the next one, as on the other rows
 {
-	if(numSkins <= 1){
-		printf("[COOP] menu: PLAYER: no skin folders in players/\n");
-		return;
+	ReadPlayers();
+	TakeChoice((MyChoice() + 1) % (numSkins + numGamePeds));
+}
+
+// left and right, the mouse wheel or a letter change the player at once; a held key goes on through the choices
+void
+CCoop::SkinMenuFrame(bool onRow)
+{
+	int dir = 0, step = 0;
+	char letter = '\0';
+	if(onRow){
+		ReadPlayers();
+		const CKeyboardState &k = CPad::NewKeyState, &o = CPad::OldKeyState;
+		const CMouseControllerState &m = CPad::NewMouseControllerState;
+		const CControllerState &pad = CPad::GetPad(0)->NewState;
+		bool typing = false;	// the keyboard plays the pad's buttons too, by the game's controls: a letter is no pad button
+		for(int c = 'A'; c <= 'Z'; c++) if(k.VK_KEYS[c]){
+			typing = true;
+			if(!o.VK_KEYS[c]) letter = (char)c;
+		}
+		dir = (k.RIGHT || (!typing && pad.DPadRight) ? 1 : 0) - (k.LEFT || (!typing && pad.DPadLeft) ? 1 : 0);
+		step = (m.WHEELDN ? 1 : 0) - (m.WHEELUP ? 1 : 0);
 	}
-	mySkin = (mySkin + 1) % numSkins;
-	gaveUp[0] = '\0';
-	SavePick();
-	printf("[COOP] menu: PLAYER -> %s\n", skinNames[mySkin]);
+	uint32 now = NowMs();
+	int at = pickHeld ? pickAt : MyChoice(), n = numSkins + numGamePeds;
+	if(dir != pickDir){
+		pickHeld = false;
+		step += dir;
+		pickStepAt = now + REPEAT_FIRST_MS;
+	}
+	else if(dir && (int32)(now - pickStepAt) >= 0){
+		pickHeld = true;
+		step += dir;
+		pickStepAt = now + REPEAT_MS;
+	}
+	pickDir = dir;
+	at = (at + step + n) % n;
+	if(letter) at = NextWithLetter(at, letter);
+	pickAt = at;
+	if(!pickHeld) TakeChoice(at);
 }
 
 // ---- the skin's own voice for the player's lines (VC): players/<skin>/voice.sdt (uint32 sample, offset, size) over voice.raw (16-bit

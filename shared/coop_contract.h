@@ -241,6 +241,12 @@ void GameSetBikeLean(CVehicle *v, float angle);	// a bike's m_fLeanLRAngle from 
 CVehicle *GameNewVehicle(int model);	// a mirror vehicle of a kind only this game has (VC: a bike), nil: not one
 bool GameSkipContact(CEntity *a, CEntity *b);	// CCoop::SkipContact: a pair this game never lets collide (VC: the two RC toys)
 bool GameCutHeroLeads(void);	// the game's own hero (Tommy) is always a cutscene's player (the host's): only the hero has the voice lines
+// the game's own ped models the player can pick, in the menu's order: the model (lower case, its textures under the same name) and its label
+struct PedChoice {
+	const char *model, *label;
+};
+extern const PedChoice gamePeds[];
+extern const int numGamePeds;
 bool GameIsHeroOutfit(const char *name);	// a model name that is the game's hero in one of its outfits (VC: player, playN, csplay*)
 // a cutscene actor's body in world space after the world step: the root bone, the lowest and highest bone; false: no bones read
 struct CoopBodyPose {

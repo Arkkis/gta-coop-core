@@ -1156,7 +1156,7 @@ scn_own_car_flipped(){	# a police car the guest owns lands on its roof: the host
 	REJECT guest "has over [0-9]+ animations|STUCK PED"
 }
 scn_own_cop_takeback(){	# a street cop chases the guest on foot at one star (the guest's own, ownership phase 2); the host shoots that cop: taken back, the cop goes on chasing on the host's engine (hand test 2026-10-24: it stood idle for good)
-	RUN -t 40 -d "host:cop [0-9]+ near the guest: pursuit 1 \\(on guest list 1, host list [01]\\), objective [1-9]" -h "COOP_DROPMISSION=eight COOP_GOTO=runway COOP_SPAWNPED=+1000 COOP_SPAWNPEDMODEL=cop COOP_GUESTWANTED=+4000 COOP_GUESTWANTEDLEVEL=1 COOP_KEEPWANTED=1 COOP_HITPED=+5500 COOP_HITDMG=20 COOP_COPLOG=1 COOP_AUDIT=1" -g "COOP_GOTO=runway,0,20 COOP_KEEPWANTED=1 COOP_AUDIT=1"	# the guest 20 m off: next to the cop it was busted at once (own_cop_bust); the host wounds it with a shot as soon as the chase starts (a punch's 45-frame cadence missed the cop running off)	# a punch, not a shot (COOP_HITPED kills the cop); the runway: a bribe lies in the harbour yard
+	RUN -t 40 -d "host:owner: ped [0-9]+ -> host;host:cop [0-9]+ near the guest: pursuit 1 .*objective [1-9]#4" -h "COOP_DROPMISSION=eight COOP_GOTO=runway COOP_SPAWNPED=+1000 COOP_SPAWNPEDMODEL=cop COOP_GUESTWANTED=+4000 COOP_GUESTWANTEDLEVEL=1 COOP_KEEPWANTED=1 COOP_HITPED=+5500 COOP_HITDMG=20 COOP_COPLOG=1 COOP_AUDIT=1" -g "COOP_GOTO=runway,0,20 COOP_KEEPWANTED=1 COOP_AUDIT=1"	# the guest 20 m off: next to the cop it was busted at once (own_cop_bust); the host wounds it with a shot as soon as the chase starts (a punch's 45-frame cadence missed the cop running off)	# a punch, not a shot (COOP_HITPED kills the cop); the runway: a bribe lies in the harbour yard
 	EXPECT guest "owner: I take ped [0-9]+ \\(model cop\\)"
 	EXPECT host "owner: ped [0-9]+ -> host \\(the host hit it\\)"
 	EXPECT host "cop [0-9]+ near the guest: pursuit 1 \\(on guest list 1, host list [01]\\), objective [1-9]"	# after the take-back the host's cop has an objective on the guest
@@ -1195,17 +1195,17 @@ scn_guest_blast_host(){	# the host stands in the guest's blast: hurt once, by th
 	REJECT host "taken from the guest's game: weapon 18"
 }
 scn_driveby_guest(){	# the host drives, the guest rides along and fires an uzi out of the right window; the host at the wheel holds fire
-	RUN -t 50 -d "host:avatar drive-by shot out of the right#3;host:driver holds fire" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_HOSTWALK=+2500 COOP_FREECONTROLS=1 COOP_DRIVEBY=+14000" -g "COOP_REALENTER=+6000 COOP_KEY=1 COOP_KEYSIDE=here COOP_DRIVEBY=+12000"
+	RUN -t 50 -d "host:avatar drive-by shot out of the right#3;host:driver shoots left only" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_HOSTWALK=+2500 COOP_FREECONTROLS=1 COOP_DRIVEBY=+14000" -g "COOP_REALENTER=+6000 COOP_KEY=1 COOP_KEYSIDE=here COOP_DRIVEBY=+12000"
 	EXPECT host "guest says: veh [0-9]+ seat [1-3]"
 	EXPECT host "avatar drive-by shot out of the right"
-	EXPECT host "drive-by: the driver holds fire"
+	EXPECT host "drive-by: the driver shoots left only"
 	REJECT guest "avatar drive-by shot"
 }
 scn_driveby_host(){	# the guest drives, the host rides along and fires an uzi out of the right window; the guest at the wheel holds fire
-	RUN -t 50 -d "guest:avatar drive-by shot out of the right#3;guest:driver holds fire" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_HOSTENTER=+5000 COOP_FREECONTROLS=1 COOP_DRIVEBY=+12000" -g "COOP_ENTERCAR=+2500 COOP_DRIVEBY=+14000"
+	RUN -t 50 -d "guest:avatar drive-by shot out of the right#3;guest:driver shoots left only" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_HOSTENTER=+5000 COOP_FREECONTROLS=1 COOP_DRIVEBY=+12000" -g "COOP_ENTERCAR=+2500 COOP_DRIVEBY=+14000"
 	EXPECT host "host vehicle [0-9]+ seat 1"
 	EXPECT guest "avatar drive-by shot out of the right"
-	EXPECT guest "drive-by: the driver holds fire"
+	EXPECT guest "drive-by: the driver shoots left only"
 	REJECT host "avatar drive-by shot"
 }
 scn_npcjack_guest(){	# the host drives, the guest rides along; a civilian jacks the guest out of its door: the guest is dragged out on its own screen too
@@ -1502,7 +1502,7 @@ scn_own_script_fire_guest(){	# a lasting fire the guest's own script lit before 
 scn_crash_report(){	# a game that dies leaves a CRASH line with its stack in its log, whatever the kind: a bad write, abort(), a stack overflow (a host's log of 0.6.0 stopped mid-play without a line). The suite fails a crashed game by rule, so this one reads the lines itself
 	local k; for k in "" abort overflow; do
 		RUN -t 30 -d "guest:CRASH" -h "COOP_AUDIT=1" -g "COOP_AUDIT=1 COOP_STEPS=+3000:crashnow:$k"
-		grep -a -qE "\[COOP\] CRASH (signal|exception|abort)" "$(LOG guest)" && echo "  ok   guest: CRASH line after crashnow:${k:-nil}" || { echo "  FAIL guest: no CRASH line after crashnow:${k:-nil}"; fails=$((fails+1)); }
+		grep -a -qE "\[COOP\] CRASH (signal|exception|abort|c0000)" "$(LOG guest)" && echo "  ok   guest: CRASH line after crashnow:${k:-nil}" || { echo "  FAIL guest: no CRASH line after crashnow:${k:-nil}"; fails=$((fails+1)); }
 		fails=$((fails > 0 ? fails - 2 : 0))	# RUN counted the dead game and its crash line: both are the point here
 	done
 	[ $fails -lt 0 ] && fails=0
@@ -1959,7 +1959,7 @@ scn_scripted_camera(){	# a scripted scene's camera commands and the letterbox re
 	EXPECT guest "cutscene replay [0-9]+: type 41"
 }
 scn_letterbox_mission_cleanup(){	# a mission that leaves its letterbox and camera to the mission cleanup: the guest's clear too
-	RUN -t 50 -d "guest:test: letterbox cleared" -h "COOP_TESTCAMERA=+2000 COOP_TESTCAMERACLEANUP=1" -g "COOP_TESTCAMERA=1"
+	RUN -t 50 -d "host:both players placed;guest:both players placed;guest:test: widescreen 1 cam mode;guest:test: letterbox cleared#2" -h "COOP_TESTCAMERA=+2000 COOP_TESTCAMERACLEANUP=1" -g "COOP_TESTCAMERA=1"
 	EXPECT guest "test: widescreen 1 cam mode"
 	EXPECT guest "test: letterbox cleared"
 }

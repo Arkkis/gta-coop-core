@@ -1206,10 +1206,10 @@ CCoop::ScriptWantedLevel(void *script, int hostLevel)
 
 // The guest's crimes are registered on its stand-in here, and ReportCrimeNow would end in this game's police scanner: the host would hear the
 // guest's crimes reported and the guest none. The report goes to the guest's game instead (its scanner reads its own stars).
-bool
-CCoop::GuestCrimeReport(CWanted *w, int type, const CVector &pos)
+static bool
+CrimeReportOne(CWanted *w, int type, const CVector &pos)
 {
-	if(!IsHostLinked() || !host.sensor || !w || w != host.sensor->m_pWanted) return false;
+	if(!CCoop::IsHostLinked() || !host.sensor || !w || w != host.sensor->m_pWanted) return false;
 	if(type <= 0 || type >= (int)ARRAY_SIZE(host.link.crimeReportAt)) return true;
 	uint32 &at = host.link.crimeReportAt[type];
 	uint32 now = NowMs();
@@ -1217,9 +1217,27 @@ CCoop::GuestCrimeReport(CWanted *w, int type, const CVector &pos)
 	if(at && (int32)(now - at) < 5000) return true;
 	at = now;
 	CVector p = pos;
-	CutEvent(CUT_CRIME_REPORTED, type, 0, 0, &p);
+	CCoop::CutEvent(CUT_CRIME_REPORTED, type, 0, 0, &p);
 	printf("[COOP] the guest's crime %d goes to its police scanner, not the host's\n", type);	// always on
 	return true;
+}
+
+bool
+CCoop::GuestCrimeReport(CWanted *w, int type, const CVector &pos)
+{
+	struct Report {
+		CWanted *w;
+		int type;
+		const CVector &pos;
+		bool &taken;
+	};
+	bool taken = false;
+	Report r = { w, type, pos, taken };
+	CoopMultiEach([](const void *a){	// the guest whose crime it is
+		const Report &r = *(const Report *)a;
+		if(CrimeReportOne(r.w, r.type, r.pos)) r.taken = true;
+	}, &r);
+	return taken;
 }
 
 void CCoop::ScriptCar(void *s, int who) { if(s && IsHostLinked()) ((CRunningScript*)s)->m_coop.car = who + 1; }
@@ -1238,11 +1256,19 @@ CCoop::ClothesPickup(void *s, bool byGuest)
 	host.clothesBy = byGuest ? 2 : 1;
 	if(host.clothesScript) printf("[COOP] clothes pickup taken by the %s: its outfit only\n", byGuest ? "guest" : "host");	// always on
 }
+// another mod's own script object (a trainer runs single commands through one): the game's scripts run from the active list
+static bool
+IsModScript(void *s)
+{
+	for(CRunningScript *a = CTheScripts::pActiveScripts; a; a = a->GetNext()) if(a == s) return false;
+	return s != nil;
+}
 const char *
 CCoop::PickedOutfit(void *s, const char *name, bool forGuest)
 {
 	char *picked = forGuest ? host.guestPicked : host.hostPicked;
 	int by = ClothesFor(s);
+	if(by && s != host.clothesScript) return name;	// a mod's pick is no clothes pickup: nothing to go back to
 	if(by){
 		if((by == 2) == forGuest) strncpy(picked, name, sizeof(host.guestPicked) - 1);
 		return name;
@@ -1252,7 +1278,13 @@ CCoop::PickedOutfit(void *s, const char *name, bool forGuest)
 	printf("[COOP] the mission dresses the %s in plain clothes: %s, the outfit it picked up\n", forGuest ? "guest" : "host", picked);
 	return picked;
 }
-int CCoop::ClothesFor(void *s) { return s && s == host.clothesScript && IsHostLinked() ? host.clothesBy : 0; }
+int
+CCoop::ClothesFor(void *s)
+{
+	if(!s || !IsHostLinked()) return 0;
+	if(s == host.clothesScript) return host.clothesBy;
+	return IsModScript(s) ? 1 : 0;	// the host's own change by a mod, no mission's
+}
 // the pickups script is a mission script: its next text ("Clean Clothes!!") still goes to the taker alone
 void
 CCoop::ClothesDone(void *s)
@@ -1435,7 +1467,8 @@ CCoop::LevelInMemory(int level)
 uint32
 CCoop::ThreatFlag(CPed *p)
 {
-	return isHost && p && (p == proxy || p == host.sensor || CoopMultiIsProxy(p) || CoopMultiIsSensor(p)) ? (uint32)COOP_PED_FLAG_PLAYER1 : CPedType::GetFlag(p->m_nPedType);
+	return isHost && p && (p == proxy || p == host.sensor || CoopMultiIsProxy(p) || CoopMultiIsSensor(p))
+		? (uint32)COOP_PED_FLAG_PLAYER1 : CPedType::GetFlag(p->m_nPedType);
 }
 
 CWanted *
@@ -1460,7 +1493,10 @@ CEntity *
 CCoop::LeaderTarget(CPed *leader)
 {
 	if(leader && leader != host.sensor && CoopMultiIsSensor(leader)){	// another guest's follower: the one that guest fights
-		struct Ask { CPed *leader; CEntity **t; };
+		struct Ask {
+			CPed *leader;
+			CEntity **t;
+		};
 		CEntity *t = nil;
 		Ask ask = { leader, &t };
 		CoopMultiEach([](const void *a){
@@ -1551,7 +1587,10 @@ LeaderOfMany(CPed *p, CPed *now)
 		CPed *a = nil, *body = nil;	// the player, and the avatar that may sit in its place
 		CoopPlace at;
 		if(i < 0) a = CCoop::RealHostPed();
-		else if(CoopMultiPlace(i, at) && !at.dead && !at.outOfPlay){ a = at.sensor; body = at.proxy; }
+		else if(CoopMultiPlace(i, at) && !at.dead && !at.outOfPlay){
+			a = at.sensor;
+			body = at.proxy;
+		}
 		if(!a || a->DyingOrDead()) continue;
 		float d = ((i < 0 ? PedOrCarPos(a) : at.at) - p->GetPosition()).Magnitude();
 		CVehicle *v = a->bInVehicle ? a->m_pMyVehicle : nil;
@@ -1562,7 +1601,10 @@ LeaderOfMany(CPed *p, CPed *now)
 			}else if(v->pDriver && (v->pDriver->IsPlayer() || CoopMultiIsProxy(v->pDriver) || CoopMultiIsSensor(v->pDriver))) continue;
 		}
 		if(a == now) d -= 5.0f;
-		if(!best || d < bestD){ best = a; bestD = d; }
+		if(!best || d < bestD){
+			best = a;
+			bestD = d;
+		}
 	}
 	return best;
 }
@@ -1738,7 +1780,11 @@ static uint32 sentAt;
 void
 CCoop::ScriptMovesHost(const CVector &pos, const CRunningScript *s)
 {
-	struct Move { const CVector &pos; int door; } m = { pos, -1 };	// door: the guest that alone passed the script's check just now
+	// door: the guest that alone passed the script's check just now
+	struct Move {
+		const CVector &pos;
+		int door;
+	} m = { pos, -1 };
 	if(s && s->m_coop.guestOnlyIp && frames - s->m_coop.guestOnlyFrame < COOP_SCRIPTMOVE_DOOR_FRAMES) m.door = s->m_coop.guestNo;
 	CoopMultiEach([](const void *a){
 		const Move &m = *(const Move*)a;

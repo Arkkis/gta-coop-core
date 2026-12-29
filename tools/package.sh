@@ -39,19 +39,9 @@ mkdir -p "$stage/scripts" dist
 cp "$asi" "$stage/scripts/$name.asi"
 
 gname=$GNAME
-# Vice City only: mouse smoothing and the in-game SETTINGS page (vc/mouse.cpp, vc/ui.cpp)
-vcmouse=""
-if [ "$name" = coopvc ]; then
-	vcmouse='[mouse]
-; milliseconds over which mouse movement is averaged, so a mouse that reports unevenly against the frames does not move the
-; camera in uneven steps; the camera follows half of it late. 16 is about a frame at 60 fps; 0 turns smoothing off
-;smoothing=16
-
-; these settings and the [keys] ones are also in the game: pause menu > CO-OP > SETTINGS. A line you set there is written here.
-'
-fi
 cat > "$stage/scripts/$name.ini.example" <<INI
-; $name.ini: copy this file to $name.ini (same folder as $name.asi) to change the keys.
+; $name.ini: copy this file to $name.ini (same folder as $name.asi) to change the settings.
+; You do not need this file: they are all in the game, main or pause menu > CO-OP, and what you set there is written here.
 ; A key is F1-F12, a letter or a digit. Trainers and mod menus take F keys: move these if one clashes.
 ; No file, or a line missing: the default below. $gname co-op reads the file when the game starts.
 [keys]
@@ -72,12 +62,16 @@ chat=T
 
 [coop]
 ; your name on the tag the other player sees over your head (16 letters, digits, - . '); none: PLAYER 1 for the host, PLAYER 2 for the other;
-; also in the game: pause menu > CO-OP > PLAYER NAME
+; also in the game: pause menu > CO-OP > PLAYER > PLAYER NAME
 ;name=
-; the tag over the other player's head on your own screen: on or off (also in the game: pause menu > CO-OP > PLAYER TAG)
+; the tag over the other player's head on your own screen: on or off (also in the game: pause menu > CO-OP > PLAYER > PLAYER TAG)
 ;tag=on
 
-$vcmouse
+[mouse]
+; milliseconds over which mouse movement is averaged, so a mouse that reports unevenly against the frames does not move the
+; camera in uneven steps; the camera follows half of it late. 16 is about a frame at 60 fps; 0 turns smoothing off
+;smoothing=16
+
 [update]
 ; at start the game asks whether to install a newer release of co-op from GitHub; off: never asks
 check=ask

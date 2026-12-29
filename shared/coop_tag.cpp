@@ -1,5 +1,5 @@
 // The player tag: over the other player's head (or the car they sit in) their wanted level as a row of stars, their name, a white armour
-// bar over a red health bar, and beside the bars the icon of the weapon in their hand. Each player's own choice (the CO-OP page's PLAYER
+// bar over a red health bar, and beside the bars the icon of the weapon in their hand. Each player's own choice (the PLAYER
 // TAG row, [coop] tag=on|off), on by default. The host's health and armour are not in the state packet, so each side sends its own in a
 // block (COOP_BLOCK_VITALS), and its name ([coop] name=) in another (COOP_BLOCK_NAME); from a build without them the tag shows PLAYER 1 or
 // 2 and the weapon.
@@ -21,7 +21,10 @@
 #define COOP_TAG_GRID_GAP 6.0f	// between the tags of players in one car
 #define COOP_TAG_SHARED 0.7f	// and their size
 
-struct TagPlace { float x, y, shrink; };	// beside the usual place in the tag's own units, and the share of the usual size
+// beside the usual place in the tag's own units, and the share of the usual size
+struct TagPlace {
+	float x, y, shrink;
+};
 static TagPlace TagPlaceOf(const TagShown *tags, int n, int i);
 static void DrawTagOf(const PlayerLook &p, uint32 &seenAt, const TagPlace &place);
 
@@ -55,7 +58,8 @@ CCoop::TagMenuNext(void)
 	printf("[COOP] menu: PLAYER TAG %s\n", tagSetting ? "ON" : "OFF");
 }
 
-// the PLAYER NAME row's typing, and the PLAYERS row's: idle, open (keys go into nameEntry), or closing until the key that ended it is up, or the menu would take it
+// the PLAYER NAME row's typing, and the PLAYERS row's: idle, open (keys go into nameEntry), or closing until the key
+// that ended it is up, or the menu would take it
 enum { NAME_IDLE, NAME_OPEN, NAME_CLOSING };
 COOP_SCRATCH static uint8 nameState;	// one for all the guests' places
 COOP_SCRATCH static bool typePlayers;	// it is the PLAYERS row's
@@ -386,7 +390,8 @@ DrawTagOf(const PlayerLook &p, uint32 &seenAt, const TagPlace &place)
 	float fade = CoopTagFade(dist);
 	if(fade <= 0.0f || !TagInSight(at, seenAt) || !GameWorldToScreen(at, x, y)) return;
 
-	const float barWidth = COOP_TAG_BAR, barHeight = 4.5f, barStep = 6.5f, iconSize = COOP_TAG_ICON, iconGap = COOP_TAG_ICON_GAP, textHeight = COOP_TAG_TEXT;	// in the HUD's 640x448 units
+	const float barWidth = COOP_TAG_BAR, barHeight = 4.5f, barStep = 6.5f, iconSize = COOP_TAG_ICON;	// in the HUD's 640x448 units
+	const float iconGap = COOP_TAG_ICON_GAP, textHeight = COOP_TAG_TEXT;
 	const float starStep = COOP_TAG_STAR, starHeight = COOP_TAG_STAR;
 	float scale = CoopTagScale(dist)*place.shrink;
 	float ux = SCREEN_SCALE_X(scale), uy = SCREEN_SCALE_Y(scale);

@@ -109,7 +109,7 @@ typedef bool HookFn(void);
 typedef void StepFnType(CPed *me, const char *verb, char *args);
 // cooptest_steps.cpp
 StepFnType Step_tp, Step_toother, Step_enter, Step_exit, Step_spawn, Step_spawnped, Step_tpcrew, Step_follow, Step_leader, Step_cheat,
-	Step_startscript, Step_policeignore, Step_followme, Step_safeforcut, Step_lastpassed, Step_diehost,
+	Step_startscript, Step_storecar, Step_policeignore, Step_followme, Step_safeforcut, Step_lastpassed, Step_diehost,
 	Step_scriptfire, Step_fixedgun, Step_crashnow, Step_hangnow, Step_godped, Step_tpped, Step_pedtocar, Step_fillcar, Step_ownsay,
 	Step_glass, Step_hitobj, Step_boom, Step_toped, Step_topick, Step_togv, Step_toblip, Step_tocar, Step_kill, Step_carto, Step_rcto,
 	Step_siren, Step_fling, Step_specialchar, Step_hurtped, Step_guesthit, Step_hitcar, Step_horn, Step_cannon, Step_drive, Step_handbrake,
@@ -134,7 +134,7 @@ HookFn Hook_COOP_LOCALCAR, Hook_Soak, Hook_COOP_HITGUESTCAR, Hook_AuditSkyJumps,
 	Hook_COOP_FLIPOWNED, Hook_COOP_FLIPGUESTCAR, Hook_COOP_GARAGETEST;
 // cooptest_peds.cpp
 HookFn Hook_COOP_PICKLISTSTOP, Hook_OwnWorldSettled, Hook_COOP_DIEBEFOREENTER, Hook_COOP_KNOCKAVATAR, Hook_COOP_AVATARLEANLOG,
-	Hook_COOP_VITALS, Hook_COOP_SAYLINE, Hook_COOP_WALK, Hook_COOP_RUNABOUT, Hook_COOP_OUTFIT, Hook_COOP_REARM, Hook_COOP_PRESS,
+	Hook_COOP_VITALS, Hook_COOP_SAYLINE, Hook_COOP_WALK, Hook_COOP_RUNABOUT, Hook_COOP_OUTFIT, Hook_COOP_PEDMODEL, Hook_COOP_REARM, Hook_COOP_PRESS,
 	Hook_COOP_GIVEWEAPON, Hook_Steps, Hook_HoldCrossHeliBullets, Hook_PressFire, Hook_PressDetonate, Hook_AimLock, Hook_AimLockKeys,
 	Hook_PressEnterKey, Hook_COOP_SHOT, Hook_COOP_CUTSHOTS, Hook_COOP_TELEPORT, Hook_COOP_GOTO, Hook_GotoGround, Hook_COOP_FLATPROBE, Hook_COOP_NPCJACK,
 	Hook_COOP_MISSIONPEDS, Hook_COOP_TESTSWING, Hook_COOP_NODRAG, Hook_COOP_CREATEPASS, Hook_COOP_PEDGUN, Hook_COOP_PICKSPAWN,

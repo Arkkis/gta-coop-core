@@ -5,6 +5,8 @@
 // size (a power of two) of the tables indexed by pool slot: limit adjusters raise the pools far past the original's 140 peds and 450
 // objects
 #define COOP_POOL_SLOTS 4096
+// the same for objects alone, which they raise to 20000: two slots that shared an entry sent the knocked over lamp posts again with every list
+#define COOP_OBJECT_SLOTS 32768
 // deadSince: an owned ped dead since (given back after 3 s). noOwnUntil: not requested again before (the host refused it; the guest's hits
 // on it, applied locally while the request was open, never reached the host). listOwner 2: the host's list says it is never granted (a mission entity, a
 // player's). owned: this guest simulates it; wasGranted: the host's list confirmed it once (a later 0 is a take-back, not a refusal); autoOwned: which rule
@@ -656,7 +658,7 @@ struct CoopLink {	// both sides, reset at every link start (ResetLink)
 	// HoldJackedCar: the host car the guest carjacks, held still (handle, -1 none) and its driver's cruise speed before
 	int32 jackHeldVeh = -1;
 	uint8 jackHeldCruise;
-	bool driveByHeld;	// DriveByShooter: the driver holds fire while the other player rides along, on change
+	bool driveByHeld;	// DriveByShooter: the driver shoots out of the left only while the other player sits beside it, on change
 	// SeatedCopTrace: a cop sitting in a stopped car near a wanted player (ped handle, since)
 	struct { int32 ped; uint32 since, saidAt; } stuckCop[8];
 	uint32 doorSweepSince; int32 doorSweepVeh;	// SweepPlayerCarDoors: stale door flags seen on that car since (handle)
@@ -700,9 +702,9 @@ extern CoopHost host;
 // (coop_multi.cpp), and these are a megabyte of them
 struct CoopHostTables {
 	// SendWorld: each object as last sent to this guest (its partial lists send what differs)
-	WorldSent worldSent[COOP_POOL_SLOTS];
+	WorldSent worldSent[COOP_OBJECT_SLOTS];
 	DmgSent dmgSent[COOP_POOL_SLOTS];
-	BrkSent brkSent[COOP_POOL_SLOTS];
+	BrkSent brkSent[COOP_OBJECT_SLOTS];
 	uint32 pedSig[COOP_POOL_SLOTS];	// SendNpcs: each ped (by pool slot) as last sent (anims, state, gait): a change goes out at once
 	// SendNpcs: each ped's and car's static part (by pool slot) as last sent, its seq and when it changed and last went (NpcPedStat)
 	NpcStatSent pedStat[COOP_POOL_SLOTS], vehStat[COOP_POOL_SLOTS];

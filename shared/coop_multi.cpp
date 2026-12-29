@@ -18,18 +18,44 @@ static char *saved[MULTI_MAX];
 static char *blank;	// a place no guest has been in: what a new one starts from
 static int count, cur;
 static int want;	// guests the host takes ([coop] players less the host), 0 before it is read; count follows it (Settle)
-struct Range { char *at; int len; };
+struct Range {
+	char *at;
+	int len;
+};
 static Range range[6];
 static int ranges, imageLen;
 #define MULTI_WAITING 3	// places open for a guest at a time: one that is taken opens the next
 #define MULTI_IDLE 3	// frames a place has been closed after which its variables stay out
-struct GuestSeen { int closed; bool up, linked, hosted, waiting; CPed *proxy; int32 proxyRef; CPlayerPed *sensor; CVector at; int area; uint32 act; void *side, *side2, *odd; uint32 frame; int sideNum; bool sideGuest; int numOwned; struct { int32 id; bool isVeh; } owned[COOP_MAX_OWNED]; };
+struct GuestSeen {
+	int closed;
+	bool up, linked, hosted, waiting;
+	CPed *proxy;
+	int32 proxyRef;
+	CPlayerPed *sensor;
+	CVector at;
+	int area;
+	uint32 act;
+	void *side, *side2, *odd;
+	uint32 frame;
+	int sideNum;
+	bool sideGuest;
+	int numOwned;
+	struct { int32 id;
+	bool isVeh;
+	} owned[COOP_MAX_OWNED];
+};
 static GuestSeen seen[MULTI_MAX];
 static PlayerLook looks[MULTI_MAX];
 static uint32 sent[MULTI_MAX];	// UDP payload bytes since the last line
 int CoopMultiCount(void) { return count; }
 void CoopMultiSent(int bytes) { sent[cur] += bytes; }
-struct KeptHit { int ctx, weapon, piece, dir; float damage; bool byPlayer; int32 by; bool byVeh; };
+struct KeptHit {
+	int ctx, weapon, piece, dir;
+	float damage;
+	bool byPlayer;
+	int32 by;
+	bool byVeh;
+};
 static CoopPlace places[MULTI_MAX];
 static bool hasPlace[MULTI_MAX];
 static KeptHit hits[64 + 4*MULTI_MAX];
@@ -38,7 +64,11 @@ static CoopEvent relay[MULTI_MAX][MULTI_EVENTS];
 static int numRelay[MULTI_MAX];
 static bool relaying;
 static int askCtx = -1;	// the guest who would pass the check that just failed
-static struct { int32 id; int ctx; } taken[16 + MULTI_MAX];	// pickups the guests took, until their script asks
+// pickups the guests took, until their script asks
+static struct {
+	int32 id;
+	int ctx;
+} taken[16 + MULTI_MAX];
 static int takenAt;
 static bool leaving;
 int menuPending;	// the menu's pick, whichever guest is in: coop.cpp, taken by the next new or loaded game
@@ -49,7 +79,7 @@ static uint32 swaps, workFrames, saidAt;
 static double
 Ms(void)
 {
-	static LARGE_INTEGER f;
+	static LARGE_INTEGER f;	// style-ok: function-static, the clock's fixed rate
 	LARGE_INTEGER t;
 	if(!f.QuadPart) QueryPerformanceFrequency(&f);
 	QueryPerformanceCounter(&t);
@@ -247,7 +277,7 @@ static void
 ReadWant(void)	// the menu's PLAYERS row is up before the first game frame
 {
 	if(want) return;
-	const char *e = getenv("COOP_GUESTS");
+	const char *e = TestEnv("COOP_GUESTS");
 	want = Clamp(e ? atoi(e) : CoopIniInt("coop", "players", 2) - 1, 1, MULTI_MAX);	// players=4: this game and three guests
 }
 
@@ -601,7 +631,7 @@ HomeOf(CRunningScript *s, int32 cmd)
 	for(int i = 0; i < count; i++)
 		if(seen[i].linked && (s == seen[i].side || s == seen[i].side2 || s == seen[i].odd)) return i;
 	// the `if` a guest was asked in ends with that guest's variables in (SubjectBlockEnds), any other with whoever's are
-	static CRunningScript *asked;
+	static CRunningScript *asked;	// style-ok: function-static, one ask in flight for the whole game
 	bool asks = AsksPlayer(cmd), ends = cmd == COMMAND_GOTO_IF_FALSE;
 	bool ofAsked = ends && asked == s;
 	if(asks) asked = s;
@@ -688,7 +718,7 @@ ShareLaunch(void)
 int8
 CoopMultiCommand(CRunningScript *s, int8 (*body)(CRunningScript*))
 {
-	static int depth;
+	static int depth;	// style-ok: function-static, nesting of the one main thread
 	if(count < 2 || !isHost || depth) return body(s);
 	bool any = false;
 	for(int i = 0; i < count; i++) any |= seen[i].linked;

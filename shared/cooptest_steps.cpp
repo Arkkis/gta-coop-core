@@ -369,6 +369,37 @@ Step_startscript(CPed *me, const char *verb, char *args)
 	printf("[COOP] test: step startscript: thread at %d started (%s)\n", atoi(args), ns ? "ok" : "no free script");
 }
 
+// storecar[:nosave] (host): STORE_CAR_PLAYER_IS_IN(_NO_SAVE) run by a script thread of its own, written into the mission space (no mission
+// may be on); the last script global takes the car and gets its value back
+void
+Step_storecar(CPed *me, const char *verb, char *args)
+{
+	if(!isHost) return;
+	static int32 was;
+	static uint32 startedAt;
+	int32 off = CTheScripts::GetSizeOfVariableSpace() - 4, *var = (int32 *)CTheScripts::GetPointerToScriptVariable(off);
+	if(!startedAt){
+		was = *var;
+		*var = -2;
+		startedAt = NowMs();
+		int op = strstr(args, "nosave") ? COMMAND_STORE_CAR_PLAYER_IS_IN_NO_SAVE : COMMAND_STORE_CAR_PLAYER_IS_IN;
+		const uint8 code[] = { (uint8)op, (uint8)(op >> 8), 4, 0, 2, (uint8)off, (uint8)(off >> 8), 0x4E, 0 };	// (car: 4E ends the thread)
+		memcpy((uint8 *)&CTheScripts::ScriptSpace[SIZE_MAIN_SCRIPT], code, sizeof(code));
+		CTheScripts::StartNewScript(SIZE_MAIN_SCRIPT);
+		stepRetry = true;
+		return;
+	}
+	if(*var == -2 && CoopWithin(NowMs(), startedAt, 3000)){
+		stepRetry = true;
+		return;
+	}
+	CVehicle *v = *var >= 0 ? CPools::GetVehicle(*var) : nil;
+	printf("[COOP] test: step storecar: the player %s, the script got %d (%s)\n", me->bInVehicle ? "in a car" : "on foot", *var,
+		v ? "a car" : *var == -2 ? "NOTHING STORED" : "no car");
+	*var = was;
+	startedAt = 0;
+}
+
 // policeignore (host): SET_POLICE_IGNORE_PLAYER 0 1 as a mission sets it (the stand-in gets it too)
 void
 Step_policeignore(CPed *me, const char *verb, char *args)

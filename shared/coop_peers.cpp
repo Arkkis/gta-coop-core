@@ -13,8 +13,8 @@
 int
 FillPeersBlock(uint8 *out, int cap)
 {
-	static uint32 sentAt[PEERS_MAX];	// when this round over the players began
-	static int next[PEERS_MAX];	// the player it goes on with, 0 a new round
+	static uint32 sentAt[PEERS_MAX];	// style-ok: function-static, when this round over the players began
+	static int next[PEERS_MAX];	// style-ok: function-static, the player it goes on with, 0 a new round
 	int me = CoopMultiCur(), n = 0, c = next[me];
 	if(!isHost || !CoopMultiMany() || (!c && !CoopLongAgo(NowMs(), sentAt[me], PEERS_SEND_MS))) return 0;
 	if(!c) sentAt[me] = NowMs();
@@ -132,11 +132,11 @@ PeerModel(int32 id, int model)
 	if(!p) return model;
 	const char *skin = SkinHere(p->look.skin), *want = p->look.outfit[0] ? p->look.outfit : "player";
 	if(skin) want = SkinDressed(skin, want);
-	if(!HaveSpecial(want)) want = "player";
+	if(!HaveSpecial(want) && !StreetPedModel(want)) want = "player";
 	// players dressed alike share a model
 	if(CGeneral::faststricmp(p->worn, want))
 		for(Peer &q : peers) if(&q != p && PeerOf(q.id) == &q && q.mine && !CGeneral::faststricmp(q.worn, want)) return q.model;
-	if(!HaveSpecial(want) || !ClaimPedModel(p->mine, p->model, COOP_AVATAR_ID, true)) return model;
+	if((!HaveSpecial(want) && !StreetPedModel(want)) || !ClaimPedModel(p->mine, p->model, COOP_AVATAR_ID, true)) return model;
 	if(CGeneral::faststricmp(p->worn, want)){
 		printf("[COOP] player %d wears %s (model %d)\n", p->look.num, want, p->model);
 		snprintf(p->worn, sizeof(p->worn), "%s", want);
@@ -219,7 +219,11 @@ PeerTags(TagShown *out, int cap)
 }
 
 // ---------------------------------------------------------------- the radar: an arrow for each player, in its colour
-static struct { int blip = -1, kind, handle; bool told; } blips[PEERS_MAX + 1];	// by player number - 1
+// by player number - 1
+static struct {
+	int blip = -1, kind, handle;
+	bool told;
+} blips[PEERS_MAX + 1];
 #define PEERS_BLIPS_LEFT 25	// of the radar's blips, for the game's missions (it writes past the table when none is free)
 
 uint32
@@ -230,7 +234,8 @@ PlayerColour(int num)
 	if(num <= (int)ARRAY_SIZE(colour)) return colour[num - 1];
 	// further players: hues a golden angle apart, no two the same (PlayerBlipOf tells them apart by it)
 	int hue = num*137 % 360, up = 90 + (hue % 60)*165/60, down = 345 - up;
-	static const uint8 at[6][3] = { { 0, 1, 2 }, { 3, 0, 2 }, { 2, 0, 1 }, { 2, 3, 0 }, { 1, 2, 0 }, { 0, 2, 3 } };	// style-ok: function-static, a constant table
+	// style-ok: function-static, a constant table
+	static const uint8 at[6][3] = { { 0, 1, 2 }, { 3, 0, 2 }, { 2, 0, 1 }, { 2, 3, 0 }, { 1, 2, 0 }, { 0, 2, 3 } };	// style-ok: function-static
 	int part[] = { 255, up, 90, down };
 	const uint8 *rgb = at[hue/60];
 	return (uint32)part[rgb[0]] << 24 | part[rgb[1]] << 16 | part[rgb[2]] << 8 | 0xFF;

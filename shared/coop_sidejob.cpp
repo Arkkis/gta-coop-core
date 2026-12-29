@@ -1554,7 +1554,7 @@ CCoop::CompanionWithHostOnly(void)
 {
 	if(!companionScope) return false;
 	// this frame's answer (asked many times a frame)
-	static int atFrame = -1, atCtx;
+	static int atFrame = -1, atCtx;	// style-ok: function-static, this frame's answer, for all guests
 	static bool result;
 	static bool said;
 	if(atFrame == frames && atCtx == CoopMultiCur()) return result;

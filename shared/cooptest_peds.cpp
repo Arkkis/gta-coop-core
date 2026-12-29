@@ -188,6 +188,25 @@ Hook_COOP_OUTFIT(void)
 }
 
 bool
+Hook_COOP_PEDMODEL(void)
+{
+	// test only: the player in a street ped's model, as a trainer's model list puts it ("frame:name")
+	const char *v = getenv("COOP_PEDMODEL");
+	const char *name = v ? strchr(v, ':') : nil;
+	CPed *me = FindPlayerPed();
+	if(!name || !me || frames != EnvFrame("COOP_PEDMODEL")) return false;
+	int id = -1;
+	if(!CModelInfo::GetModelInfo(name + 1, &id)) return false;
+	CStreaming::RequestModel(id, STREAMFLAGS_DONT_REMOVE | STREAMFLAGS_DEPENDENCY);
+	CStreaming::LoadAllRequestedModels(false);
+	me->DeleteRwObject();
+	me->m_modelIndex = -1;
+	me->SetModelIndex(id);
+	printf("[COOP] test: player in ped model %d (%s)\n", id, name + 1);
+	return false;
+}
+
+bool
 Hook_COOP_REARM(void)
 {
 	// test only: the one-shot hooks (host walk, host enter, guest real enter/exit, warp-in) fire again from here (a second entry in one
@@ -762,7 +781,7 @@ Hook_COOP_CREATEPASS(void)
 		CStreaming::RequestModel(COOP_MODEL_MALE01, 0);
 		CStreaming::LoadAllRequestedModels(false);
 		CPed *np = new CCivilianPed(PEDTYPE_CIVMALE, COOP_MODEL_MALE01);
-		np->CharCreatedBy = MISSION_CHAR;
+		np->CharCreatedBy = getenv("COOP_SPAWNRANDOM") ? RANDOM_CHAR : MISSION_CHAR;
 		np->SetPosition(TestCar()->GetPosition());
 		seat = CCoop::ScriptPassengerSeat(TestCar(), seat);
 		bool ok = seat >= 0 ? TestCar()->AddPassenger(np, seat) : TestCar()->AddPassenger(np);
@@ -904,7 +923,7 @@ bool
 Hook_COOP_SPAWNPEDS(void)
 {
 	if(getenv("COOP_SPAWNPEDS") && frames % 60 == 0 && crowdRefs[0]){	// test only: how the crowd fares (a blast's victims)
-		int alive = 0, dead = 0, hurt = 0;
+		int alive = 0, dead = 0, hurt = 0, down = 0;
 		for(int k = 0; k < 16; k++){
 			CPed *q = crowdRefs[k] ? CPools::GetPed(crowdRefs[k]) : nil;
 			if(!q){
@@ -914,9 +933,10 @@ Hook_COOP_SPAWNPEDS(void)
 			if(q->DyingOrDead()) dead++; else{
 				alive++;
 				if(q->m_fHealth < 100.0f) hurt++;
+				if(q->m_nPedState == COOP_PED_FALL) down++;
 			}
 		}
-		printf("[COOP] test: crowd %d alive (%d hurt), %d dead\n", alive, hurt, dead);
+		printf("[COOP] test: crowd %d alive (%d hurt), %d dead, %d on the ground\n", alive, hurt, dead, down);
 	}
 	return false;
 }

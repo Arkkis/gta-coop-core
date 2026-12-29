@@ -13,7 +13,11 @@ int CoopMultiCur(void);	// coop_multi.cpp: the guest whose variables are in, 0 w
 #define COOP_PLACES MULTI_MAX
 // The one real socket. With more than one guest (coop_multi.h) they all come in on it: each guest has a place here, and NextPacket hands a
 // guest's packets to its place only. `port` and `queues` are not swapped with the guests' variables: the net thread uses them at any time.
-struct Place { bool open, have; sockaddr_in peer; };	// have: peer is who this place talks to
+// have: peer is who this place talks to
+struct Place {
+	bool open, have;
+	sockaddr_in peer;
+};
 static struct Port {
 	int sock = -1;
 	pthread_t thread;
@@ -23,7 +27,12 @@ static struct Port {
 	uint32 changed;	// counts what is done to the places (PlaceOf is asked again)
 } port;
 static const Place &Mine(void) { return port.place[CoopMultiCur()]; }
-static Place &ChangeMine(void) { port.changed++; return port.place[CoopMultiCur()]; }
+static Place &
+ChangeMine(void)
+{
+	port.changed++;
+	return port.place[CoopMultiCur()];
+}
 uint32 lastRecv;
 int dbgRecv, dbgBadSize, dbgBadMagic, dbgBadPeer;
 
@@ -60,13 +69,29 @@ static const bool simRateSet = TestEnv("COOP_SIMRATE") && sscanf(TestEnv("COOP_S
 static const int simMtu = TestEnv("COOP_SIMMTU") ? atoi(TestEnv("COOP_SIMMTU")) : 0;
 static double simFreeAt;	// when the simulated uplink has sent everything before this packet (ms, NowMs's clock)
 #define SIM_LIST_MAGIC 0x4E504331	// the vehicle and ped lists (COOP_NPC_MAGIC: the packets are not known here)
-struct LagPacket { uint32 due; int len, place; sockaddr_in to; uint8 data[2048]; };
+struct LagPacket {
+	uint32 due;
+	int len, place;
+	sockaddr_in to;
+	uint8 data[2048];
+};
 #define LAG_QUEUE 512
 struct RxPacket { uint32 at; int len; sockaddr_in from; uint8 data[COOP_MAX_DATAGRAM]; };
 // who still has to see a packet, apart from it: every place looks through these. owner: PlaceOf as of port.changed == asked
-struct RxFor { uint32 asked; int16 owner; bool side, known; uint32 offered[(COOP_PLACES + 31)/32]; };	// offered: a bit per place that had it
+// offered: a bit per place that had it
+struct RxFor {
+	uint32 asked;
+	int16 owner;
+	bool side, known;
+	uint32 offered[(COOP_PLACES + 31)/32];
+};
 #define RX_RING 4096	// a hundred players' packets over a slow frame
-struct SidePacket { int len; sockaddr_in from; uint8 data[COOP_SIDE_PACKET]; };	// read on the main thread only
+// read on the main thread only
+struct SidePacket {
+	int len;
+	sockaddr_in from;
+	uint8 data[COOP_SIDE_PACKET];
+};
 #define SIDE_QUEUE 8
 static struct {
 	LagPacket lag[LAG_QUEUE];
@@ -116,7 +141,7 @@ WireLimitRead(void)
 	return v;
 }
 
-// read again at each OpenSocket (a host or join): a value changed in the menu's SETTINGS page counts from the next link
+// read again at each OpenSocket (a host or join): a value changed in the menu (NET MTU) counts from the next link
 static int wireLimit;
 int
 WireLimit(void)
