@@ -460,8 +460,8 @@ FindOrMakeMirrorVeh(const NpcVeh &nv, bool &created)
 	MirrorVeh *m = nil, *freeSlot = nil;
 	for(int k = 0; k < COOP_MIRROR_VEHS; k++){
 		if(guest.mirrorVehs[k].veh && guest.mirrorVehs[k].id == nv.id && guest.mirrorVehs[k].model == nv.model){
-			// built with another variation (a reused handle)
-			if((guest.mirrorVehs[k].veh->m_aExtras[0] != nv.extras[0] || guest.mirrorVehs[k].veh->m_aExtras[1] != nv.extras[1])
+			// built with another variation (a reused handle); a police heli has none: its numbers are left from the last car made, in each game its own
+			if(!CoopHeliModel(nv.model) && (guest.mirrorVehs[k].veh->m_aExtras[0] != nv.extras[0] || guest.mirrorVehs[k].veh->m_aExtras[1] != nv.extras[1])
 				&& guest.mirrorVehs[k].veh != FindPlayerVehicle()){
 				DeleteMirrorVeh(&guest.mirrorVehs[k]);
 				continue;

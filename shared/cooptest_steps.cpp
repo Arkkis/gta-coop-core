@@ -97,6 +97,7 @@ Step_enter(CPed *me, const char *verb, char *args)
 			CVehicle *v = vp->GetSlot(i);
 			// not one the guest is getting into (both in at once would DESYNC); boats and bikes too
 			if(!v || !(v->IsCar() || v->IsBike() || v->IsBoat() || (v->IsHeli() && GameFlyableHeli(v->GetModelIndex())))
+				|| CoopHeliModel(v->GetModelIndex())	// the police's own: no seat for a player
 				|| CCoop::IsGuestCar(v) || (otherClaim >= 0 && otherClaim == HandleOfVehicle(v)))
 				continue;
 			// that model only: with traffic on, a passing car was nearer than the test's taxi
@@ -121,7 +122,8 @@ Step_enter(CPed *me, const char *verb, char *args)
 		float bd = strstr(args, "far") ? 1e12f : 400.0f;
 		for(int i = 0; i < COOP_MIRROR_VEHS; i++){
 			MirrorVeh *m = &guest.mirrorVehs[i];
-			if(!m->veh || !(m->veh->IsCar() || m->veh->IsBike() || m->veh->IsBoat() || (m->veh->IsHeli() && GameFlyableHeli(m->model))))
+			if(!m->veh || !(m->veh->IsCar() || m->veh->IsBike() || m->veh->IsBoat() || (m->veh->IsHeli() && GameFlyableHeli(m->model)))
+				|| CoopHeliModel(m->model))
 				continue;
 			// that model only, as on the host
 			{
