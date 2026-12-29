@@ -8,7 +8,7 @@ extern char coopMultiDataBegin[], coopMultiDataEnd[], coopMultiBssBegin[], coopM
 void CoopTransportShared(char *&a, int &aLen, char *&b, int &bLen);	// coop_transport.cpp
 
 // the player's settings, here because a guest's place has its own copy of the variables in coop.cpp and coop_tag.cpp
-uint8 CCoop::keys[5] = { 9, 10, 11, 'V', 'T' };
+uint8 CCoop::keys[5] = { 9, 10, 11, 'V', COOP_CHAT_FKEY };
 bool CCoop::off;
 int8 CCoop::fpsSetting;	// 30 fps unless the .ini's [coop] fps says 60
 int8 CCoop::reviveSetting = 1;	// on unless the .ini's [coop] revive says off

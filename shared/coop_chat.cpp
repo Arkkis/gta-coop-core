@@ -1,4 +1,4 @@
-// The text chat: T opens a typing line (the ini's [keys] chat=, empty: no chat here), Enter sends, Esc closes. The lines stand top left
+// The text chat: F5 opens a typing line (the ini's [keys] chat=, empty: no chat here), Enter sends, Esc closes. The lines stand top left
 // and fade out together once nothing was said or typed for a while. A line goes as optional events (EV_CHAT, behind COOP_FEAT_CHAT) with
 // its author's player number; names and colours are looked up by it. The host passes a guest's line on to its other guests.
 // What was said is never logged (a player's log can go to the server).

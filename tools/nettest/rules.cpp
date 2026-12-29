@@ -493,6 +493,16 @@ TestHeightOnLine(void)
 	return true;
 }
 
+static bool
+TestChatKey(void)
+{
+	CHECK(CoopFreeChatKey(COOP_CHAT_FKEY, 9, 10, 11) == 5, "F5 beside the default keys");
+	CHECK(CoopFreeChatKey(5, 5, 10, 11) == 'T' && CoopFreeChatKey(5, 9, 5, 11) == 'T' && CoopFreeChatKey(5, 9, 10, 5) == 'T', "T when F5 is the player's host, join or online key");
+	CHECK(CoopFreeChatKey(5, 5, 'T', 11) == 0, "no chat key when both are taken");
+	CHECK(CoopFreeChatKey('T', 5, 10, 11) == 'T', "read again (the settings page): the same key");
+	return true;
+}
+
 const NetTest rulesTests[] = {
 	{ "wanted_accomplice, wanted_same_car: the shared wanted level (CoopShareWanted)", TestWanted },
 	{ "guest_dies/busted_late_*: an event from the guest's past life (CoopEventPastLife)", TestPastLife },
@@ -518,5 +528,6 @@ const NetTest rulesTests[] = {
 	{ "the player tag: its bars, size and name", TestPlayerTag },
 	{ "an engine struct mended of NaN from its last sound values", TestMendNaNs },
 	{ "a ground height that is not on its line", TestHeightOnLine },
+	{ "the chat's key beside the player's own keys", TestChatKey },
 };
 const int rulesTestCount = sizeof(rulesTests) / sizeof(rulesTests[0]);

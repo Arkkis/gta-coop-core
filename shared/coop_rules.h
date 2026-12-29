@@ -317,3 +317,14 @@ int CoopMendNaNs(uint32 *words, uint32 *good, int n);
 // z found by a vertical line from one height to another lies between them (5 cm to spare for the FPU's rounding): not when it is NaN,
 // endless or metres off
 bool CoopHeightOnLine(float z, float from, float to);
+// ---------------------------------------------------------------- 22. the chat's key when the ini names none (CCoop::ReadKeys)
+// The keys as CCoop::keys holds them. F5 (ZMenu has F6 and F7): a letter would open the chat in the middle of a cheat. When the player's host, join or online
+// key is the one the chat has, the chat takes T, and none (0) when T is one of them too: one key never does two things
+#define COOP_CHAT_FKEY 5
+#define COOP_CHAT_SPARE_KEY 'T'
+inline uint8
+CoopFreeChatKey(uint8 chat, uint8 host, uint8 join, uint8 online)
+{
+	if(chat != host && chat != join && chat != online) return chat;
+	return COOP_CHAT_SPARE_KEY != host && COOP_CHAT_SPARE_KEY != join && COOP_CHAT_SPARE_KEY != online ? COOP_CHAT_SPARE_KEY : 0;
+}

@@ -70,7 +70,7 @@ static char shownLine[160];	// the address line last drawn (LogShownLine)
 #define COOP_KEY_JOIN 9
 #define COOP_KEY_ONLINE 10
 // the waiting screens' own keys, GetFJustDown's numbers (F7 shows or hides the addresses, F8 stops a join that is still connecting): clear of
-// F9-F11 and of the debug plugin's F5 and F6
+// F9-F11 and of the chat's F5
 #define COOP_KEY_SHOWADDR 6
 #define COOP_KEY_COPY 'C'	// with Ctrl: the host copies its invite code
 #define COOP_KEY_CANCELJOIN 7

@@ -31,23 +31,34 @@ static bool captureClosing;	// the key that ended the wait is still down: the me
 static uint32 captureRefusedAt;	// when the key pressed was another row's
 
 // [keys] host, join, online (F1-F12, a letter or a digit), chat (the same, or empty), paste (one, with Ctrl); trainers and mod menus take
-// F keys. No file, or a line missing or unreadable: what it was
+// F keys. No file, or a line missing or unreadable: what it was, but a chat key nobody chose gives way to the other three (CoopFreeChatKey)
 void
 CCoop::ReadKeys(void)
 {
+	bool chatChosen = false;
 	for(int i = 0; i < (int)ARRAY_SIZE(keyRows); i++){
 		char v[16];
 		CoopIniString("keys", keyRows[i].ini, "?", v, sizeof(v));
-		if(!v[0] && i == COOP_KEY_CHAT) keys[i] = 0;	// chat= with nothing after it: no chat here
+		if(!v[0] && i == COOP_KEY_CHAT){	// chat= with nothing after it: no chat here
+			keys[i] = 0;
+			chatChosen = true;
+		}
 		if(!v[0] || !strcmp(v, "?")) continue;
 		for(char *c = v; *c; c++) if(*c >= 'a' && *c <= 'z') *c -= 'a' - 'A';
 		int f = v[0] == 'F' && v[1] ? atoi(v + 1) : 0;
 		if(i != COOP_KEY_PASTE && f >= 1 && f <= COOP_LAST_FKEY) keys[i] = f;
 		else if(!v[1] && ((v[0] >= 'A' && v[0] <= 'Z') || (v[0] >= '0' && v[0] <= '9'))) keys[i] = v[0];
-		else
+		else{
 			printf("[COOP] %s=%s in the ini is no key (F1-F12, a letter or a digit%s): ignored\n",
 				keyRows[i].ini, v, i == COOP_KEY_PASTE ? "; paste takes no F key" : "");
+			continue;
+		}
+		if(i == COOP_KEY_CHAT) chatChosen = true;
 	}
+	uint8 chat = keys[COOP_KEY_CHAT];
+	if(!chatChosen && chat) keys[COOP_KEY_CHAT] = CoopFreeChatKey(chat, keys[0], keys[1], keys[2]);
+	if(!chatChosen && keys[COOP_KEY_CHAT] != chat)
+		printf("[COOP] the chat's key is another co-op key in the ini: chat is on %s\n", KeyName(COOP_KEY_CHAT));
 	printf("[COOP] keys: host %s, join %s, online %s, paste Ctrl+%s, chat %s\n", KeyName(0), KeyName(1), KeyName(2), KeyName(3), KeyName(4));
 }
 
