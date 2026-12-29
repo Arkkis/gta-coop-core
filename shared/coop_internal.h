@@ -355,13 +355,14 @@ int FillNameBlock(uint8 *out, int cap);	// COOP_BLOCK_NAME: this player's name o
 void ApplyNameBlock(const uint8 *data, int len);
 // ---- coop_peers.cpp: the other guests of a game for more than two (coop_multi.h)
 struct PlayerLook { CPed *ped; char name[COOP_NAME_CHARS + 1], outfit[8], skin[16]; BlockVitals vitals; uint8 weapon, revive, downLeft, stars; int num; };
-void DrawTagOf(const PlayerLook &p, uint32 &seenAt);	// coop_tag.cpp
 void OwnRemoteLook(PlayerLook &p);	// coop_tag.cpp: the player this link is with
 int FillPeersBlock(uint8 *out, int cap);	// COOP_BLOCK_PEERS
 void ApplyPeersBlock(const uint8 *data, int len);
 int PeerModel(int32 id, int model);	// guest: the model that ped of the host's list wears here
 void PeersFrame(void);	// guest: their arrows on the radar
-void DrawPeerTags(void);
+struct TagShown { PlayerLook look; uint32 *seenAt; };	// a player's tag, and when it was last in sight
+#define COOP_TAGS_MAX 4
+int PeerTags(TagShown *out, int cap);
 #define COOP_TAG_STARS 6	// the games' highest wanted level
 bool PeerHere(int num, char *name, size_t n);	// guest: that other guest is in the game; its name, empty when it chose none
 const char *PeerSkin(CEntity *e);	// its player's skin, nil when it is no other guest

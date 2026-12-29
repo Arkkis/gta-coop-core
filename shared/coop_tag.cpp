@@ -12,6 +12,18 @@
 #define COOP_TAG_SIGHT_MS 300	// the tag stays this long after a wall came between: a pillar passed does not make it flicker
 #define COOP_TAG_HEAD_M 1.15f	// over the ped's middle, clear of a hat
 #define COOP_TAG_ROOF_M 0.4f	// over the car's highest point
+// the tag's parts in the HUD's 640x448 units
+#define COOP_TAG_BAR 46.0f
+#define COOP_TAG_ICON 13.0f
+#define COOP_TAG_ICON_GAP 3.0f
+#define COOP_TAG_TEXT 16.0f
+#define COOP_TAG_STAR 12.0f
+#define COOP_TAG_GRID_GAP 6.0f	// between the tags of players in one car
+#define COOP_TAG_SHARED 0.7f	// and their size
+
+struct TagPlace { float x, y, shrink; };	// beside the usual place in the tag's own units, and the share of the usual size
+static TagPlace TagPlaceOf(const TagShown *tags, int n, int i);
+static void DrawTagOf(const PlayerLook &p, uint32 &seenAt, const TagPlace &place);
 
 int8 CCoop::tagSetting = 1;
 char CCoop::playerName[COOP_NAME_CHARS + 1];
@@ -249,14 +261,67 @@ DrawPlayerTag(void)
 {
 	if(!CCoop::tagSetting || coopState != COOP_LINKED || !haveRemote || !(isHost || guest.guestActive) || !HudWorldShown()) return;
 	static uint32 seenAt;	// style-ok: function-static, this screen's, a stale value only shows the tag for a moment
-	PlayerLook p;
-	OwnRemoteLook(p);
-	DrawTagOf(p, seenAt);
-	DrawPeerTags();
+	TagShown tags[COOP_TAGS_MAX];
+	OwnRemoteLook(tags[0].look);
+	tags[0].seenAt = &seenAt;
+	int n = 1 + PeerTags(tags + 1, COOP_TAGS_MAX - 1);
+	for(int i = 0; i < n; i++){	// by player number: the host's own link changes, a place in the grid must not
+		for(int k = i; k > 0 && tags[k].look.num < tags[k - 1].look.num; k--){
+			TagShown t = tags[k];
+			tags[k] = tags[k - 1];
+			tags[k - 1] = t;
+		}
+	}
+	for(int i = 0; i < n; i++) DrawTagOf(tags[i].look, *tags[i].seenAt, TagPlaceOf(tags, n, i));
 }
 
-void
-DrawTagOf(const PlayerLook &p, uint32 &seenAt)
+// the font and size of the tag's top line
+static void
+TagNameFont(float scale)
+{
+	HudFontPlain();
+	GameFontNoShadow();
+	CFont::SetCentreOff();
+	CFont::SetFontStyle(COOP_HUD_FONT);
+	CFont::SetScale(SCREEN_SCALE_X(0.4f*scale), SCREEN_SCALE_Y(0.8f*scale));
+}
+
+// tag i's place: over its player, or in a grid two wide and smaller when others shown ride in the same car, all of them over one roof
+static TagPlace
+TagPlaceOf(const TagShown *tags, int n, int i)
+{
+	TagPlace at = { 0.0f, 0.0f, 1.0f };
+	CPed *me = tags[i].look.ped;
+	if(!me || !me->bInVehicle || !me->m_pMyVehicle) return at;
+	int count = 0, mine = 0;
+	float left = 0.0f, right = 0.0f, height = COOP_TAG_ICON + COOP_TAG_TEXT;	// the largest tag's reach from its middle
+	for(int k = 0; k < n; k++){
+		const PlayerLook &p = tags[k].look;
+		if(!p.ped || !p.ped->bIsVisible || !p.ped->bInVehicle || p.ped->m_pMyVehicle != me->m_pMyVehicle) continue;
+		if(k == i) mine = count;
+		count++;
+		char text[COOP_NAME_CHARS + 8];
+		wchar wide[COOP_NAME_CHARS + 8];
+		TagText(p, text, sizeof(text));
+		AsciiToUnicode(text, wide);
+		TagNameFont(1.0f);
+		float half = Max(CFont::GetStringWidth(wide, true)/SCREEN_SCALE_X(1.0f), p.stars*COOP_TAG_STAR)/2;
+		left = Max(left, Max(half, COOP_TAG_BAR/2));
+		right = Max(right, Max(half, COOP_TAG_BAR/2 + COOP_TAG_ICON_GAP + COOP_TAG_ICON));
+		if(p.stars > 0) height = COOP_TAG_ICON + COOP_TAG_TEXT + COOP_TAG_STAR;
+	}
+	if(count < 2) return at;
+	int row = mine/2, rows = (count + 1)/2;
+	bool alone = mine == count - 1 && count % 2;	// the last of an odd number stands in the middle
+	float step = left + right + COOP_TAG_GRID_GAP;
+	at.shrink = COOP_TAG_SHARED;
+	at.x = (alone ? 0.0f : mine % 2 ? step/2 : -step/2) + (left - right)/2;
+	at.y = -(rows - 1 - row)*(height + COOP_TAG_GRID_GAP);
+	return at;
+}
+
+static void
+DrawTagOf(const PlayerLook &p, uint32 &seenAt, const TagPlace &place)
 {
 	if(!p.ped || !p.ped->bIsVisible) return;
 	CVector at = TagAnchor(p.ped);
@@ -264,10 +329,12 @@ DrawTagOf(const PlayerLook &p, uint32 &seenAt)
 	float fade = CoopTagFade(dist);
 	if(fade <= 0.0f || !TagInSight(at, seenAt) || !GameWorldToScreen(at, x, y)) return;
 
-	const float barWidth = 46.0f, barHeight = 4.5f, barStep = 6.5f, iconSize = 13.0f, iconGap = 3.0f, textHeight = 16.0f;	// in the HUD's 640x448 units
-	const float starStep = 12.0f, starHeight = 12.0f;
-	float scale = CoopTagScale(dist);
+	const float barWidth = COOP_TAG_BAR, barHeight = 4.5f, barStep = 6.5f, iconSize = COOP_TAG_ICON, iconGap = COOP_TAG_ICON_GAP, textHeight = COOP_TAG_TEXT;	// in the HUD's 640x448 units
+	const float starStep = COOP_TAG_STAR, starHeight = COOP_TAG_STAR;
+	float scale = CoopTagScale(dist)*place.shrink;
 	float ux = SCREEN_SCALE_X(scale), uy = SCREEN_SCALE_Y(scale);
+	x += place.x*ux;
+	y += place.y*uy;
 	float edgeX = Max(ux, 1.0f), edgeY = Max(uy, 1.0f);	// a border and an outline of at least a pixel
 	const BlockVitals &v = p.vitals;
 	bool bars = v.maxHealth > 0, armour = bars && v.armour > 0;
@@ -284,11 +351,7 @@ DrawTagOf(const PlayerLook &p, uint32 &seenAt)
 	TagText(p, text, sizeof(text));
 	static wchar wide[COOP_NAME_CHARS + 8];	// style-ok: function-static, the font keeps the pointer until the frame is drawn
 	AsciiToUnicode(text, wide);
-	HudFontPlain();
-	GameFontNoShadow();
-	CFont::SetCentreOff();
-	CFont::SetFontStyle(COOP_HUD_FONT);
-	CFont::SetScale(SCREEN_SCALE_X(0.4f*scale), SCREEN_SCALE_Y(0.8f*scale));
+	TagNameFont(scale);
 	float textLeft = x - CFont::GetStringWidth(wide, true)/2;
 	float textTop = y - (iconSize + textHeight)*uy;	// above the icon, which a name wider than the bars would run into
 	uint32 own = PlayerColour(p.num);	// paler than on the radar

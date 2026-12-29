@@ -192,19 +192,23 @@ PeerSkin(CEntity *e)
 	return nil;
 }
 
-void
-DrawPeerTags(void)
+// the other players' tags beyond this link's own player's; how many
+int
+PeerTags(TagShown *out, int cap)
 {
 	static uint32 seenAt[PEERS_MAX];	// style-ok: function-static, this screen's
-	for(int c = 0; c < PEERS_MAX; c++){
+	int n = 0;
+	for(int c = 0; c < PEERS_MAX && n < cap; c++){
 		if(isHost){
-			PlayerLook look;
-			if(CoopMultiMany() && c != CoopMultiCur() && CoopMultiLook(c, look)) DrawTagOf(look, seenAt[c]);
+			if(!CoopMultiMany() || c == CoopMultiCur() || !CoopMultiLook(c, out[n].look)) continue;
+			out[n++].seenAt = &seenAt[c];
 		}else if(CPed *ped = PedOf(peers[c])){
 			peers[c].look.ped = ped;
-			DrawTagOf(peers[c].look, peers[c].seenAt);
+			out[n].look = peers[c].look;
+			out[n++].seenAt = &peers[c].seenAt;
 		}
 	}
+	return n;
 }
 
 // ---------------------------------------------------------------- the radar: an arrow for each player, in its colour
