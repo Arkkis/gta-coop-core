@@ -1441,6 +1441,7 @@ HostLinkedFrame(uint32 now)
 	LogScriptDrivenHostCar(now);
 	LogHostCarContacts(now);
 	AuditGuestHorn();
+	HostGuestCarFrame();
 	HostGuestVehicle();
 	DeckWatch();
 	UpdateSensor();
@@ -1479,6 +1480,7 @@ GuestLinkedFrame(void)
 	if(guest.guestActive) KineSave();
 	if(guest.guestActive) ExpireWorld();
 	if(guest.guestActive) ExpireFx();
+	GuestCarReport();
 	GuestOwnCar();
 	CCoop::RcFrame();
 	MirrorStatus();

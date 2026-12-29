@@ -1827,9 +1827,15 @@ scn_avatar_id_taken(){	# a mod's data files have a model at the avatar's usual i
 	EXPECT guest "avatar model: id [0-9]+ is taken, [0-9]+ used"
 	EXPECT guest "avatar model: coopav -> player(p|2)"
 }
-scn_local_entities(){	# a car and a ped the guest made itself (as another mod would) are left alone
-	RUN -t 50 -d "guest:local car kept" -g "COOP_LOCALCAR=+1000"
-	EXPECT guest "test: local car kept 1 ped kept 1"
+scn_local_entities(){	# a car the guest made itself (as another mod would) is shared with the host, a ped is left alone
+	RUN -t 50 -d "guest:local car shared" -g "COOP_LOCALCAR=+1000"
+	EXPECT guest "test: local car shared 1 driven 0 ped kept 1"
+	EXPECT host "guest car: vehicle [0-9]+ .* made"
+}
+scn_local_car_driven(){	# the same with the guest put at its wheel at once, as a trainer does: it keeps the seat, on the host too
+	RUN -t 50 -d "guest:local car shared" -g "COOP_LOCALCAR=+1000 COOP_LOCALCAR_SIT=1"
+	EXPECT guest "test: local car shared 1 driven 1 ped kept 1"
+	EXPECT host "guest took seat 0 of vehicle"
 }
 
 # --- the guest rides along: it gets into the car the host drives and stays in its seat

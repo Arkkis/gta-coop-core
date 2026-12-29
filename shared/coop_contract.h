@@ -238,7 +238,7 @@ bool GameAvatarSeatAim(void);	// AvatarDriveBy: the avatar aims from a seat only
 bool GamePillionCam(void);	// GunnerCam: the local player rides pillion (VC): the mouse turns the camera, the gun follows it
 bool GameStoryMission(int index);	// mission script `index` of main.scm is a story mission (both players start it together)
 void GameSetBikeLean(CVehicle *v, float angle);	// a bike's m_fLeanLRAngle from the wire
-CVehicle *GameNewVehicle(int model);	// a mirror vehicle of a kind only this game has (VC: a bike), nil: not one
+CVehicle *GameOwnKindVehicle(int model, uint8 createdBy);	// a vehicle of a kind only this game has (VC: a bike), nil: not one
 bool GameSkipContact(CEntity *a, CEntity *b);	// CCoop::SkipContact: a pair this game never lets collide (VC: the two RC toys)
 bool GameCutHeroLeads(void);	// the game's own hero (Tommy) is always a cutscene's player (the host's): only the hero has the voice lines
 // the game's own ped models the player can pick, in the menu's order: the model (lower case, its textures under the same name) and its label

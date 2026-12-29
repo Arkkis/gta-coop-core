@@ -102,6 +102,13 @@ up to 120, with the author's player number, the author's count of lines, which p
 order and the line shows once the last is here (`coop_chat.cpp`). The receiver drops control characters and `~`, takes 5 lines a second at
 most, and the host takes a guest's line as that guest's whatever number it carries. An older build has no chat, and its player is told so.
 
+## A vehicle a mod made in the guest's game
+`EV_GUEST_CAR` (optional event 66, `EvGuestCar`, 28 bytes) behind feature bit 512 (`COOP_FEAT_GUEST_CAR`): the guest names its vehicle (its
+own handle, model, place, heading, colours, extras), the host makes the real one and sends the same back with its handle, -1 when it could
+not (`coop_guestcar.cpp`). The guest asks for one at a time. The host refuses a model that is no car, bike or boat of its own, a place off
+the map, a 17th vehicle while 16 it made for that guest still exist, and any when its vehicle pool is nearly full. Without the bit such a
+vehicle stays the guest's alone.
+
 ## The revive block
 Block 6 (`COOP_BLOCK_REVIVE`, `BlockRevive`, 4 bytes) behind feature bit 256 (`COOP_FEAT_REVIVE`), beside the state packet's `REV_*` bits: the
 player number the sender gives CPR to, a count of revives (a guest's: those it completed; the host's: those done on this guest, by anyone)

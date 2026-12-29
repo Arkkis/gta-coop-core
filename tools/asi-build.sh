@@ -38,7 +38,7 @@ eng=(/std:c++17 -w -Wno-c++11-narrowing $TH ${CCDEFS:-} "/DCOOP_VERSION=\"$versi
 pids=()
 # the shared ones, then every .cpp of the game's shared/<game>/ (coop_game.cpp, coop_<area>_game.cpp: each compiled on its own); the test
 # hooks (core/shared/cooptest*.cpp, the game's cooptest_game.cpp) only with COOP_TESTHOOKS: a release object holds no test code (coop_test.h)
-src=("$X"/coop{,_anim,_audit,_avatar,_avatar_model,_bugreport,_chat,_content,_cutfollow,_doors,_mirror,_multi,_net,_npclist,_ownership,_peers,_profile,_remote_state,_script,_script_car,_settings,_sidejob,_skins,_revive,_tag,_standin,_vehgun,_world,upnp}.cpp)
+src=("$X"/coop{,_anim,_audit,_avatar,_avatar_model,_bugreport,_chat,_content,_cutfollow,_doors,_guestcar,_mirror,_multi,_net,_npclist,_ownership,_peers,_profile,_remote_state,_script,_script_car,_settings,_sidejob,_skins,_revive,_tag,_standin,_vehgun,_world,upnp}.cpp)
 for s in "$G"/*.cpp; do case "$(basename "$s")" in cooptest*) ;; *) src+=("$s");; esac; done
 [ -z "$TH" ] || { src+=("$X"/cooptest*.cpp); for s in "$G"/cooptest*.cpp; do [ ! -e "$s" ] || src+=("$s"); done; }
 for s in "${src[@]}"; do
@@ -52,7 +52,7 @@ if [ -n "${ASI_OBJDIR:-}" ]; then	# objects only: the core's and the game direct
   echo "OBJECTS OK ($(ls *.obj | wc -l) in $out)"; exit 0
 fi
 # EXPERIMENT: the files whose variables are kept once per guest lie together, between two markers (shared/coop_multi.cpp)
-per=" coop_transport coop_channel coop coop_avatar coop_avatar_model coop_doors coop_mirror coop_net coop_npclist coop_ownership coop_remote_state coop_standin coop_tag coop_vehgun coop_world "
+per=" coop_transport coop_channel coop coop_avatar coop_avatar_model coop_doors coop_guestcar coop_mirror coop_net coop_npclist coop_ownership coop_remote_state coop_standin coop_tag coop_vehgun coop_world "
 inn=(); outn=(); for o in "${objs[@]}"; do case "$per" in *" ${o%.obj} "*) inn+=("$o");; *) outn+=("$o");; esac; done
 for f in coop_multi_begin coop_multi_end; do "${cc[@]}" /c "$X/$f.cpp" /Fo:"$f.obj"; done
 objs=(coop_multi_begin.obj "${inn[@]}" coop_multi_end.obj "${outn[@]}")

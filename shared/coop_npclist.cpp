@@ -478,6 +478,7 @@ FindOrMakeMirrorVeh(const NpcVeh &nv, bool &created)
 		if(!guest.mirrorVehs[k].veh && !freeSlot) freeSlot = &guest.mirrorVehs[k];
 	}
 	if(!m){
+		if(GuestCarAwaited(nv.model, CVector(nv.x, nv.y, nv.z))) return nil;
 		if(!freeSlot || CPools::GetVehiclePool()->GetNoOfUsedSpaces() > CPools::GetVehiclePool()->GetSize() - 8) return nil;
 		CBaseModelInfo *mi = nv.model >= 0 && nv.model < MODELINFOSIZE ? CModelInfo::GetModelInfo(nv.model) : nil;
 		if(!mi || mi->GetModelType() != MITYPE_VEHICLE){

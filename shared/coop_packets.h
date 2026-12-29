@@ -1005,11 +1005,13 @@ enum {	// the core's feature bits (CoopHandshake.features)
 	COOP_FEAT_NAME = 32,	// the name block: the other player's tag shows the name they chose
 	COOP_FEAT_CHAT = 64,	// EV_CHAT: the text chat
 	COOP_FEAT_PEERS = 128,	// the peers block: the other guests of a game for more than two
-	COOP_FEAT_REVIVE = 256	// the revive block: who a CPR is for, and what the host knows about a down guest
+	COOP_FEAT_REVIVE = 256,	// the revive block: who a CPR is for, and what the host knows about a down guest
+	COOP_FEAT_GUEST_CAR = 512	// EV_GUEST_CAR: a vehicle a mod made in the guest's game
 };
 enum {	// the core's optional event kinds (from COOP_EV_OPTIONAL)
 	EV_BUG_REPORT = COOP_EV_OPTIONAL,	// EvBugReport, behind COOP_FEAT_BUG_REPORT
-	EV_CHAT	// EvChat, behind COOP_FEAT_CHAT
+	EV_CHAT,	// EvChat, behind COOP_FEAT_CHAT
+	EV_GUEST_CAR	// EvGuestCar, behind COOP_FEAT_GUEST_CAR
 };
 // EV_CHAT: a part of a chat line, in the event's 28 bytes. A line's parts come in order, and it is shown once whole (coop_chat.cpp)
 #define COOP_CHAT_CHARS 120	// a line's length
@@ -1019,6 +1021,17 @@ struct EvChat {
 	uint8 line;	// the author's count of lines
 	uint8 part, len;	// which part, and the whole line's length
 	char text[COOP_CHAT_PART];	// Windows-1252
+};
+// EV_GUEST_CAR, in the event's 28 bytes: from the guest, a vehicle a mod made in its game; from the host, the same back with the handle of
+// the real one it made there (coop_guestcar.cpp)
+struct EvGuestCar {
+	int32 token;	// the guest's handle of it
+	int32 made;	// the host's handle, -1 in the guest's report and when the host could not make it
+	float pos[3];
+	int16 model;
+	uint8 colours[2];
+	int8 extras[2];
+	int16 heading;	// radians * 10000
 };
 // COOP_BLOCK_PLAYER_LINE: the player line (its sample) the sender's player last said, and how many it has said; the avatar says each new
 // one where it stands. In every state packet for 2 s after a new line (COOP_LINE_RESEND_MS), while both have the feature: a lost packet

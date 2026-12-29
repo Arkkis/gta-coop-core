@@ -397,6 +397,11 @@ void ChatNotices(void);	// before it, for each guest's variables: joined, left
 void DrawChat(void);	// CCoop::DrawHud
 void ChatCheatTyped(void);	// CCoop::CheatTyped: a cheat ran
 void ApplyChatEvent(const CoopEvent &e);
+// coop_guestcar.cpp: a vehicle a mod made in the guest's game
+void GuestCarReport(void);
+bool GuestCarAwaited(int model, const CVector &pos);
+void HostGuestCarFrame(void);
+void ApplyGuestCarEvent(const CoopEvent &e);
 // coop.cpp, for the tag and the chat
 void HudFontPlain(void);
 bool HudWorldShown(void);
@@ -518,7 +523,7 @@ void StartExit(MirrorPed *mp, CVehicle *v, uint8 hostState);
 void Reconcile(CVehicle *v, const float *mat, const float *pos, const float *speed, int32 ageMs, int colours, bool warped, bool scripted);
 void PlaceVehicle(CVehicle *v, const float *mat, const float *pos, const float *speed, int colours);
 MirrorPed* MirrorPedFor(int32 id, int model, const CVector &pos);
-CVehicle* MakeVehicle(int model, int extra1 = -2, int extra2 = -2);
+CVehicle* MakeVehicle(int model, int extra1 = -2, int extra2 = -2, uint8 createdBy = MISSION_VEHICLE);
 void DeleteMirrorVeh(MirrorVeh *m);
 void SyncOccupant(MirrorVeh *m, int seat, int model, int32 hostId, uint8 state, const int32 *occIds, uint32 now);
 // guest, each frame (GuestLinkedFrame): the mirrors my own car meets are owned from the first touch, their dents sent as contact events

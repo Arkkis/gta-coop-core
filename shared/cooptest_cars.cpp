@@ -9,7 +9,9 @@
 
 namespace CoopTest {
 
-// test only (guest): a car and a ped of this game's own, as another mod would make them; co-op must leave both alone
+// test only (guest): a car and a ped of this game's own, as another mod would make them; co-op must share the car with the host
+// (coop_guestcar.cpp) and leave the ped alone. COOP_LOCALCAR_SIT: the player is put at its wheel at once, as a trainer does;
+// COOP_LOCALCAR_MODEL: another land vehicle's model id
 bool
 Hook_COOP_LOCALCAR(void)
 {
@@ -20,19 +22,25 @@ Hook_COOP_LOCALCAR(void)
 	if(isHost || !FindPlayerPed()) return false;
 	if(!madeAt){
 		if(frames < EnvFrame("COOP_LOCALCAR")) return false;
-		CStreaming::RequestModel(COOP_MODEL_STALLION, STREAMFLAGS_DONT_REMOVE);
+		const char *other = getenv("COOP_LOCALCAR_MODEL");
+		int model = other ? atoi(other) : COOP_MODEL_STALLION;
+		CStreaming::RequestModel(model, STREAMFLAGS_DONT_REMOVE);
 		CStreaming::RequestModel(COOP_MODEL_MALE01, STREAMFLAGS_DONT_REMOVE);
 		CTimer::Stop();
 		CStreaming::LoadAllRequestedModels(false);
 		CTimer::Update();
 		at = FindPlayerCoors() + CVector(6.0f, 4.0f, 0.5f);
-		CAutomobile *v = new CAutomobile(COOP_MODEL_STALLION, RANDOM_VEHICLE);
+		CVehicle *v = GameNewVehicle(model, RANDOM_VEHICLE);
 		v->SetPosition(at);
 		v->SetStatus(STATUS_ABANDONED);
 		CWorld::Add(v);
 		CPed *p = new CCivilianPed(PEDTYPE_CIVMALE, COOP_MODEL_MALE01);
 		p->SetPosition(at + CVector(0.0f, -4.0f, 0.5f));
 		CWorld::Add(p);
+		if(getenv("COOP_LOCALCAR_SIT")){
+			FindPlayerPed()->SetObjective(OBJECTIVE_ENTER_CAR_AS_DRIVER, v);
+			FindPlayerPed()->WarpPedIntoCar(v);
+		}
 		veh = CPools::GetVehiclePool()->GetIndex(v);
 		ped = CPools::GetPedPool()->GetIndex(p);
 		madeAt = NowMs();
@@ -43,10 +51,10 @@ Hook_COOP_LOCALCAR(void)
 	said = true;
 	CVehicle *v = CPools::GetVehicle(veh);
 	CPed *p = CPools::GetPed(ped);
-	bool vehKept = v && !CCoop::IsMirror(v) && v->bIsVisible && v->bUsesCollision && (v->GetPosition() - at).Magnitude2D() < 3.0f;
+	bool shared = v && CCoop::IsMirror(v) && v->bIsVisible && v->bUsesCollision && (v->GetPosition() - at).Magnitude2D() < 3.0f;
 	bool pedKept = p && !CCoop::IsMirrorPed(p) && p->bIsVisible && p->bUsesCollision;
-	printf("[COOP] test: local car kept %d ped kept %d after 10 s (car %s, ped %s)\n",
-		(int)vehKept, (int)pedKept, v ? "there" : "gone", p ? "there" : "gone");
+	printf("[COOP] test: local car shared %d driven %d ped kept %d after 10 s (car %s, ped %s)\n",
+		(int)shared, (int)(v && v->pDriver == FindPlayerPed()), (int)pedKept, v ? "there" : "gone", p ? "there" : "gone");
 	return false;
 }
 

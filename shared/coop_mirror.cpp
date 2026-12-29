@@ -133,7 +133,7 @@ void CCoop::PedFired(CPed *p) {
 
 // ---------------------------------------------------------------- host world mirrored on the guest
 CVehicle*
-MakeVehicle(int model, int extra1, int extra2)
+MakeVehicle(int model, int extra1, int extra2, uint8 createdBy)
 {
 	CVehicle *v;
 	// a variation from the other side, kept to the model info's six extras (0-5, -1 none): past them the engine indexes its atomics with it
@@ -148,15 +148,15 @@ MakeVehicle(int model, int extra1, int extra2)
 	}
 	CVehicleModelInfo::SetComponentsToUse(extra1, extra2);	// the host's variation, not a fresh random one (-2: random)
 	if(CModelInfo::IsBoatModel(model))
-		v = new CBoat(model, MISSION_VEHICLE);
+		v = new CBoat(model, createdBy);
 	// (III: Catalina's heli too: as a CAutomobile its suspension lines would go into the ped collision model both helis share (a guest crash in
 	// every ped collision)
 	else if(CoopHeliModel(model))
-		v = new CHeli(model, MISSION_VEHICLE);
-	else if(CVehicle *own = GameNewVehicle(model))	// a kind only this game has (VC: bikes)
+		v = new CHeli(model, createdBy);
+	else if(CVehicle *own = GameOwnKindVehicle(model, createdBy))	// a kind only this game has (VC: bikes)
 		v = own;
 	else
-		v = new CAutomobile(model, MISSION_VEHICLE);
+		v = new CAutomobile(model, createdBy);
 	CVehicleModelInfo::SetComponentsToUse(-2, -2);	// only consumed by models that have variations
 	v->SetStatus(STATUS_ABANDONED);
 	v->bIsLocked = true;
