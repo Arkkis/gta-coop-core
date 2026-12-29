@@ -993,7 +993,8 @@ enum {	// the core's block tags
 	COOP_BLOCK_LINK = 2,
 	COOP_BLOCK_VITALS = 3,
 	COOP_BLOCK_NAME = 4,
-	COOP_BLOCK_PEERS = 5
+	COOP_BLOCK_PEERS = 5,
+	COOP_BLOCK_REVIVE = 6
 };
 enum {	// the core's feature bits (CoopHandshake.features)
 	COOP_FEAT_PLAYER_LINE = 1,	// the player line block: the other player's avatar says the lines its player says
@@ -1003,7 +1004,8 @@ enum {	// the core's feature bits (CoopHandshake.features)
 	COOP_FEAT_VITALS = 16,	// the vitals block: the other player's tag shows health and armour
 	COOP_FEAT_NAME = 32,	// the name block: the other player's tag shows the name they chose
 	COOP_FEAT_CHAT = 64,	// EV_CHAT: the text chat
-	COOP_FEAT_PEERS = 128	// the peers block: the other guests of a game for more than two
+	COOP_FEAT_PEERS = 128,	// the peers block: the other guests of a game for more than two
+	COOP_FEAT_REVIVE = 256	// the revive block: who a CPR is for, and what the host knows about a down guest
 };
 enum {	// the core's optional event kinds (from COOP_EV_OPTIONAL)
 	EV_BUG_REPORT = COOP_EV_OPTIONAL,	// EvBugReport, behind COOP_FEAT_BUG_REPORT
@@ -1042,6 +1044,18 @@ struct PeerWire {
 	uint8 weapon, revive, downLeft;	// as in CoopPacket
 	uint8 stars;	// its wanted level
 	uint8 num;	// the player's number: the first guest is 2
+};
+// COOP_BLOCK_REVIVE: beside CoopPacket.revive, in every state packet while both have the feature (coop_revive.cpp)
+struct BlockRevive {
+	uint8 who;	// the number of the player the sender gives CPR, or gave it last (the host is 1)
+	uint8 seq;	// as CoopPacket.reviveSeq: a guest's completed revives; the host's: the revives done on this guest, by anyone
+	uint8 flags;	// RVF_*, the host's
+	uint8 pad;
+};
+enum {
+	RVF_MISSION = 1,	// a mission or side job of this guest's runs
+	RVF_HELPED = 2,	// a player gives this guest CPR
+	RVF_ALONE = 4	// every other player is down or dead
 };
 // COOP_BLOCK_LINK: in every state packet while both have the feature. seq numbers the sender's state packets that carry it; the rest is the
 // sender's count of the other side's packets over its last closed second (window counts those seconds): per mille lost and come out of

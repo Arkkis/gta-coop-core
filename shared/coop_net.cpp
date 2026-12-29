@@ -130,6 +130,8 @@ static int FillName(uint8 *out, int cap, void *) { return FillNameBlock(out, cap
 static void ApplyName(const uint8 *data, int len, void *) { ApplyNameBlock(data, len); }
 static int FillPeers(uint8 *out, int cap, void *) { return FillPeersBlock(out, cap); }
 static void ApplyPeers(const uint8 *data, int len, void *) { ApplyPeersBlock(data, len); }
+static int FillRevive(uint8 *out, int cap, void *) { return FillReviveBlock(out, cap); }
+static void ApplyRevive(const uint8 *data, int len, void *) { ApplyReviveBlock(data, len); }
 static int FillLinkBlock(uint8 *out, int cap, void *);
 static void ApplyLinkBlock(const uint8 *data, int len, void *);
 #define COOP_WIRE_BLOCK_TYPES 32
@@ -139,8 +141,9 @@ static WireBlockType blockTypes[COOP_WIRE_BLOCK_TYPES] = {
 	{ COOP_BLOCK_VITALS, COOP_FEAT_VITALS, "vitals", FillVitals, ApplyVitals, nil },
 	{ COOP_BLOCK_NAME, COOP_FEAT_NAME, "name", FillName, ApplyName, nil },
 	{ COOP_BLOCK_PEERS, COOP_FEAT_PEERS, "peers", FillPeers, ApplyPeers, nil },
+	{ COOP_BLOCK_REVIVE, COOP_FEAT_REVIVE, "revive", FillRevive, ApplyRevive, nil },
 };
-static int numBlockTypes = 5;
+static int numBlockTypes = 6;
 // a range of optional event kinds another plugin applies (CoopRegisterEvents)
 struct WireEventRange {
 	int first, count;
@@ -158,7 +161,7 @@ MyWire(void)
 {
 	WireAdvert w = { COOP_PROTOCOL, COOP_PROTOCOL_MIN,
 		COOP_FEAT_PLAYER_LINE | COOP_FEAT_BUG_REPORT | COOP_FEAT_LINK | COOP_FEAT_LINES_AGAIN | COOP_FEAT_VITALS
-			| COOP_FEAT_NAME | COOP_FEAT_CHAT | COOP_FEAT_PEERS | pluginFeatures };
+			| COOP_FEAT_NAME | COOP_FEAT_CHAT | COOP_FEAT_PEERS | COOP_FEAT_REVIVE | pluginFeatures };
 	CoopTest::Advertise(w.protocol, w.protocolMin, w.features);
 	return w;
 }

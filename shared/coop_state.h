@@ -677,6 +677,9 @@ struct CoopLink {	// both sides, reset at every link start (ResetLink)
 	uint32 vitalsChangedAt, vitalsSentAt;
 	BlockVitals vitalsIn;
 	bool vitalsInHave;
+	// coop_revive.cpp: the other side's revive block (reviveInHave: a build without it sends none)
+	BlockRevive reviveIn;
+	bool reviveInHave;
 	uint32 nameSentAt;	// FillNameBlock: when this player's name went
 	uint8 chatOut;	// my chat lines sent
 	CoopChatIn chatIn;	// the other player's chat line as its parts come

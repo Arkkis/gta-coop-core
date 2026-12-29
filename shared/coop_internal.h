@@ -357,6 +357,8 @@ int FillVitalsBlock(uint8 *out, int cap);	// COOP_BLOCK_VITALS: this game's play
 void ApplyVitalsBlock(const uint8 *data, int len);
 int FillNameBlock(uint8 *out, int cap);	// COOP_BLOCK_NAME: this player's name out, the other player's in
 void ApplyNameBlock(const uint8 *data, int len);
+int FillReviveBlock(uint8 *out, int cap);	// coop_revive.cpp: COOP_BLOCK_REVIVE
+void ApplyReviveBlock(const uint8 *data, int len);
 // ---- coop_peers.cpp: the other guests of a game for more than two (coop_multi.h)
 struct PlayerLook {
 	CPed *ped;

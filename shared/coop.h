@@ -72,8 +72,8 @@ public:
 	static int CoopFps(void) { return fpsSetting ? COOP_FPS_HIGH : COOP_FPS_LOW; }
 	static const char *FpsMenuText(void);	// the row's text: this side's pick, a linked guest's the host's rate
 	static void FpsMenuNext(void);	// the row picked: 30 <-> 60, saved; a linked guest is refused (the host sets it)
-	// REVIVE row (coop_revive.cpp): 1 = a player killed during a mission goes down and the other one can revive them. The host's choice,
-	// saved as [coop] revive=on|off (off by default), read at the first frame
+	// REVIVE row (coop_revive.cpp): 1 = a player killed on foot goes down and another one can revive them. The host's choice,
+	// saved as [coop] revive=on|off (on by default), read at the first frame
 	static int8 reviveSetting;	// style-ok: function-static (a CCoop member, not a function static)
 	static const char *ReviveMenuText(void);	// the row's text: this side's pick, a linked guest's the host's
 	static void ReviveMenuNext(void);	// the row picked: on <-> off, saved; a linked guest is refused

@@ -102,6 +102,12 @@ up to 120, with the author's player number, the author's count of lines, which p
 order and the line shows once the last is here (`coop_chat.cpp`). The receiver drops control characters and `~`, takes 5 lines a second at
 most, and the host takes a guest's line as that guest's whatever number it carries. An older build has no chat, and its player is told so.
 
+## The revive block
+Block 6 (`COOP_BLOCK_REVIVE`, `BlockRevive`, 4 bytes) behind feature bit 256 (`COOP_FEAT_REVIVE`), beside the state packet's `REV_*` bits: the
+player number the sender gives CPR to, a count of revives (a guest's: those it completed; the host's: those done on this guest, by anyone)
+and flags the host tells a guest: a mission or side job of its own runs, somebody gives it CPR, nobody is left standing (`coop_revive.cpp`).
+A guest without it revives only the host, and `REV_ACTIVE` holds outside missions for it too.
+
 ## Bye
 `bye` (`COOP_BYE_MAGIC`, `ByeHeader`: the head alone) goes 3 times, unreliable, when the player disconnects, loads or starts a game,
 or quits (`SendBye`, an `atexit` for the quit). The other side drops the link that frame as on a timeout (rejoin or rehost as then)

@@ -10,7 +10,7 @@ void CoopTransportShared(char *&a, int &aLen, char *&b, int &bLen);	// coop_tran
 uint8 CCoop::keys[5] = { 9, 10, 11, 'V', 'T' };
 bool CCoop::off;
 int8 CCoop::fpsSetting;	// 30 fps unless the .ini's [coop] fps says 60
-int8 CCoop::reviveSetting;	// off unless the .ini's [coop] revive says on
+int8 CCoop::reviveSetting = 1;	// on unless the .ini's [coop] revive says off
 int8 CCoop::tagSetting = 1;
 char CCoop::playerName[COOP_NAME_CHARS + 1];
 

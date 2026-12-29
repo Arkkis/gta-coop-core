@@ -1573,7 +1573,7 @@ ReadSettings(void)
 	CCoop::off = !strcmp(v, "off") || !strcmp(v, "OFF") || !strcmp(v, "0");
 	CoopIniString("coop", "fps", "30", v, sizeof(v));
 	CCoop::fpsSetting = !strcmp(v, "60");
-	CoopIniString("coop", "revive", "off", v, sizeof(v));
+	CoopIniString("coop", "revive", "on", v, sizeof(v));
 	CCoop::reviveSetting = !strcmp(v, "on") || !strcmp(v, "ON") || !strcmp(v, "1");
 	TagReadSettings();
 }
