@@ -15,6 +15,7 @@
 #define COOP_SPAWN_TURNED 0.0005f	// 1 - the cosine between two of its axes
 #define COOP_SPAWN_BODY_MS 3000	// a dead ped goes back to the host after its fall
 #define COOP_SPAWN_TOP_M 2000.0f
+#define COOP_EMPTY_COL_M 1.0f	// an empty collision model's sphere: about the size of the car parts that lack one
 #define COOP_SPAWN_POOL_ROOM 12	// slots left for the engine's own
 #define COOP_SPAWN_OBJS 64	// objects made for one guest that still exist: no more past these
 #define COOP_SPAWN_PEDS 32
@@ -389,6 +390,20 @@ SpawnModelOK(int model, int type)
 	return model < COOP_MODEL_SPECIAL01 || model >= COOP_MODEL_SPECIAL01 + COOP_SPECIAL_SLOTS || mi->GetModelName()[0];
 }
 
+// The engine looks at an object's collision model without asking whether there is one, and a few models have none (VC's wheel_rim): an object
+// of one, which a mod's menu offers like any other, stopped the game. The object cannot be refused either: a mod uses the handle at once.
+// The empty one has no shape: nothing hits the object. Its sphere is what the engine draws and places the object by.
+static CColModel emptyCol;	// all 0: no spheres, boxes or triangles
+void
+GiveCollision(int model)
+{
+	CBaseModelInfo *mi = model >= 0 && model < MODELINFOSIZE ? CModelInfo::GetModelInfo(model) : nil;
+	if(!mi || mi->GetColModel() || mi->GetModelType() == MITYPE_VEHICLE || mi->GetModelType() == MITYPE_PED) return;
+	emptyCol.boundingSphere.radius = COOP_EMPTY_COL_M;
+	mi->SetColModel(&emptyCol);
+	printf("[COOP] model %d (%s) has no collision model: given an empty one\n", model, mi->GetModelName());
+}
+
 static bool
 SpawnPlaceOK(const float *pos)
 {
@@ -577,8 +592,7 @@ HostObjEvent(const EvGuestObj &b)
 	order.obj = b;
 	order.objSince = NowMs();
 	order.wantObj = true;
-	// one without a collision model stops the engine at its first look at it
-	if(!SpawnModelOK(b.model, MITYPE_SIMPLE) || !CModelInfo::GetModelInfo(b.model)->GetColModel()) AnswerObject(-1);
+	if(!SpawnModelOK(b.model, MITYPE_SIMPLE)) AnswerObject(-1);
 }
 
 static void

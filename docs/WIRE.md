@@ -115,8 +115,8 @@ bytes): the guest names an object (its own handle, model, place, rotation), the 
 its handle, -1 when it could not; with that handle in it the guest's event is a new pose, at most 10 a second and only when it moved.
 `EV_GUEST_PED` (68, `EvGuestPed`, 28 bytes): the same for a ped on foot, with its heading, health, weapon and ped type; the guest owns the
 host's ped from the start, so it has no poses of its own. `EV_GUEST_GONE` (69, `EvGuestGone`): the guest's was removed, the host's goes too.
-The guest asks for one object and one ped at a time. The host refuses a model that is no plain object (or no ped), an object model without
-a collision model, a place off the map, a 65th object or a 17th ped while those it made for that guest still exist, and any when its pool is
+The guest asks for one object and one ped at a time. The host refuses a model that is no plain object (or no ped),
+a place off the map, a 65th object or a 17th ped while those it made for that guest still exist, and any when its pool is
 nearly full. A pose or a removal counts only for what it made for that guest. The objects go when the guest leaves. Without the bit both
 stay the guest's alone.
 

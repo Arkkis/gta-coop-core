@@ -691,3 +691,5 @@ public:
 // CRunningScript::DoDeatharrestCheck (the plugin's stub at the exe's first IsRestartingAfterDeath call, the script in ebx): the guest
 // wasted or busted fails the mission too (coop_script_car.cpp)
 bool __cdecl GuestFailsMission(class CRunningScript *s);
+// a model the game has no collision for is given an empty one: each game's hook of CObject's constructor asks (coop_guestspawn.cpp)
+void GiveCollision(int model);
