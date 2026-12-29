@@ -69,6 +69,8 @@ NETCODE_FILES = ('coop_net.cpp', 'coop_transport.cpp', 'coop_channel.cpp')
 ADDRESS_HEADER = 'addr.h'
 # the one place a test switch may read the environment
 GETENV_HOME = ('coop_types.h',)
+# the engine headers, where a field's place in an object and a function's type are written: once, under a name
+ENGINE_HEADERS = ('base.h', 'inline.h', 'engine_inline.h', 'engine_base.h')
 
 RULES = {
 	'long-line': 'over %d columns and not a single long log string' % MAX_COLUMNS,
@@ -90,6 +92,8 @@ RULES = {
 	'shadow-side': 'a local named host or guest shadows the side structs',
 	'unbounded-text': 'sprintf/strcpy/strcat: use snprintf with the buffer size',
 	'raw-address': 'an exe address as a bare number (name it in the game\'s addr.h; a commented patch:: site may stay)',
+	'field-offset': 'a field read by its number (use the engine.h member, or name it in the game\'s engine/inline.h)',
+	'typed-call': 'a game function called with its type spelled out (use the engine.h method, or name it in the game\'s engine/calls.h)',
 	'long-function': 'a function over %d lines' % MAX_FUNCTION_LINES,
 }
 
@@ -115,9 +119,47 @@ RE_UNBOUNDED_TEXT = re.compile(r'(?<![\w.])(sprintf|strcpy|strcat)\s*\(')
 # the exes' code and data, 0x400000 up to San Andreas's last globals below 0xD00000; 0x7FFFFF is a bit mask, no address
 RE_RAW_ADDRESS = re.compile(r'\b0x(?!(?:00)?7FFFFF\b)(?:00)?[4-9A-C][0-9A-F]{5}\b', re.I)
 RE_PATCH_SITE = re.compile(r'\bpatch::(Hook|Call|CallAt|Jump|Pointer|Retake)\s*\(')
+# AsiAt<T>(object, <an offset with a number in it>)
+RE_ASI_AT = re.compile(r'\b(?:AsiAt|MMf)<')
+RE_NUMBER = re.compile(r'(?<![\w.])(?:0x[0-9A-Fa-f]+|\d+)\b(?!\.)')
+# (char *)object + 0x10, (uint8 *)object + i*0x34, ((uint8 *)object)[0x5F]: an object walked in bytes
+RE_BYTE_POINTER = re.compile(r'\((?:const\s+)?(?:char|int8|uint8|uint8_t|unsigned char|BYTE)\s*\*\)\s*(?:\((?:[^()]|\([^()]*\))*\)|[\w:]+(?:(?:->|\.)\w+|\[[^\]]*\])*)')
+RE_BYTE_STEP = re.compile(r'\s*\+\s*(?:\w+\s*\*\s*)?(?:0x[0-9A-Fa-f]+|\d+)\b|\)\s*\[\s*(?:0x[0-9A-Fa-f]+|\d+)\s*\]')
+# ((ret (__thiscall *)(args))FN_X)(...), ((SomeFn)FN_X)(...), AsiFn<...>(FN_X)(...): not a hook's original, which is kept, nor a call through a pointer
+EXE_PLACE = r'(?:A3\s*\(\s*|EXE_AT\s*\(\s*|\(\s*)?(?:FN_\w+|ADDR_\w+|SITE_\w+|0x[0-9A-Fa-f]{6,8}\b)[^;()]*\)*'
+RE_TYPED_CALL = re.compile(r'\((?:\w+|[^;=]*\(\s*(?:__\w+\s*)?\*\s*\)\s*\([^;=]*\))\)\s*' + EXE_PLACE + r'\)\s*\(')
+RE_ASI_FN_CALL = re.compile(r'\bAsiFn<.*>\s*\(\s*' + EXE_PLACE + r'\s*\(')
+# a wrapper on one line in a file that does not take the engine headers: static T Name(args) { [return ]((type)FN_X)(args); }
+RE_CALL_WRAPPER = re.compile(r'^static\s[^{}]*\)\s*\{\s*(?:return\s+)?\(\([^{};]*;\s*\}\s*$')
 RE_EXCUSED = re.compile(r'style-ok:\s*([\w-]+(?:\s*,\s*[\w-]+)*)')
 RE_FUNCTION_NAME = re.compile(r'^([A-Za-z_~][\w:~]*)\s*\(')
 NOT_A_FUNCTION = ('if', 'for', 'while', 'switch', 'static_assert', 'return', 'else')
+
+
+def second_argument(code, start):
+	"""The second argument of the call whose '(' is the first one after start, '' when it has none on this line."""
+	depth, args = 0, ['']
+	for c in code[code.find('(', start):]:
+		if c in '([':
+			depth += 1
+			if depth == 1:
+				continue
+		elif c in ')]':
+			depth -= 1
+			if depth == 0:
+				break
+		if c == ',' and depth == 1:
+			args.append('')
+		else:
+			args[-1] += c
+	return args[1] if len(args) > 1 else ''
+
+
+def reads_field_by_number(code, in_bytes):
+	"""Whether the line reaches into an object by a number; in_bytes: a byte pointer with a number added counts too."""
+	if any(RE_NUMBER.search(second_argument(code, m.end())) for m in RE_ASI_AT.finditer(code)):
+		return True
+	return in_bytes and any(RE_BYTE_STEP.match(code, m.end()) for m in RE_BYTE_POINTER.finditer(code))
 
 
 class Line:
@@ -293,6 +335,13 @@ def check_file(path, kind):
 			commented = bool(line.comment.strip()) or (above is not None and not above.code.strip() and bool(above.comment.strip()))
 			if not (RE_PATCH_SITE.search(code) and commented):
 				add(i, 'raw-address')
+
+		if name not in ENGINE_HEADERS and not stripped.startswith('#define'):
+			# the shared files' byte pointers walk packets, not the exe's objects
+			if reads_field_by_number(code, kind in ('game', 'gameshared')):
+				add(i, 'field-offset')
+			if (RE_TYPED_CALL.search(code) or RE_ASI_FN_CALL.search(code)) and not RE_CALL_WRAPPER.match(code):
+				add(i, 'typed-call')
 
 	for function, first, length in function_spans(lines):
 		if length > MAX_FUNCTION_LINES and not is_test:

@@ -394,6 +394,7 @@
 1	gta3-coop-asi/iii/engine/inline.h	function-static	static CVector r;
 1	gta3-coop-asi/iii/engine/inline.h	multi-statement	if(prev) prev->next = next; else *list = next;
 1	gta3-coop-asi/iii/engine/inline.h	unbounded-text	inline void CBaseModelInfo::SetModelName(const char *name) { strcpy(m_name, name); }
+1	gta3-coop-asi/iii/game.cpp	field-offset	return ped ? (float*)((char*)ped + 0x34) : nullptr;	// CPlaceable: the matrix's position
 1	gta3-coop-asi/iii/game.cpp	function-static	static bool late;
 1	gta3-coop-asi/iii/game.cpp	multi-statement	struct VideoMode { int w, h, depth, flags; };
 1	gta3-coop-asi/iii/hooks.cpp	function-static	static CPad keep;
@@ -408,6 +409,8 @@
 1	gta3-coop-asi/iii/script.cpp	multi-statement	struct Cmd { uint16 op; uint8 n, key; };	// n arguments; key: an 8-byte name stands 1 = before them, 2 = after them
 1	gta3-coop-asi/iii/script.cpp	multi-statement	struct ScmArg { bool f; int32 i; float v; };
 1	gta3-coop-asi/iii/script.cpp	multi-statement	struct Swap { CBuilding *b; int32 nw, old; } *a = (Swap *)0x880E30, *e = nil;	// CTheScripts::BuildingSwapArray
+1	gta3-coop-asi/iii/sync.cpp	field-offset	char *shot = (char *)ADDR_gaShotInfo + i*0x2C;
+1	gta3-coop-asi/iii/sync.cpp	field-offset	char *shot = (char *)ADDR_gaShotInfo + i*0x2C;	// gaShotInfo
 1	gta3-coop-asi/iii/sync.cpp	function-static	static CPed *spared[COOP_SPARED_MAX];
 1	gta3-coop-asi/iii/sync.cpp	function-static	static bool wasProof[COOP_SPARED_MAX];
 1	gta3-coop-asi/iii/sync.cpp	multi-statement	&& c[i]->m_nPedType != 0){ p[i] = c[i]; type[i] = c[i]->m_nPedType; c[i]->m_nPedType = 0; }
@@ -435,6 +438,7 @@
 1	gta3-coop-asi/iii/veh.cpp	function-static	static uint32 frame;
 1	gta3-coop-asi/iii/veh.cpp	long-line	#define ADR_STUB(name, reg, on) static __declspec(naked) void name(void) { __asm { pushfd } __asm { pushad } __asm { push on } __asm { push reg } __asm { call AdrSet } __asm { add esp, 8 } __asm { popad } __asm { popfd } __asm { ret } }
 1	gta3-coop-asi/iii/veh.cpp	shadow-side	bool guest = CCoop::PrepareGuestPad(v);
+1	gta3-coop-asi/shared/iii/coop_game.cpp	field-offset	if(AsiAt<int32>(bones, b*16) != BONE_JAW) continue;
 1	gta3-coop-asi/shared/iii/coop_game.cpp	function-static	static uint32 lastMiss;
 1	gta3-coop-asi/shared/iii/coop_game.h	multi-statement	&& CGame::nastyGame && (p)->m_rwObject && (p)->m_pFrames[n_]){ (p)->RemoveBodyPart((PedNode)n_, 0); (p)->bBodyPartJustCameOff = true; \
 1	gta3-coop-asi/shared/iii/coop_game.h	multi-statement	(p)->m_bodyPartBleeding = n_; printf("[COOP] mirror ped (model %d) lost body part %d\n", (p)->GetModelIndex(), n_); } }while(0)
@@ -492,8 +496,10 @@
 1	gtavc-coop-asi/shared/vc/coop_sidejob_game.cpp	function-static	static int32 mallWas = -1;
 1	gtavc-coop-asi/shared/vc/coop_sidejob_game.cpp	multi-statement	int32 start; int16 startVar;	// the start's stopped-in-marker check and its point (0: none, the RC races)
 1	gtavc-coop-asi/shared/vc/coop_sidejob_game.cpp	multi-statement	static struct { bool have; int32 v[SHOP_VAR_LAST - SHOP_VAR_FIRST + 1]; } shopVars[ARRAY_SIZE(shopNames)];
+1	gtavc-coop-asi/shared/vc/cooptest_game.cpp	field-offset	((uint8 *)pp)[0x150] |= 0x80;	// bFleeAfterExitingCar, as 0x519CA0 reads it
 1	gtavc-coop-asi/shared/vc/cooptest_game.cpp	multi-statement	static struct { int32 id; CVector at; } was[COOP_MIRROR_PEDS];
 1	gtavc-coop-asi/shared/vc/cooptest_game.cpp	unbounded-text	sprintf(who[k], "state %d anim %d at %.2f", p->m_nPedState, a ? a->animId : -1, a ? a->currentTime : 0.0f);
+1	gtavc-coop-asi/vc/coopframe.cpp	field-offset	CVector at = *(CVector *)((uint8 *)g + 4);
 1	gtavc-coop-asi/vc/coopframe.cpp	function-static	static bool popLog = TestEnv("COOP_POPLOG") != nil;
 1	gtavc-coop-asi/vc/coopframe.cpp	function-static	static float was;
 1	gtavc-coop-asi/vc/coopframe.cpp	multi-statement	counter = (c + 3) % 4; close = e ? e + 1 : 0; orig(); counter = c; close = e; CCoop::PassEnd(); } }) \
@@ -508,9 +514,14 @@
 1	gtavc-coop-asi/vc/engine/base.h	multi-statement	template<class T, class U> struct AsiPoolEntry { typedef U type; };
 1	gtavc-coop-asi/vc/engine/base.h	multi-statement	template<class T, int N> inline T &AsiSide(const void *o) { static std::unordered_map<const void *, T> m; return m[o]; }
 1	gtavc-coop-asi/vc/engine/inline.h	unbounded-text	inline void CBaseModelInfo::SetModelName(const char *name) { strcpy(m_name, name); }
+2	gtavc-coop-asi/vc/fixes.cpp	field-offset	uint8 *a = (uint8 *)g[1] + i*0x3C;
 1	gtavc-coop-asi/vc/fixes.cpp	multi-statement	struct UpdateData { int foobar; void *nodes[12]; };
 1	gtavc-coop-asi/vc/fixes.cpp	multi-statement	{ if(GetAnimHook((int *)0x97867C, nil, name)) cutAnimOrig(name, obj); else printf("[COOP] cutscene anim %s not here: its object keeps no anim\n", name); }
+1	gtavc-coop-asi/vc/game.cpp	field-offset	return ped ? (float*)((char*)ped + 0x34) : nullptr;	// CPlaceable: the matrix's position
 1	gtavc-coop-asi/vc/game.cpp	function-static	static bool late;
+1	gtavc-coop-asi/vc/hooks.cpp	field-offset	((uint8 *)p)[0x5F] = (uint8)*(int32 *)ADDR_CGame_currArea;
+1	gtavc-coop-asi/vc/hooks.cpp	field-offset	char *pi = (char *)ADDR_gaProjectileInfo + i * 0x1C;	// CProjectileInfo::ms_apProjectile
+1	gtavc-coop-asi/vc/hooks.cpp	field-offset	if(p && !p->IsPlayer() && ((uint8 *)p)[0x5F] == (uint8)area && (p->GetPosition() - centre).MagnitudeSqr() < COOP_POP_COUNT_M*COOP_POP_COUNT_M)
 1	gtavc-coop-asi/vc/hooks.cpp	function-static	static PtrNode nodes[1024];
 1	gtavc-coop-asi/vc/hooks.cpp	function-static	static bool trace = TestEnv("COOP_DAMAGETRACE") != nil;	// test only: what the exe's handler made of each hit
 1	gtavc-coop-asi/vc/hooks.cpp	function-static	static bool trace0 = TestEnv("COOP_DAMAGETRACE") != nil;
@@ -523,6 +534,19 @@
 1	gtavc-coop-asi/vc/hooks.cpp	multi-statement	static struct { int kind; CEntity *shooter; float range; int pellet, pellets; bool said; } shot;
 1	gtavc-coop-asi/vc/hooks.cpp	multi-statement	struct PtrNode { void *item; PtrNode *prev, *next; };
 1	gtavc-coop-asi/vc/hooks.cpp	shadow-side	bool guest = CCoop::PrepareGuestPad(v);
+1	gtavc-coop-asi/vc/own.cpp	field-offset	CProjectileInfo *p = (CProjectileInfo *)((char *)info + i * 0x1C);
+1	gtavc-coop-asi/vc/own.cpp	field-offset	MMf<uint32>(this, 0x3984) = st;
+1	gtavc-coop-asi/vc/own.cpp	field-offset	MMf<uint32>(this, 0x3990) = st;
+1	gtavc-coop-asi/vc/own.cpp	field-offset	exe::PlayerInfoMakePlayerSafe((char *)ADDR_CWorld_Players + 0x170 * *(uint8 *)ADDR_CWorld_PlayerInFocus, false);
+1	gtavc-coop-asi/vc/own.cpp	field-offset	if(!MMf<bool>(this, 0) || station >= 10 || t[0] == 0) return;
+1	gtavc-coop-asi/vc/own.cpp	field-offset	if(!MMf<bool>(this, 0) || station >= 10) return 0;
+1	gtavc-coop-asi/vc/own.cpp	field-offset	if(!MMf<bool>(this, 0)) return;
+1	gtavc-coop-asi/vc/own.cpp	field-offset	if(MMf<uint32>(this, 0x3988) != station || MMf<uint32>(this, 0x3990) != station || !FindPlayerVehicle() || !StreamPlaying()) return;
+1	gtavc-coop-asi/vc/own.cpp	field-offset	if(MMf<uint32>(this, 0x3988) == station && StreamPlaying()) return StreamPos();
+1	gtavc-coop-asi/vc/own.cpp	field-offset	return SphereVisible(center, radius, (char *)this + 0x820);
+1	gtavc-coop-asi/vc/own.cpp	field-offset	static CRunningScript *&Next(CRunningScript *s) { return AsiAt<CRunningScript *>(s, 0); }
+1	gtavc-coop-asi/vc/own.cpp	field-offset	static CRunningScript *&Prev(CRunningScript *s) { return AsiAt<CRunningScript *>(s, 4); }
+1	gtavc-coop-asi/vc/own.cpp	field-offset	static uint32 *Track(cMusicManager *m, int s) { return (uint32 *)((char *)m + 0x10 + 12 * s); }
 1	gtavc-coop-asi/vc/own.cpp	function-static	static int offCount[10];
 1	gtavc-coop-asi/vc/own.cpp	function-static	static uint32 lastOk;
 1	gtavc-coop-asi/vc/own.cpp	function-static	static uint32 lastSeek[10];
@@ -531,12 +555,33 @@
 1	gtavc-coop-asi/vc/own.cpp	time-compare	if(now - lastOk > 5000){
 1	gtavc-coop-asi/vc/own.cpp	time-compare	if(offCount[station] < 2 || (lastSeek[station] && now - lastSeek[station] <= 15000)) return;
 1	gtavc-coop-asi/vc/own.cpp	unbounded-text	strcpy(out, &AsiAt<char>(this, 0x23));
+1	gtavc-coop-asi/vc/script.cpp	field-offset	*((uint8 *)p + 0x14C) &= ~0x20;	// it keeps trying to look
+1	gtavc-coop-asi/vc/script.cpp	field-offset	if(a[0] == 2) *(int32 *)&CTheScripts::ScriptSpace[idx] = v[i]; else if(a[0] == 3) *(int32 *)((char *)s + 0x30 + idx * 4) = v[i];
+1	gtavc-coop-asi/vc/script.cpp	field-offset	int32 state = *(int32 *)((char *)p + 0x244);
+1	gtavc-coop-asi/vc/script.cpp	field-offset	return a[0] == 2 ? (int32 *)&CTheScripts::ScriptSpace[idx] : a[0] == 3 ? (int32 *)((char *)s + 0x30 + idx * 4) : nil;
 1	gtavc-coop-asi/vc/script.cpp	function-static	static bool tried;
 1	gtavc-coop-asi/vc/script.cpp	function-static	static uint16 at[0x700];
 1	gtavc-coop-asi/vc/script.cpp	long-function	GameScriptCommand()
 1	gtavc-coop-asi/vc/script.cpp	multi-statement	if(a[0] == 2) *(int32 *)&CTheScripts::ScriptSpace[idx] = v[i]; else if(a[0] == 3) *(int32 *)((char *)s + 0x30 + idx * 4) = v[i];
 1	gtavc-coop-asi/vc/script.cpp	multi-statement	if(skip) s->m_nIp = ip; else r = run(s);
 1	gtavc-coop-asi/vc/script.cpp	multi-statement	struct Cmd { uint16 op; uint8 n, key; };	// n arguments; key: an 8-byte name stands 1 = before them, 2 = after them
+1	gtavc-coop-asi/vc/sync.cpp	field-offset	(*(void *(__cdecl **)(void *))((char *)mgTop + 0x48))(mgTop);	// RpAtomicRender: its render callback
+1	gtavc-coop-asi/vc/sync.cpp	field-offset	(char *)v->m_pHandlingData + 0x34, fwd, (uint8 *)v + 0x208);
+1	gtavc-coop-asi/vc/sync.cpp	field-offset	CVector at = *(CVector *)((char *)bonnet + 0x40);	// its modelling matrix's position
+1	gtavc-coop-asi/vc/sync.cpp	field-offset	RwFrame *bonnet = *(RwFrame **)((char *)v + 0x394 + 17*4);
+1	gtavc-coop-asi/vc/sync.cpp	field-offset	char *e = (char *)ADDR_AudioManager + 0x1F10 + c->entity*40;	// AudioManager.m_asAudioEntities[i]: type +0, entity +4
+1	gtavc-coop-asi/vc/sync.cpp	field-offset	char *phones = (char *)info + 8;
+1	gtavc-coop-asi/vc/sync.cpp	field-offset	char *shot = (char *)ADDR_aShotInfos + i*0x2C;	// aShotInfos
+1	gtavc-coop-asi/vc/sync.cpp	field-offset	exe::RwFrameUpdateObjects(*(void **)((char *)mgTop + 4));
+1	gtavc-coop-asi/vc/sync.cpp	field-offset	float &rotor = *(float *)((char *)v + 0x4F4);	// CAutomobile::m_aWheelSpeed[1]
+1	gtavc-coop-asi/vc/sync.cpp	field-offset	float *M = (float *)(*(char **)(w + 4) + 0x10), *T = (float *)(*(char **)((char *)mgTop + 4) + 0x10);
+1	gtavc-coop-asi/vc/sync.cpp	field-offset	int n = *(int32 *)((char *)info + 4);
+1	gtavc-coop-asi/vc/sync.cpp	field-offset	int32 ent = *(int32 *)((char *)p + 0x64);	// m_audioEntityId
+1	gtavc-coop-asi/vc/sync.cpp	field-offset	return !GameGuestSolicit(p) && *(int32 *)((char *)p + 0x164) == 0;
+1	gtavc-coop-asi/vc/sync.cpp	field-offset	return *(int32 *)((char *)victim + 0x244) != 50 && !CCoop::CopyAlreadyLeaving(jacker, victim);
+1	gtavc-coop-asi/vc/sync.cpp	field-offset	static bool __cdecl ContactOff(CEntity *a, CEntity *b) { return !(((uint8 *)b)[0x51] & 1) || CCoop::SkipContact(a, b); }
+1	gtavc-coop-asi/vc/sync.cpp	field-offset	uint32 *entry = (uint32 *)((char *)sm + 0x15C + n*20);	// m_aSamples[n]: offset, size, ...
+2	gtavc-coop-asi/vc/sync.cpp	field-offset	uint8 *gear = (uint8 *)v + 0x208, top = *((uint8 *)v->m_pHandlingData + 0x34 + 0x4A);
 1	gtavc-coop-asi/vc/sync.cpp	function-static	static CPed *kept[160];
 1	gtavc-coop-asi/vc/sync.cpp	function-static	static CPed *spared[COOP_SPARED_MAX];
 1	gtavc-coop-asi/vc/sync.cpp	function-static	static bool guestPedsLoaded[16];
@@ -559,3 +604,10 @@
 1	gtavc-coop-asi/vc/ui.cpp	unbounded-text	strcpy(c.name, "CO_MENU");
 1	gtavc-coop-asi/vc/ui.cpp	unbounded-text	strcpy(c.row[i].name, rows[i]);
 1	gtavc-coop-asi/vc/ui.cpp	unbounded-text	strcpy(dot, ".ini");
+1	gtavc-coop-asi/vc/veh.cpp	field-offset	CVector *carPos = car ? (CVector *)((char *)car + 0x34) : nil;	// CEntity::GetPosition, in the matrix
+1	gtavc-coop-asi/vc/veh.cpp	field-offset	CVehicle *target = *(CVehicle **)((char *)g + 0x7C);
+1	gtavc-coop-asi/vc/veh.cpp	field-offset	float *f = (float *)((char *)g + 0x44);	// m_fInfX, m_fSupX, m_fInfY, m_fSupY
+1	gtavc-coop-asi/vc/veh.cpp	field-offset	for(int i = 0; i < 4; i++) if(*(int32 *)((char *)cars + 0x28 * i)) n++;
+1	gtavc-coop-asi/vc/veh.cpp	field-offset	if(((type >= 7 && type <= 10) || type == 22) && was == 2 && *((uint8 *)g + 1) == 0 && target)
+1	gtavc-coop-asi/vc/veh.cpp	field-offset	if(me && g->m_eGarageType == GARAGE_RESPRAY && *((uint8 *)g + 0x1a) == 0){
+1	gtavc-coop-asi/vc/veh.cpp	field-offset	uint8 type = *(uint8 *)g, was = *((uint8 *)g + 1);
