@@ -1479,6 +1479,12 @@ KineRestore(void)
 {
 	for(int i = 0; i < COOP_MIRROR_VEHS; i++){
 		MirrorVeh *m = &guest.mirrorVehs[i];
+		// the engine leaves a boat's drawn frame behind when the boat is far from the player (a scene's camera can be near it all the same):
+		// only its rider would be drawn where the copy is
+		if(m->veh && m->veh->IsBoat() && m->veh->m_rwObject && !Predicting(m->veh)){
+			m->veh->GetMatrix().UpdateRW();
+			m->veh->UpdateRwFrame();
+		}
 		if(!m->kineSet || !KinematicMirror(m)) continue;
 		m->kineSet = false;
 		CVehicle *v = m->veh;
