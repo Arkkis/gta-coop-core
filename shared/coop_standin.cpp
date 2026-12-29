@@ -20,6 +20,11 @@
 #include "OnscreenTimer.h"
 #include "Radar.h"
 #include "Phones.h"
+// distances (metres)
+#define COOP_MARKER_JUMP_M 20.0f	// the guest moved this far in one update was teleported: script markers wait
+#define COOP_MARKER_RELEASE_M 3.0f	// until it has walked this far
+#define COOP_COP_GUEST_M 150.0f	// a cop within this of a guest only that guest is wanted for is the guest's (the population keeps cops so far)
+#define COOP_LEADER_FAR_M 30.0f	// a leader further than this is lost (the exe's own)
 
 char logPath[256];	// set by core/src/main.cpp
 
@@ -182,12 +187,12 @@ UpdateMarkerHold(void)
 	if(!GuestWorldPos(&g)) return;
 	// (the host's own taxi job is not the guest's: its end moves nobody)
 	bool onMission = CTheScripts::bAlreadyRunningAMissionScript && (!CTheScripts::IsPlayerOnAMission() || CCoop::OnMissionFor(true));
-	bool jumped = last.MagnitudeSqr() > 1.0f && (CVector2D(g) - CVector2D(last)).MagnitudeSqr() > 20.0f*20.0f;
+	bool jumped = last.MagnitudeSqr() > 1.0f && (CVector2D(g) - CVector2D(last)).MagnitudeSqr() > COOP_MARKER_JUMP_M*COOP_MARKER_JUMP_M;
 	if((wasOnMission && !onMission) || jumped){
 		markerHold = true;
 		markerHoldAt = g;
 		printf("[COOP] guest marker hold at %.0f %.0f (%s)\n", g.x, g.y, jumped ? "teleported" : "mission ended");
-	}else if(markerHold && (CVector2D(g) - CVector2D(markerHoldAt)).MagnitudeSqr() > 3.0f*3.0f){
+	}else if(markerHold && (CVector2D(g) - CVector2D(markerHoldAt)).MagnitudeSqr() > COOP_MARKER_RELEASE_M*COOP_MARKER_RELEASE_M){
 		markerHold = false;
 		printf("[COOP] guest marker hold released\n");
 	}
@@ -616,7 +621,7 @@ CCoop::AiBegin(CEntity *e)
 			return;
 		}
 		// only the guest is one: the cop's player, as far as the population keeps cops
-		if(gWants && !hWants && dg < 150.0f*150.0f){
+		if(gWants && !hWants && dg < COOP_COP_GUEST_M*COOP_COP_GUEST_M){
 			AiPush(sensor);
 			return;
 		}
@@ -639,7 +644,7 @@ CCoop::AiBegin(CEntity *e)
 		if(v->bIsLawEnforcer){
 			CWanted *gwd = sensor->m_pWanted, *hwd = hostPed->m_pWanted;
 			bool gWants = CopsChase(gwd), hWants = CopsChase(hwd);
-			if(gWants && !hWants && (chasing || dg < 150.0f*150.0f)){
+			if(gWants && !hWants && (chasing || dg < COOP_COP_GUEST_M*COOP_COP_GUEST_M)){
 				if(chasing && dh < dg && copLog){
 					static uint32 said;
 					if(CoopEvery(said, 1000)){
@@ -1675,7 +1680,7 @@ CCoop::FollowNearerPlayer(CPed *p)
 			|| (p->m_objective == OBJECTIVE_ENTER_CAR_AS_PASSENGER && DrivenBy(p->m_carInObjective, p->m_leader))
 			|| p->m_objective == OBJECTIVE_ENTER_CAR_AS_DRIVER || !p->IsPedInControl() || SideOwned())
 			return;
-		if((PedOrCarPos(p->m_leader) - p->GetPosition()).MagnitudeSqr() <= 30.0f * 30.0f
+		if((PedOrCarPos(p->m_leader) - p->GetPosition()).MagnitudeSqr() <= COOP_LEADER_FAR_M*COOP_LEADER_FAR_M
 			&& (frames + CPools::GetPedPool()->GetJustIndex_NoFreeAssert(p)) % 30)
 			return;
 		CPed *l = LeaderOfMany(p, p->m_leader);
@@ -1689,7 +1694,7 @@ CCoop::FollowNearerPlayer(CPed *p)
 	if(!p->m_leader || !hp || !si || (p->m_leader != hp && p->m_leader != si)) return;
 	if(!IsHostLinked() || !GuestWorldPos(&g) || remote.guestDead || SideOwned()) return;
 	CPed *ld = p->m_leader;
-	bool leaderGoing = (PedOrCarPos(ld) - p->GetPosition()).MagnitudeSqr() > 30.0f * 30.0f;
+	bool leaderGoing = (PedOrCarPos(ld) - p->GetPosition()).MagnitudeSqr() > COOP_LEADER_FAR_M*COOP_LEADER_FAR_M;
 	// a leader past 30 m is dropped by this frame's UpdateFromLeader (vanilla): the nearer player is asked now, not at the half-second turn
 	// (the host driving off would leave her with no leader beside the guest)
 	if(!leaderGoing && (frames + CPools::GetPedPool()->GetJustIndex_NoFreeAssert(p)) % 30) return;

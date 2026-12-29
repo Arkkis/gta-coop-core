@@ -11,6 +11,11 @@
 #include "References.h"
 #include "PlayerInfo.h"
 #include <algorithm>
+// distances (metres)
+#define COOP_TRACK_OFF_M 3.0f	// a running copy further than this from its track is put on it at once
+#define COOP_PED_SNAP_M 15.0f	// a copy further than this from the list's place is put there, nearer it is pulled
+#define COOP_MODEL_FIRST_M 120.0f	// a listed car nearer than this to me: its model is loaded before others
+#define COOP_CUTSCENE_NEAR_M 160.0f	// the host lists what is within this of a cutscene's centre
 
 // test switches, read once (release reads none: TestEnv)
 static const bool pedGunLog = LogEnv("COOP_PEDGUNLOG") != nil;	// mirror peds' guns
@@ -205,7 +210,7 @@ PlaceCopyPed(MirrorPed *m, const NpcPed &np, CPed *ped, CVector pos, bool atDoor
 		CVector d = cur - target;
 		d.z = 0.0f;
 		// new on the track, or far off it: there at once
-		if(!m->tracking || d.Magnitude() > 3.0f){
+		if(!m->tracking || d.Magnitude() > COOP_TRACK_OFF_M){
 			ped->SetPosition(target);
 			m->trackOfs = CVector(0.0f, 0.0f, 0.0f);
 		}else{
@@ -222,7 +227,7 @@ PlaceCopyPed(MirrorPed *m, const NpcPed &np, CPed *ped, CVector pos, bool atDoor
 		// walking/running: where it is on the host by now, less the step this frame's walk animation adds after this
 		if(np.speed > 0.6f && !(np.flags & NPF_DEAD))
 			pos += CVector(-Sin(np.heading), Cos(np.heading), 0.0f)*(np.speed/30.0f)*(Max(0.0f, guest.npcAgeMs/COOP_STEP_MS - CTimer::GetTimeStep()));
-		ped->SetPosition((pos - cur).Magnitude() > 15.0f ? pos : cur + (pos - cur)*0.6f);
+		ped->SetPosition((pos - cur).Magnitude() > COOP_PED_SNAP_M ? pos : cur + (pos - cur)*0.6f);
 		ped->m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.0f);
 	}
 	ped->m_fRotationCur = ped->m_fRotationDest = np.heading;
@@ -288,7 +293,7 @@ TrackRunningCopies(void)
 		CVector want = target + m->trackOfs;
 		CVector d = want - cur;
 		d.z = 0.0f;
-		if(d.Magnitude() > 3.0f){	// far off (pushed, blocked): on the track itself
+		if(d.Magnitude() > COOP_TRACK_OFF_M){	// far off (pushed, blocked): on the track itself
 			m->trackOfs = CVector(0.0f, 0.0f, 0.0f);
 			want = target;
 		}
@@ -483,7 +488,7 @@ FindOrMakeMirrorVeh(const NpcVeh &nv, bool &created)
 		if(!CStreaming::HasModelLoaded(nv.model) || !mi->GetRwObject()){
 			// loading would appear right ahead of a driving guest)
 			CStreaming::RequestModel(nv.model,
-				(CVector(nv.x, nv.y, nv.z) - FindPlayerCoors()).MagnitudeSqr() < 120.0f*120.0f ? STREAMFLAGS_PRIORITY : 0);
+				(CVector(nv.x, nv.y, nv.z) - FindPlayerCoors()).MagnitudeSqr() < COOP_MODEL_FIRST_M*COOP_MODEL_FIRST_M ? STREAMFLAGS_PRIORITY : 0);
 			return nil;
 		}
 		// the last car's state went to the next in its slot: its samples (else the glide draws the new car from the old one's spot), owned, a
@@ -1151,7 +1156,7 @@ CVector cutCenter;
 bool
 NearCutscene(const CVector &p)
 {
-	return cutCenterOn && (p - cutCenter).Magnitude2D() < 160.0f;
+	return cutCenterOn && (p - cutCenter).Magnitude2D() < COOP_CUTSCENE_NEAR_M;
 }
 
 // host: how far p is from what the guest sees: its player, or the RC car it flies (a mission's site can be 100 m and more from the van the

@@ -12,6 +12,14 @@ class CWanted;
 // the NPC list goes every frame: three quarters of a frame at either rate (a whole one skipped the list of a frame that came a little early)
 #define COOP_LIST_MS_LOW 25u
 #define COOP_LIST_MS_HIGH 12u
+// distances the games' own files use (metres)
+#define COOP_OBJ_REAL_M 80.0f	// a street object within this of a player is a real one, further off a dummy (the exe's own)
+#define COOP_POP_COUNT_M 120.0f	// the population caps count the peds and cars within this of the pass's player
+#define COOP_CLEAR_KEEP_M 160.0f	// what stands within this of the guest stays when the host's restart clears the world
+#define COOP_FLAME_SPARE_M 15.0f	// peds within this of the guest's own flame are spared here: the host burns them
+#define COOP_PHONE_NEAR_M 30.0f	// a phone within this of the guest counts as seen
+#define COOP_HOST_CAR_AWAY_M 5.0f	// the host's car further than this from the spot a script checks is not at it
+#define COOP_FARE_NEAR_M 90.0f	// a side job's fare is looked for within this of its driver
 // CCoop::SensorWanted(what, value): the wanted-level command a script gave the guest's stand-in. Anything not listed (4) sets
 // IgnoredByEveryone, the final branch.
 enum {

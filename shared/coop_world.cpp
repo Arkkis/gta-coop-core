@@ -17,8 +17,20 @@ static const int glideMs = TestEnv("COOP_GLIDEMS") ? atoi(TestEnv("COOP_GLIDEMS"
 #define COOP_FX_RANGE_M 300.0f
 #define COOP_FX_KEEP_RANGE_M 250.0f
 #define COOP_WORLD_RANGE_M 300.0f
+#define COOP_PICK_GONE_M 180.0f	// a pickup the full list lacks is gone only within this of a player (inside PICK_RANGE_M)
+#define COOP_REAL_OBJ_M 100.0f	// broken objects go only within this of the guest: further off it has no real ones
 // the same pickup: positions within this squared distance (m^2) are one
 #define COOP_PICK_MATCH_SQ 0.5f
+#define COOP_FX_MATCH_SQ 0.36f	// likewise an effect (0.6 m)
+#define COOP_OBJ_MATCH_SQ 0.09f	// and a map object, by its original place (0.3 m)
+// the same thing on both games, in metres: a map edit, a script prop my own script made too, an object's carrier, a fire
+#define COOP_EDIT_MATCH_M 3.0f
+#define COOP_TWIN_M 10.0f
+#define COOP_CARRIER_M 4.0f
+#define COOP_SAME_FIRE_M 2.0f
+#define COOP_OBJ_WARP_M 4.0f	// a script object moved further than this between two lists was warped: no glide
+#define COOP_BLAST_COPY_M 10.0f	// my blast this near one the host just sent is its copy, not sent back
+#define COOP_SAME_BLAST_M 4.0f	// the host's blast this near a wreck or a blast of mine is the same one
 // how long things stay as they are: a pickup the guest took is not put back for PICK_GONE_MS; an effect the guest has that the host's
 // list lacks is its own removed after FX_MISS_MS, a mirror effect the list no longer names after FX_STALE_MS; a wreck the host's
 // damage record calls whole is held wrecked for WRECK_HOLD_MS after it died, an explosion within BLAST_SEEN_MS of the car's death is
@@ -328,7 +340,7 @@ RemoveUnlistedPickups(int cutRange, const bool *matched)
 		CPickup &g = CPickups::aPickUps[k];
 		if(g.m_eType == PICKUP_NONE || g.m_bRemoved || matched[k]) continue;
 		// outside what the host lists, or past the full list's reach: unknown, kept
-		if(!CoopPickupGone(full, fullCut, (g.m_vecPos - me).MagnitudeSqr(), (g.m_vecPos - other).MagnitudeSqr(), 180.0f)) continue;
+		if(!CoopPickupGone(full, fullCut, (g.m_vecPos - me).MagnitudeSqr(), (g.m_vecPos - other).MagnitudeSqr(), COOP_PICK_GONE_M)) continue;
 		// always on
 		if(full)
 			printf("[COOP] pickup gone on the host (the list was full, this one %.0f m inside its reach)\n",
@@ -751,7 +763,7 @@ static MirrorFx mirrorFx[COOP_MIRROR_FX];
 static bool
 FxStillOurs(const MirrorFx &m)
 {
-	return m.po->m_nState != POBJECTSTATE_FREE && m.po->m_Type == m.type && (m.po->GetPosition() - m.pos).MagnitudeSqr() < 0.36f;
+	return m.po->m_nState != POBJECTSTATE_FREE && m.po->m_Type == m.type && (m.po->GetPosition() - m.pos).MagnitudeSqr() < COOP_FX_MATCH_SQ;
 }
 
 void
@@ -774,7 +786,7 @@ HandleFxPacket(const uint8 *buf, int n)
 		CParticleObject *have = nil;
 		for(int k = 0; k < MAX_PARTICLEOBJECTS && !have; k++){
 			CParticleObject &po = gPObjectArray[k];
-			if(po.m_nState != POBJECTSTATE_FREE && po.m_Type == e.type && (po.GetPosition() - pos).MagnitudeSqr() < 0.36f) have = &po;
+			if(po.m_nState != POBJECTSTATE_FREE && po.m_Type == e.type && (po.GetPosition() - pos).MagnitudeSqr() < COOP_FX_MATCH_SQ) have = &po;
 		}
 		MirrorFx *slot = nil, *freeSlot = nil;
 		for(int k = 0; k < COOP_MIRROR_FX; k++){
@@ -968,7 +980,8 @@ DropDeadInvisibility(void)
 static bool
 EditMatches(const WorldEdit &e, int kind, int modelA, int modelB, const CVector &pos)
 {
-	return e.kind == kind && e.modelA == modelA && (kind != 1 || e.modelB == modelB) && (CVector(e.x, e.y, e.z) - pos).MagnitudeSqr() < 9.0f;
+	return e.kind == kind && e.modelA == modelA && (kind != 1 || e.modelB == modelB)
+		&& (CVector(e.x, e.y, e.z) - pos).MagnitudeSqr() < COOP_EDIT_MATCH_M*COOP_EDIT_MATCH_M;
 }
 
 // a free mirror slot takes the host's object id and the object that stands for it here, with no motion, carrier or shot yet
@@ -1358,7 +1371,7 @@ SendBreakables(bool full)
 		bool glass = IsGlass(o->GetModelIndex());	// windows: cracked or broken (CGlass moves a broken one 100 m down)
 		if(glass ? !(o->bGlassCracked || o->bGlassBroken) : !Disturbed(o)) continue;
 		float d = (o->m_objectMatrix.GetPosition() - g).Magnitude2D();
-		if(d > 100.0f) continue;	// the guest only has real objects within 100 m
+		if(d > COOP_REAL_OBJ_M) continue;	// the guest only has real objects within 100 m
 		sentAt = wasSentAt;
 		found++;
 		int at = n;
@@ -1419,7 +1432,7 @@ FindMapObject(int model, const CVector &key)
 	for(int i = 0; i < op->GetSize(); i++){
 		CObject *o = op->GetSlot(i);
 		if(o && o->ObjectCreatedBy == GAME_OBJECT && o->GetModelIndex() == model
-			&& (o->m_objectMatrix.GetPosition() - key).MagnitudeSqr() < 0.09f)
+			&& (o->m_objectMatrix.GetPosition() - key).MagnitudeSqr() < COOP_OBJ_MATCH_SQ)
 			return o;
 	}
 	return nil;
@@ -1477,7 +1490,7 @@ NoteBreakApplied(const BrkEntry &e, const CVector &key, CObject *o, uint32 now)
 {
 	BrkApplied *slot = nil, *free = nil;
 	for(int k = 0; k < COOP_BRK_MAX; k++){
-		if(guest.brkApplied[k].seen && guest.brkApplied[k].model == e.model && (guest.brkApplied[k].key - key).MagnitudeSqr() < 0.09f)
+		if(guest.brkApplied[k].seen && guest.brkApplied[k].model == e.model && (guest.brkApplied[k].key - key).MagnitudeSqr() < COOP_OBJ_MATCH_SQ)
 			slot = &guest.brkApplied[k];
 		if(!guest.brkApplied[k].seen && !free) free = &guest.brkApplied[k];
 	}
@@ -1563,7 +1576,7 @@ RestoreUnlistedBreakables(uint32 now)
 		CObject *o = CPools::GetObject(a.ref);
 		// not while my car is on or beside it (put back once the car has left and the host still does not list it)
 		if(o && CCoop::OwnCarMayBreak(o)) continue;
-		if(o && o->GetModelIndex() == a.model && (o->m_objectMatrix.GetPosition() - a.key).MagnitudeSqr() < 0.09f) RestoreMapObject(o);
+		if(o && o->GetModelIndex() == a.model && (o->m_objectMatrix.GetPosition() - a.key).MagnitudeSqr() < COOP_OBJ_MATCH_SQ) RestoreMapObject(o);
 		a.seen = 0;
 	}
 }
@@ -1650,7 +1663,7 @@ FindOrMakeMirrorObj(const WorldObj &w, const CVector &pos, bool far)
 		// the guest's own script may have made the same prop already: the nearest unclaimed one of that model within 10 m (a door the host
 		// has already slid open is up to 7.5 m from its closed twin)
 		CObject *twin = nil;
-		float best = 10.0f*10.0f;
+		float best = COOP_TWIN_M*COOP_TWIN_M;
 		CObjectPool *pool = CPools::GetObjectPool();
 		for(int k = 0; k < pool->GetSize(); k++){
 			CObject *c = pool->GetSlot(k);
@@ -1698,7 +1711,7 @@ ResolveCarrier(MirrorObj *m, const WorldObj &w, const CVector &pos)
 	// its carrier here: WOF_CARRIED_GUEST my own RC car, WOF_CARRIED_HOST the nearest other car within 4 m (the host's RC)
 	else if(!m->carrierRef || !CPools::GetVehicle(m->carrierRef)){
 		CVehicle *rc = CWorld::Players[0].m_pRemoteVehicle, *best = (w.flags & WOF_CARRIED_GUEST) ? rc : nil;
-		float bd = 4.0f*4.0f;
+		float bd = COOP_CARRIER_M*COOP_CARRIER_M;
 		CVehiclePool *vp = CPools::GetVehiclePool();
 		for(int k = 0; k < vp->GetSize() && (w.flags & WOF_CARRIED_HOST); k++){
 			CVehicle *v = vp->GetSlot(k);
@@ -1787,7 +1800,7 @@ SetGlideTarget(MirrorObj *m, const WorldObj &w, const CVector &pos, uint32 sentM
 		}
 		m->pos = pos;
 		// a warp, not a motion: at once
-		if((pos - m->fromPos).MagnitudeSqr() > 4.0f*4.0f){
+		if((pos - m->fromPos).MagnitudeSqr() > COOP_OBJ_WARP_M*COOP_OBJ_WARP_M){
 			m->moveFor = 1;
 			m->histN = 0;
 		}
@@ -1825,7 +1838,7 @@ StartListedFires(const uint8 *q, int nFires)
 		bool have = false;
 		for(int k = 0; k < NUM_FIRES && !have; k++)
 			if(gFireManager.m_aFires[k].m_bIsOngoing && !gFireManager.m_aFires[k].m_pEntity
-				&& (gFireManager.m_aFires[k].m_vecPos - fp).MagnitudeSqr() < 4.0f) have = true;
+				&& (gFireManager.m_aFires[k].m_vecPos - fp).MagnitudeSqr() < COOP_SAME_FIRE_M*COOP_SAME_FIRE_M) have = true;
 		if(have) continue;
 		for(int k = 0; k < COOP_WORLD_MAX_FIRES; k++)
 			if(!guest.mirrorFires[k] || !guest.mirrorFires[k]->m_bIsOngoing){
@@ -2236,7 +2249,7 @@ CCoop::OnExplosion(int type, const CVector &pos, CEntity *culprit)
 		if(!guest.guestActive || !culprit || culprit != FindPlayerPed()) return;
 		// (the guest's own weapon blasts always go: a grenade, molotov or rocket of its own that lands there in that time is no copy)
 		bool weapon = type == COOP_EXPLOSION_GRENADE || type == COOP_EXPLOSION_MOLOTOV || type == COOP_EXPLOSION_ROCKET;
-		if(!weapon && hostBlastWhen && (int32)(NowMs() - hostBlastWhen) < 1500 && (pos - hostBlastAt).Magnitude() < 10.0f){
+		if(!weapon && hostBlastWhen && (int32)(NowMs() - hostBlastWhen) < 1500 && (pos - hostBlastAt).Magnitude() < COOP_BLAST_COPY_M){
 			printf("[COOP] explosion type %d at %.0f %.0f %.0f: set off by the host's blast, not sent\n", type, pos.x, pos.y, pos.z);
 			return;
 		}
@@ -2274,20 +2287,20 @@ ApplyExpl(const EvExpl &e)
 	for(int i = 0; i < COOP_MIRROR_VEHS; i++){
 		MirrorVeh *m = &guest.mirrorVehs[i];
 		if(m->veh && m->veh->GetStatus() == STATUS_WRECKED && m->veh != predVeh && e.type == COOP_EXPLOSION_CAR
-			&& (at - m->veh->GetPosition()).Magnitude() < 4.0f && m->veh->m_nTimeOfDeath
+			&& (at - m->veh->GetPosition()).Magnitude() < COOP_SAME_BLAST_M && m->veh->m_nTimeOfDeath
 			&& CTimer::GetTimeInMilliseconds() - m->veh->m_nTimeOfDeath < COOP_BLAST_SEEN_MS){
 			printf("[COOP] explosion of car %d on the host: already blown up here\n", m->id);
 			return;
 		}
 	}
 	// my car blew up here first (I own its health); the host's copy followed
-	if(predVeh && predVeh->GetStatus() == STATUS_WRECKED && (at - predVeh->GetPosition()).Magnitude() < 4.0f){
+	if(predVeh && predVeh->GetStatus() == STATUS_WRECKED && (at - predVeh->GetPosition()).Magnitude() < COOP_SAME_BLAST_M){
 		printf("[COOP] explosion of my own car on the host: already seen here\n");
 		return;
 	}
 	// my own blast (my RC car's, its wreck gone here already) the host's copy repeated
 	if(guest.link.ownBlastWhen && (int32)(NowMs() - guest.link.ownBlastWhen) < COOP_OWN_BLAST_MS && e.type == guest.link.ownBlastType
-		&& (at - guest.link.ownBlastAt).Magnitude() < 4.0f){
+		&& (at - guest.link.ownBlastAt).Magnitude() < COOP_SAME_BLAST_M){
 		printf("[COOP] explosion type %d at %.0f %.0f %.0f is my own, seen here already\n", e.type, at.x, at.y, at.z);
 		guest.link.ownBlastWhen = 0;
 		return;

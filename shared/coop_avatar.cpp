@@ -7,6 +7,10 @@
 #include "FileMgr.h"
 #include <dirent.h>
 #include "CutsceneObject.h"
+// distances (metres)
+#define COOP_AV_BEHIND_M 5.0f	// the avatar this far off its state, beyond what its speed explains, is out of place
+#define COOP_AV_DOOR_SNAP_M 20.0f	// at a car door: further off than this it is put there, nearer it is pulled
+#define COOP_GUEST_CAR_WARP_M 5.0f	// the guest's car moved this far by the host is a warp, and the guest is there within it
 
 // test switches, read once (release reads none: TestEnv)
 static const bool hitLog = LogEnv("COOP_HITLOG") != nil;	// every hit this player takes, with its state
@@ -180,7 +184,7 @@ HealStrayAvatar(void)
 	float speed = WireVec(remote.vel).Magnitude() * 50.0f;	// m/s (vel is per 20 ms step)
 	// drawn AvatarDelay() in the past: a fast fall or slide is legitimately that far behind the newest state (a 50 m drop would be healed on the way
 	// down)
-	if(d < 5.0f + speed * AvatarDelay() / 1000.0f * 1.5f){
+	if(d < COOP_AV_BEHIND_M + speed * AvatarDelay() / 1000.0f * 1.5f){
 		since = 0;
 		return;
 	}
@@ -1262,7 +1266,7 @@ PlaceFollowingAvatar(void)
 	}
 	// at a car door, getting out: the newest state (the car is placed at "now"), half the gap per 30 fps frame
 	CVector pos = WireVec(remote.pedPos), cur = proxy->GetPosition(), d = pos - cur;
-	if(d.Magnitude() > 20.0f) cur = pos;
+	if(d.Magnitude() > COOP_AV_DOOR_SNAP_M) cur = pos;
 	else cur += d * (1.0f - powf(0.5f, CTimer::GetTimeStep()/(50.0f/30.0f)));
 	proxy->SetPosition(cur);	// the engine re-sorts it into its sector on its next process (Remove/Add here crashed the guest)
 	proxy->SetHeading(remote.pedHeading);
@@ -1662,7 +1666,7 @@ HostWarpHoldsPlacing(CVehicle *v, const CVector &pos, const CVector &sp)
 	CVector &warpPos = host.guestCarWarpPos, &warpGuestPos = host.guestCarWarpGuestPos;
 	// someone on the host moved it since the last placing (a garage, a respawn, a script warp): the guest takes that (Reconcile sees the
 	// far position), placing waits
-	if(lastPlacedAt && (int32)(NowMs() - lastPlacedAt) < 500 && (v->GetPosition() - lastPlaced).Magnitude() > 5.0f + sp.Magnitude()*2.0f){
+	if(lastPlacedAt && (int32)(NowMs() - lastPlacedAt) < 500 && (v->GetPosition() - lastPlaced).Magnitude() > COOP_GUEST_CAR_WARP_M + sp.Magnitude()*2.0f){
 		warpAt = NowMs();
 		warpPos = v->GetPosition();
 		warpGuestPos = pos;
@@ -1670,19 +1674,20 @@ HostWarpHoldsPlacing(CVehicle *v, const CVector &pos, const CVector &sp)
 			warpPos.x, warpPos.y, warpPos.z, (warpPos - lastPlaced).Magnitude());
 	}
 	// the guest moved its car somewhere else itself meanwhile: its move wins (the guest ignores the warp too, Reconcile)
-	if(warpAt && (pos - warpPos).Magnitude() > 5.0f && (pos - warpGuestPos).Magnitude() > 20.0f + sp.Magnitude()*COOP_STEPS_PER_S){
+	if(warpAt && (pos - warpPos).Magnitude() > COOP_GUEST_CAR_WARP_M
+		&& (pos - warpGuestPos).Magnitude() > COOP_OWN_CAR_JUMP_M + sp.Magnitude()*COOP_STEPS_PER_S){
 		printf("[COOP] the guest moved its car itself (%.0f m) while a host warp waited: placing resumes\n",
 			(pos - warpGuestPos).Magnitude());
 		warpAt = 0;
 		DropAvatarStates();
 	}
 	// the guest has not caught up yet
-	if(warpAt && (int32)(NowMs() - warpAt) < 2000 && (pos - warpPos).Magnitude() > 5.0f){
+	if(warpAt && (int32)(NowMs() - warpAt) < 2000 && (pos - warpPos).Magnitude() > COOP_GUEST_CAR_WARP_M){
 		lastPlaced = v->GetPosition();
 		lastPlacedAt = NowMs();
 		return true;
 	}
-	if(warpAt && (int32)(NowMs() - warpAt) >= 2000 && (pos - warpPos).Magnitude() > 5.0f && coopAudit)
+	if(warpAt && (int32)(NowMs() - warpAt) >= 2000 && (pos - warpPos).Magnitude() > COOP_GUEST_CAR_WARP_M && coopAudit)
 		printf("[COOP] guest car warp not followed within 2 s, placing resumes\n");
 	// the guest has followed: the states before it are from the old spot, and placing in the past would put the copy back there for a moment
 	// (hundreds of metres back and forth after a garage); seated, the avatar does not use them

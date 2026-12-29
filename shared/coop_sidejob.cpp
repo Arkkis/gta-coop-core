@@ -11,6 +11,7 @@
 #include "OnscreenTimer.h"
 #include "Radar.h"
 #include "Phones.h"
+#define COOP_FARE_MIN_M 250.0f	// a taxi fare's destination is at least this far (metres)
 
 // test switch, read once (release reads none: TestEnv)
 static const char *const taxiDest = TestEnv("COOP_TAXIDEST");	// each taxi draw takes the next of a list of extra destinations N,N,...
@@ -798,7 +799,7 @@ CCoop::TaxiDestination(void *script, int lo, int hi, int *out)
 		if(!GameTaxiDestOpen(isl, r - nv)) continue;
 		const TaxiDest &d = GameTaxiDest(isl, r - nv);
 		if(tries < 29
-			&& ((CVector2D(d.x, d.y) - CVector2D(me)).Magnitude() < 250.0f || (other && Abs(d.x - ox) < 1.0f && Abs(d.y - oy) < 1.0f)))
+			&& ((CVector2D(d.x, d.y) - CVector2D(me)).Magnitude() < COOP_FARE_MIN_M || (other && Abs(d.x - ox) < 1.0f && Abs(d.y - oy) < 1.0f)))
 			continue;
 		GameTaxiSetArea(d);
 		wchar *t = TaxiDestText(isl, r - nv, d);

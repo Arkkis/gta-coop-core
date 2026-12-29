@@ -10,6 +10,12 @@
 #include "WaterCannon.h"
 #include "References.h"
 #include "PlayerInfo.h"
+// distances the guest takes and gives back at (metres; the far limit and the wanted host's are in coop_rules.h)
+#define COOP_TAKE_COP_CAR_M 40.0f	// a police car that chases me
+#define COOP_TAKE_COP_M 30.0f	// a cop on foot that chases me
+#define COOP_TAKE_AHEAD_M 25.0f	// a ped in my car's path
+#define COOP_GIVE_BACK_M 40.0f	// what I hit or had ahead goes back
+#define COOP_GIVE_BACK_BEHIND_M 10.0f	// a ped I have passed goes back
 
 // test switches, read once (release reads none: TestEnv)
 #define COOP_DRIVE_ON_CRUISE 15	// cruise speed (the autopilot's units) of a car that had none when its driver is given back in it (DriveOn)
@@ -1256,7 +1262,7 @@ OwnRules(void)
 					(int)m->owned, wanted, predVeh != nil);
 			}
 		}
-		if(coopCopsOwned && !m->owned && predVeh && chasing && !m->giveBackUntil && CoopTakeCop(wanted != 0, d, 40.0f, hostWanted, dh)){
+		if(coopCopsOwned && !m->owned && predVeh && chasing && !m->giveBackUntil && CoopTakeCop(wanted != 0, d, COOP_TAKE_COP_CAR_M, hostWanted, dh)){
 			if(RequestOwnVeh(m)){
 				m->autoOwned = 1;
 				for(int k = 0; k < COOP_VEH_SEATS; k++) if(m->occ[k]){
@@ -1267,8 +1273,8 @@ OwnRules(void)
 		// traffic I hit: back once it rests or is far, 2 s after the last touch
 		}else if(m->owned && m->autoOwned == 3
 			&& (((!m->lastTouch || (int32)(now - m->lastTouch) > COOP_OWN_TOUCH_MS)
-				&& (m->veh->m_vecMoveSpeed.MagnitudeSqr() < 0.02f*0.02f || d > 40.0f))
-				|| d > 60.0f || WreckTold(m->veh))){
+				&& (m->veh->m_vecMoveSpeed.MagnitudeSqr() < 0.02f*0.02f || d > COOP_GIVE_BACK_M))
+				|| d > COOP_GIVE_BACK_FAR_M || WreckTold(m->veh))){
 			for(int k = 0; k < COOP_MIRROR_PEDS; k++){
 				MirrorPed *mp = &guest.mirrorPeds[k];
 				if(mp->ped && mp->owned && mp->autoOwned == 3 && mp->ped->bInVehicle && mp->ped->m_pMyVehicle == m->veh) GiveBackOwn(mp);
@@ -1296,10 +1302,10 @@ OwnRules(void)
 		// phase 3: in my car's path (within 30 degrees of its heading: a 60 degree cone), my car moving over 5 m/s: its dive or fall is my engine's
 		bool ahead = predVeh && mySpeed > 5.0f && d > 0.1f && DotProduct(rel, fwd) > d*COOP_AHEAD_COS;
 		if(coopCopsOwned && !m->owned && cop && !m->ped->bInVehicle && !m->giveBackUntil && !m->ped->DyingOrDead()
-			&& CoopTakeCop(wanted != 0, d, 30.0f, hostWanted, dh)){
+			&& CoopTakeCop(wanted != 0, d, COOP_TAKE_COP_M, hostWanted, dh)){
 			if(RequestOwn(m)) m->autoOwned = 1;
 		}
-		else if((coopCopsOwned || !cop) && !m->owned && ahead && d < 25.0f && !m->ped->bInVehicle && !m->giveBackUntil && !m->ped->DyingOrDead()){
+		else if((coopCopsOwned || !cop) && !m->owned && ahead && d < COOP_TAKE_AHEAD_M && !m->ped->bInVehicle && !m->giveBackUntil && !m->ped->DyingOrDead()){
 			if(RequestOwn(m)) m->autoOwned = 2;
 		}
 		else if(m->owned && m->autoOwned
@@ -1313,8 +1319,8 @@ OwnRules(void)
 			if(m->autoOwned == 1 && hostTakes)
 				printf("[COOP] owner: cop %d goes back: the wanted host is nearer to it (%.0f m, me %.0f m)\n", m->id, dh, d);
 			if(m->autoOwned == 1 ? CoopGiveCopBack(calm, d, dead3,
-				hostTakes) : ((behind && d > 10.0f && (!m->ownAt || (int32)(now - m->ownAt) > 2000))
-				|| d > 40.0f || dead3))
+				hostTakes) : ((behind && d > COOP_GIVE_BACK_BEHIND_M && (!m->ownAt || (int32)(now - m->ownAt) > 2000))
+				|| d > COOP_GIVE_BACK_M || dead3))
 				GiveBackOwn(m);
 		}
 	}

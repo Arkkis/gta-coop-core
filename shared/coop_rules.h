@@ -144,11 +144,13 @@ int CoopFollowLeader(int leader, float dHost, float dGuest, int sharedDriver);
 
 // ---------------------------------------------------------------- 12. the guest's police (OwnRules)
 bool CoopCalm(int wanted, uint32 &zeroSince, uint32 now);	// no wanted level for over 3 s
+#define COOP_HOST_NEARER_M 5.0f	// metres the wanted host must be nearer by
+#define COOP_GIVE_BACK_FAR_M 60.0f	// metres: whatever the guest took by itself goes back past this
 // by 5 m: no ping-pong
 inline bool
 CoopHostNearer(int hostWanted, float dHost, float dMe)
 {
-	return hostWanted && dHost + 5.0f < dMe;
+	return hostWanted && dHost + COOP_HOST_NEARER_M < dMe;
 }
 // the wanted host nearer for over 2 s (since: when it began; reset when not)
 bool CoopHostTakes(uint32 &since, bool hostNearer, uint32 now);
@@ -160,7 +162,7 @@ CoopTakeCop(bool wanted, float d, float reach, int hostWanted, float dHost)
 inline bool
 CoopGiveCopBack(bool calm, float d, bool goneOrDead, bool hostTakes)
 {
-	return calm || d > 60.0f || goneOrDead || hostTakes;
+	return calm || d > COOP_GIVE_BACK_FAR_M || goneOrDead || hostTakes;
 }
 // host: a car the guest gives back is left standing: the engine drove it when the guest took it, and no living driver is in it now
 inline bool

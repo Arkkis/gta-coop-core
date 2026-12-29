@@ -11,6 +11,10 @@
 #include "GenericGameStorage.h"
 #include "PCSave.h"
 #include "crossplatform.h"
+// distances (metres)
+#define COOP_SEES_HOST_M 40.0f	// a guest within this of the host sees the host's world (its scene loads are replayed)
+#define COOP_SEES_SCENE_M 200.0f	// likewise within this of the scene's own spot
+#define COOP_LOCATE_NEAR_M 15.0f	// a script's locate marker counts as the one I stand by within this
 
 static uint32 TextId(uint32 start, const wchar *t);
 static void ApplyCut(const CutEv &e);
@@ -921,8 +925,8 @@ SeesHostWorld(const CVector *at)
 	// nothing of the host's world, and took the host's load anyway)
 	if(CCutsceneMgr::HasLoaded() || CCutsceneMgr::IsRunning() || (!TheCamera.m_bLookingAtPlayer && guestCamFromHost)) return true;
 	CVector me = FindPlayerCoors();
-	if(haveRemote && (me - CVector(remote.x, remote.y, remote.z)).MagnitudeSqr() < 40.0f*40.0f) return true;
-	return at && (me - *at).MagnitudeSqr() < 200.0f*200.0f;
+	if(haveRemote && (me - CVector(remote.x, remote.y, remote.z)).MagnitudeSqr() < COOP_SEES_HOST_M*COOP_SEES_HOST_M) return true;
+	return at && (me - *at).MagnitudeSqr() < COOP_SEES_SCENE_M*COOP_SEES_SCENE_M;
 }
 static void
 LoadSceneAt(const CutEv &e)
@@ -1184,7 +1188,7 @@ PoseMyCar(const CutEv &e)
 	CVector at(e.x, e.y, e.z);
 	float d = (at - v->GetPosition()).Magnitude();
 	// Reconcile's far warp: LoadScene and the hold until there is ground
-	if(d > 60.0f){
+	if(d > COOP_FAR_WARP_M){
 		printf("[COOP] script moved my car %.0f m: left to the host's list (a far warp loads the scene there)\n", d);
 		return;
 	}
@@ -2908,7 +2912,7 @@ WatchLocateMarker(void)
 	for(int i = 0; fresh && i < numDrawGuest; i++){
 		MiscDraw &d = drawGuest[i];
 		CVector pos(d.x, d.y, d.z);
-		if(d.type != DRAWT_LOCATE || (pos - me).Magnitude() > 15.0f) continue;
+		if(d.type != DRAWT_LOCATE || (pos - me).Magnitude() > COOP_LOCATE_NEAR_M) continue;
 		if(guest.link.locateMarkerGone) printf("[COOP] locate marker at %.0f %.0f %.0f back in the host's draws\n", d.x, d.y, d.z);
 		else if((pos - guest.link.locateMarker).Magnitude() > 1.0f)
 			printf("[COOP] locate marker at %.0f %.0f %.0f in the host's draws (draw %d of %d, %.0f m away, %d markers active)\n",
@@ -2919,7 +2923,7 @@ WatchLocateMarker(void)
 		return;
 	}
 	if(guest.link.locateMarkerAt && !guest.link.locateMarkerGone && (int32)(now - guest.link.locateMarkerAt) > 1500
-		&& (guest.link.locateMarker - me).Magnitude() < 15.0f){
+		&& (guest.link.locateMarker - me).Magnitude() < COOP_LOCATE_NEAR_M){
 		guest.link.locateMarkerGone = true;
 		printf("[COOP] locate marker at %.0f %.0f %.0f: not in the host's draws for 1.5 s (%d draws, %d ms old, controls held %d)\n",
 			guest.link.locateMarker.x, guest.link.locateMarker.y, guest.link.locateMarker.z, numDrawGuest, (int)(now - drawGuestTime),

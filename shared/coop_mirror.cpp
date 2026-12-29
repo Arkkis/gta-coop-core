@@ -9,6 +9,11 @@
 #include "WaterCannon.h"
 #include "References.h"
 #include "PlayerInfo.h"
+// distances (metres)
+#define COOP_OWN_CAR_WARP_M 8.0f	// my own car put further than this: a warp (new springs, held until there is ground)
+#define COOP_NEAR_OWN_CAR_M 6.0f	// a street object within this of my car is watched as one it may hit
+#define COOP_SAME_CAR_M 1.0f	// two copies of one model within this of each other are the same car twice
+#define COOP_CAR_GLIDE_M 5.0f	// a copy this near its place glides there, further off it is put there
 
 // test switches, read once (release reads none: TestEnv)
 static const bool vanishLog = LogEnv("COOP_VANISHLOG") != nil;	// mirrors removed while on screen
@@ -222,10 +227,10 @@ PlaceOwnCarAtHost(CVehicle *v, const float *mat, const CVector &hp, const CVecto
 	PackVec(spd, hs);
 	CVector now = hp + hs*(ageMs/COOP_STEP_MS);
 	PackVec(p2, now);
-	if(far > 60.0f) CStreaming::LoadScene(hp);
+	if(far > COOP_FAR_WARP_M) CStreaming::LoadScene(hp);
 	PlaceVehicle(v, mat, p2, spd, colours);
 	// stale spring state kicked the moved car into the air and onto its roof
-	if(far > 8.0f && v->IsCar()) ((CAutomobile*)v)->ResetSuspension();
+	if(far > COOP_OWN_CAR_WARP_M && v->IsCar()) ((CAutomobile*)v)->ResetSuspension();
 	return now;
 }
 
@@ -243,7 +248,7 @@ Reconcile(CVehicle *v, const float *mat, const float *pos, const float *speed, i
 	CVector &lastSeen = guest.link.ownCarSeen;
 	uint32 &lastSeenAt = guest.link.ownCarSeenAt, &ownJumpAt = guest.link.ownCarJumpAt;
 	if(lastSeenAt && (int32)(NowMs() - lastSeenAt) < 300
-		&& (v->GetPosition() - lastSeen).Magnitude() > 20.0f + v->GetMoveSpeed().Magnitude()*15.0f){
+		&& (v->GetPosition() - lastSeen).Magnitude() > COOP_OWN_CAR_JUMP_M + v->GetMoveSpeed().Magnitude()*15.0f){
 		ownJumpAt = NowMs();
 		printf("[COOP] my car jumped %.0f m here: a host warp in flight is ignored for 2 s\n", (v->GetPosition() - lastSeen).Magnitude());
 	}
@@ -260,19 +265,19 @@ Reconcile(CVehicle *v, const float *mat, const float *pos, const float *speed, i
 		lastSeenAt = NowMs();
 		return;
 	}
-	if(far > 8.0f && warped){
+	if(far > COOP_OWN_CAR_WARP_M && warped){
 		// a far warp (a garage, a script): the ground there is not loaded yet and the car fell through the world (the host then followed it
 		// down)
 		CVector now = PlaceOwnCarAtHost(v, mat, hp, hs, ageMs, colours, far);
 		v->m_fDistanceTravelled = 0.0f;
 		// held there until there is ground under it (OwnCarWarpHold)
-		if(far > 60.0f){
+		if(far > COOP_FAR_WARP_M){
 			guest.link.ownWarpAt = now;
 			guest.link.ownWarpUntil = NowMs() + 3000;
 		}
 		// the camera kept its old direction over the turned car (a fire truck's cannon, which follows it, sprayed away from the fire the
 		// host's warp faced it to)
-		if(far > 60.0f) TheCamera.SetCameraDirectlyBehindForFollowPed_CamOnAString();
+		if(far > COOP_FAR_WARP_M) TheCamera.SetCameraDirectlyBehindForFollowPed_CamOnAString();
 		printf("[COOP] my car was moved by the host (%.0f m): taken\n", far);
 	}
 	lastSeen = v->GetPosition();
@@ -300,7 +305,7 @@ OwnCarNearObjects(void)
 		CObject *o = ownCarNear[i].obj;
 		if(!o) continue;
 		bool live = ObjAlive(o, ownCarNear[i].ref);
-		bool still = live && v && (o->GetPosition() - v->GetPosition()).Magnitude() < 6.0f;
+		bool still = live && v && (o->GetPosition() - v->GetPosition()).Magnitude() < COOP_NEAR_OWN_CAR_M;
 		if(!live){
 			ownCarNear[i].obj = nil;
 			continue;
@@ -316,7 +321,7 @@ OwnCarNearObjects(void)
 		CObject *o = pool->GetSlot(i);
 		if(!o || o->ObjectCreatedBy != GAME_OBJECT || !o->GetIsStatic()) continue;
 		if(!(o->m_nCollisionDamageEffect || o->m_fUprootLimit > 0.0f)) continue;
-		if((o->GetPosition() - v->GetPosition()).Magnitude() > 6.0f) continue;
+		if((o->GetPosition() - v->GetPosition()).Magnitude() > COOP_NEAR_OWN_CAR_M) continue;
 		int free = -1;
 		bool have = false;
 		for(int k = 0; k < (int)ARRAY_SIZE(ownCarNear); k++){
@@ -1856,7 +1861,7 @@ MaintainMirrorCars(void)
 		}
 		for(int j = i + 1; j < COOP_MIRROR_VEHS; j++){
 			MirrorVeh *b = &guest.mirrorVehs[j];
-			if(!b->veh || b->model != a->model || (a->veh->GetPosition() - b->veh->GetPosition()).MagnitudeSqr() > 1.0f) continue;
+			if(!b->veh || b->model != a->model || (a->veh->GetPosition() - b->veh->GetPosition()).MagnitudeSqr() > COOP_SAME_CAR_M*COOP_SAME_CAR_M) continue;
 			MirrorVeh *old = (int32)(a->seen - b->seen) < 0 ? a : b;
 			// two cars the host still lists (a far still one goes at 2 Hz) are two real cars side by side: the RC race's own two are one model,
 			// and the guest's was deleted under it. Never the car this player drives or steers by remote
@@ -2058,7 +2063,7 @@ GlideMirrors(void)
 			// the share of the gap closed per 60 fps frame: a tenth is the measured best (a fifth jerks the drawn path 2x the true one, half
 			// follows every update's new target at once and jerks it 10x, a twentieth doubles the error)
 			if(m->veh->IsBoat() && !m->hostDrives) p.z = m->pos.z;
-			if((p - cur).Magnitude() < 5.0f) p = cur + (p - cur)*Min(1.0f, glideK*CTimer::GetTimeStep()*1.5f);
+			if((p - cur).Magnitude() < COOP_CAR_GLIDE_M) p = cur + (p - cur)*Min(1.0f, glideK*CTimer::GetTimeStep()*1.5f);
 			CWorld::Remove(m->veh);
 			if(m->turn.MagnitudeSqr() > 0.0f){	// orientation from the packet's, turned on by the host's turn speed over the age
 				CMatrix &mm = m->veh->GetMatrix();

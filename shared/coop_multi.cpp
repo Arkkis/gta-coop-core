@@ -1,6 +1,7 @@
 // More than one guest (coop_multi.h)
 #include "coop_internal.h"
 #include "coop_multi.h"
+#define COOP_SWAP_RANGE_M 150.0f	// further than this from every guest no guest is swapped in (metres)
 
 #define MULTI_EVENTS 128
 extern char coopMultiDataBegin[], coopMultiDataEnd[], coopMultiBssBegin[], coopMultiBssEnd[];
@@ -572,7 +573,7 @@ CoopMultiGarageIn(int garage, const CVector2D &c)
 		bestDist = d;
 	}
 	// far from all of them it does the same for any guest: no swap
-	if(best >= 0 && (bestRank > 0 || bestDist < 150.0f*150.0f)) SwapTo(best);
+	if(best >= 0 && (bestRank > 0 || bestDist < COOP_SWAP_RANGE_M*COOP_SWAP_RANGE_M)) SwapTo(best);
 }
 
 void
