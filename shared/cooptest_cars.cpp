@@ -9,13 +9,14 @@
 
 namespace CoopTest {
 
-// test only (guest): a car and a ped of this game's own, as another mod would make them; co-op must share the car with the host
-// (coop_guestcar.cpp) and leave the ped alone. COOP_LOCALCAR_SIT: the player is put at its wheel at once, as a trainer does;
+// test only (guest): a car, a ped and an object of this game's own, as another mod would make them; co-op must share them with the host
+// (coop_guestcar.cpp, coop_guestspawn.cpp), and take the ped and the object away there when they are removed here.
+// COOP_LOCALCAR_SIT: the player is put at its wheel at once, as a trainer does;
 // COOP_LOCALCAR_MODEL: another land vehicle's model id
 bool
 Hook_COOP_LOCALCAR(void)
 {
-	static int32 veh, ped;
+	static int32 veh, ped, obj;
 	static uint32 madeAt;
 	static bool said;
 	static CVector at;
@@ -26,6 +27,9 @@ Hook_COOP_LOCALCAR(void)
 		int model = other ? atoi(other) : COOP_MODEL_STALLION;
 		CStreaming::RequestModel(model, STREAMFLAGS_DONT_REMOVE);
 		CStreaming::RequestModel(COOP_MODEL_MALE01, STREAMFLAGS_DONT_REMOVE);
+		int objModel = -1;	// a street object's: every game has one with a collision model
+		CModelInfo::GetModelInfo("barrel4", &objModel);
+		if(objModel >= 0) CStreaming::RequestModel(objModel, STREAMFLAGS_DONT_REMOVE);
 		CTimer::Stop();
 		CStreaming::LoadAllRequestedModels(false);
 		CTimer::Update();
@@ -41,10 +45,17 @@ Hook_COOP_LOCALCAR(void)
 			FindPlayerPed()->SetObjective(OBJECTIVE_ENTER_CAR_AS_DRIVER, v);
 			FindPlayerPed()->WarpPedIntoCar(v);
 		}
+		if(objModel >= 0){
+			CObject *o = new CObject(objModel, true);
+			o->ObjectCreatedBy = MISSION_OBJECT;
+			o->SetPosition(at + CVector(-4.0f, 4.0f, 1.0f));
+			CWorld::Add(o);
+			obj = CPools::GetObjectRef(o);
+		}
 		veh = CPools::GetVehiclePool()->GetIndex(v);
 		ped = CPools::GetPedPool()->GetIndex(p);
 		madeAt = NowMs();
-		printf("[COOP] test: local car %d and ped %d made\n", veh, ped);
+		printf("[COOP] test: local car %d and ped %d made, object %d (model %d)\n", veh, ped, obj, objModel);
 		return false;
 	}
 	if(said || (int32)(NowMs() - madeAt) < 10000) return false;
@@ -52,9 +63,17 @@ Hook_COOP_LOCALCAR(void)
 	CVehicle *v = CPools::GetVehicle(veh);
 	CPed *p = CPools::GetPed(ped);
 	bool shared = v && CCoop::IsMirror(v) && v->bIsVisible && v->bUsesCollision && (v->GetPosition() - at).Magnitude2D() < 3.0f;
-	bool pedKept = p && !CCoop::IsMirrorPed(p) && p->bIsVisible && p->bUsesCollision;
-	printf("[COOP] test: local car shared %d driven %d ped kept %d after 10 s (car %s, ped %s)\n",
-		(int)shared, (int)(v && v->pDriver == FindPlayerPed()), (int)pedKept, v ? "there" : "gone", p ? "there" : "gone");
+	MirrorPed *m = p ? FindMirrorPed(p) : nil;
+	bool pedShared = m && m->owned && p->bIsVisible && p->bUsesCollision;
+	CObject *o = obj ? CPools::GetObjectPool()->GetAt(obj) : nil;
+	printf("[COOP] test: local car shared %d driven %d ped shared %d object kept %d after 10 s (car %s, ped %s)\n",
+		(int)shared, (int)(v && v->pDriver == FindPlayerPed()), (int)pedShared, (int)(o && o->bIsVisible && o->bUsesCollision), v ? "there" : "gone",
+		p ? "there" : "gone");
+	if(p) CPopulation::RemovePed(p);
+	if(!o) return false;
+	CWorld::Remove(o);
+	CWorld::RemoveReferencesToDeletedObject(o);
+	delete o;
 	return false;
 }
 

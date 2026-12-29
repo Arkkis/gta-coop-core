@@ -368,6 +368,7 @@ static char wornAtSave[MODEL_NAME];
 void
 CCoop::SkinOffForSave(bool off)
 {
+	GuestSpawnsOffForSave(off);
 	char *name = CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName();
 	if(off){
 		wornAtSave[0] = '\0';

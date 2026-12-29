@@ -402,6 +402,19 @@ void GuestCarReport(void);
 bool GuestCarAwaited(int model, const CVector &pos);
 void HostGuestCarFrame(void);
 void ApplyGuestCarEvent(const CoopEvent &e);
+// coop_guestspawn.cpp: the objects and peds a mod made in the guest's game
+void GuestSpawnReport(void);
+void HostGuestSpawnFrame(void);
+void DropGuestSpawns(void);
+void ForgetGuestSpawns(void);
+void GuestSpawnsOffForSave(bool off);
+void ApplyGuestSpawnEvent(const CoopEvent &e);
+bool GuestSpawnedObjListed(int32 id, int model, const CVector &pos);
+bool GuestSpawnedPedListed(int32 id, int model, const CVector &pos);
+bool IsGuestSpawnedObj(CObject *o);
+CPed *NewPedOfModel(int model, int type);	// coop_mirror.cpp
+void OwnSpawnedPed(MirrorPed *m);	// coop_ownership.cpp
+void GiveBackSpawnedPed(MirrorPed *m);
 // coop.cpp, for the tag and the chat
 void HudFontPlain(void);
 bool HudWorldShown(void);
@@ -634,6 +647,7 @@ void WatchDeckFalls(uint32 now);
 void ChaseJumpAudit(void);
 
 // ---- coop_world.cpp: pickups, effects, map edits, objects, fires, breakables, damage, explosions
+bool InFlight(CObject *o);	// a rocket, grenade or molotov on its way
 // guest, each frame: a listed script object glides to its newest pose over the packet interval (doors, gates)
 void GlideWorldObjects(void);
 void ClearMirrorFx(bool remove);

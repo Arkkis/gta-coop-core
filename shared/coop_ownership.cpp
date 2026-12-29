@@ -1080,6 +1080,23 @@ GiveBackOwn(MirrorPed *m)
 	printf("[COOP] owner: I give back ped %d\n", m->id);	// always on
 }
 
+// guest: a ped a mod made here, bound to the host's ped made for it (coop_guestspawn.cpp): mine from the start, with the orders the mod gave it.
+// Nothing the host knows of its ped is taken up. A street ped, as RequestOwn makes them
+void
+OwnSpawnedPed(MirrorPed *m)
+{
+	TakeOwn(m);
+	m->taskTaken = true;
+	m->ped->CharCreatedBy = RANDOM_CHAR;
+	printf("[COOP] owner: ped %d is mine, a mod made it here\n", m->id);	// always on
+}
+
+void
+GiveBackSpawnedPed(MirrorPed *m)
+{
+	GiveBackOwn(m);
+}
+
 void
 GiveBackOwnVeh(MirrorVeh *m)
 {

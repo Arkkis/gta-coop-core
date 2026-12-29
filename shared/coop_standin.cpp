@@ -2426,6 +2426,7 @@ RestartGuest(void)
 {
 	ResetStoryState();
 	RestartLinkWithGame();
+	ForgetGuestSpawns();
 	return true;
 }
 

@@ -109,6 +109,17 @@ not (`coop_guestcar.cpp`). The guest asks for one at a time. The host refuses a 
 the map, a 17th vehicle while 16 it made for that guest still exist, and any when its vehicle pool is nearly full. Without the bit such a
 vehicle stays the guest's alone.
 
+## An object or a ped a mod made in the guest's game
+Three optional events behind feature bit 1024 (`COOP_FEAT_GUEST_SPAWN`), all in `coop_guestspawn.cpp`. `EV_GUEST_OBJ` (67, `EvGuestObj`, 28
+bytes): the guest names an object (its own handle, model, place, rotation), the host makes a real, unmoving one and sends the same back with
+its handle, -1 when it could not; with that handle in it the guest's event is a new pose, at most 10 a second and only when it moved.
+`EV_GUEST_PED` (68, `EvGuestPed`, 28 bytes): the same for a ped on foot, with its heading, health, weapon and ped type; the guest owns the
+host's ped from the start, so it has no poses of its own. `EV_GUEST_GONE` (69, `EvGuestGone`): the guest's was removed, the host's goes too.
+The guest asks for one object and one ped at a time. The host refuses a model that is no plain object (or no ped), an object model without
+a collision model, a place off the map, a 65th object or a 17th ped while those it made for that guest still exist, and any when its pool is
+nearly full. A pose or a removal counts only for what it made for that guest. The objects go when the guest leaves. Without the bit both
+stay the guest's alone.
+
 ## The revive block
 Block 6 (`COOP_BLOCK_REVIVE`, `BlockRevive`, 4 bytes) behind feature bit 256 (`COOP_FEAT_REVIVE`), beside the state packet's `REV_*` bits: the
 player number the sender gives CPR to, a count of revives (a guest's: those it completed; the host's: those done on this guest, by anyone)

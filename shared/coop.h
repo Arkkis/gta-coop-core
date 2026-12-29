@@ -409,7 +409,7 @@ public:
 	static bool ApplyingGuestHit(void);	// host: the damage being done right now is the guest's
 	static void OnGameSaved(void);	// host: the game was saved; the guest saves its own profile
 	static void BeforeGameSave(void);	// a save is about to be written: co-op's own radar blip stays out of it
-	static void SkinOffForSave(bool off);	// the player's model name around a save (the outfit's, not a skin's)
+	static void SkinOffForSave(bool off);	// the player's model name around a save (the outfit's, not a skin's); a guest's objects stay out of it
 	// a linked guest writes no game save and loads no saved game, whoever asks (what: "a game save", who: the caller when known):
 	// true = refused (logged, rate-limited, and said on screen). The guest's co-op profile is no game save
 	// (save: a game save, also refused after a link while the world is still the host's copy)

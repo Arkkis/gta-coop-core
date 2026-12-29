@@ -37,6 +37,7 @@ core/shared/coop_settings.cpp	ui
 core/shared/coop_script_car.cpp	peds cars script jobs
 core/shared/coop_mirror.cpp	peds cars world
 core/shared/coop_guestcar.cpp	cars
+core/shared/coop_guestspawn.cpp	peds world
 core/shared/coop_doors.cpp	peds cars world
 core/shared/coop_anim.cpp	avatar peds
 core/shared/coop_npclist.cpp	peds cars world

@@ -14,6 +14,8 @@
 #define COOP_NEAR_OWN_CAR_M 6.0f	// a street object within this of my car is watched as one it may hit
 #define COOP_SAME_CAR_M 1.0f	// two copies of one model within this of each other are the same car twice
 #define COOP_CAR_GLIDE_M 5.0f	// a copy this near its place glides there, further off it is put there
+#define COOP_PEDTYPE_GANG_FIRST 7	// the nine gangs' ped types, the same in both games
+#define COOP_PEDTYPE_GANG_LAST 15
 
 // test switches, read once (release reads none: TestEnv)
 static const bool vanishLog = LogEnv("COOP_VANISHLOG") != nil;	// mirrors removed while on screen
@@ -1004,6 +1006,20 @@ CCoop::MirrorWantsModel(int model)
 	return false;
 }
 
+// a ped of the class the model belongs to: a cop has its pursuit and arrest in CCopPed, which runs on this side only while the guest owns it
+// (ownership). type: a civilian's, a woman's or a gang's; any other is made a man's
+CPed*
+NewPedOfModel(int model, int type)
+{
+	if(type != PEDTYPE_CIVFEMALE && !(type >= COOP_PEDTYPE_GANG_FIRST && type <= COOP_PEDTYPE_GANG_LAST)) type = PEDTYPE_CIVMALE;
+	if(model == COOP_MODEL_COP || model == COOP_MODEL_SWAT || model == COOP_MODEL_FBI || model == COOP_MODEL_ARMY)
+		return new CCopPed(model == COOP_MODEL_COP ? COP_STREET : model == COOP_MODEL_SWAT ? COP_SWAT : model == COOP_MODEL_FBI ? COP_FBI
+			: COP_ARMY);
+	if(model == COOP_MODEL_MEDIC) return new CEmergencyPed(PEDTYPE_EMERGENCY);
+	if(model == COOP_MODEL_FIREMAN) return new CEmergencyPed(PEDTYPE_FIREMAN);
+	return new CCivilianPed((ePedType)type, model);
+}
+
 // the mirrored copy of a host ped, created on first sight; a ped keeps the same copy on the street, in a car and back out
 MirrorPed*
 MirrorPedFor(int32 id, int model, const CVector &pos)
@@ -1021,6 +1037,7 @@ MirrorPedFor(int32 id, int model, const CVector &pos)
 		}
 		if(!guest.mirrorPeds[k].ped && !freeSlot) freeSlot = &guest.mirrorPeds[k];
 	}
+	if(GuestSpawnedPedListed(id, model, pos)) return nil;	// one a mod made here: this game has the original
 	if(!freeSlot || CPools::GetPedPool()->GetNoOfUsedSpaces() > CPools::GetPedPool()->GetSize() - 12){
 		if(coopAudit)
 			printf("[COOP] no room for a mirror ped (slot %d, pool %d)\n", freeSlot != nil, CPools::GetPedPool()->GetNoOfUsedSpaces());
@@ -1075,16 +1092,7 @@ MirrorPedFor(int32 id, int model, const CVector &pos)
 		CStreaming::RequestModel(model, 0);
 		return nil;
 	}
-	// of the class the model belongs to: a cop has its pursuit and arrest in CCopPed, which runs on this side only while the guest owns it
-	// (ownership)
-	CPed *ped;
-	if(model == COOP_MODEL_COP || model == COOP_MODEL_SWAT || model == COOP_MODEL_FBI || model == COOP_MODEL_ARMY)
-		ped =
-			new CCopPed(model == COOP_MODEL_COP ? COP_STREET : model == COOP_MODEL_SWAT ? COP_SWAT : model == COOP_MODEL_FBI ? COP_FBI
-				: COP_ARMY);
-	else if(model == COOP_MODEL_MEDIC) ped = new CEmergencyPed(PEDTYPE_EMERGENCY);
-	else if(model == COOP_MODEL_FIREMAN) ped = new CEmergencyPed(PEDTYPE_FIREMAN);
-	else ped = new CCivilianPed(PEDTYPE_CIVMALE, model);
+	CPed *ped = NewPedOfModel(model, PEDTYPE_CIVMALE);
 	ped->SetPosition(pos);
 	ped->SetOrientation(0.0f, 0.0f, 0.0f);
 	ped->m_nPedState = COOP_PED_NONE;

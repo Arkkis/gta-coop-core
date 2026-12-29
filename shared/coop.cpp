@@ -1442,6 +1442,7 @@ HostLinkedFrame(uint32 now)
 	LogHostCarContacts(now);
 	AuditGuestHorn();
 	HostGuestCarFrame();
+	HostGuestSpawnFrame();
 	HostGuestVehicle();
 	DeckWatch();
 	UpdateSensor();
@@ -1481,6 +1482,7 @@ GuestLinkedFrame(void)
 	if(guest.guestActive) ExpireWorld();
 	if(guest.guestActive) ExpireFx();
 	GuestCarReport();
+	GuestSpawnReport();
 	GuestOwnCar();
 	CCoop::RcFrame();
 	MirrorStatus();
@@ -2022,7 +2024,10 @@ LinkLostFrame(uint32 now)
 		if(!isHost) CPad::GetPad(0)->SetEnablePlayerControls(PLAYERCONTROL_GARAGE);
 		host.guestPadMask = 0;
 		memset(host.garageCustomer, 0, sizeof(host.garageCustomer));
-		if(isHost) StandinLinkLost();
+		if(isHost){
+			StandinLinkLost();
+			DropGuestSpawns();
+		}
 		// the guest's adrenaline (host) or the host's time scale (guest) must not stay: the world would run at a third of its speed until the
 		// next link
 		if((isHost ? host.guestAdrenalineUntil != 0 : CTimer::GetTimeScale() != 1.0f)

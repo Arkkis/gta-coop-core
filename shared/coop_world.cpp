@@ -58,7 +58,6 @@ static_assert(sizeof(DmgHeader) + COOP_DMG_PER_PACKET*sizeof(NpcDmg) <= COOP_MAX
 static bool PersistentFx(int t);
 static CEntity* FindMapEntity(int model, const CVector &pos, float radius, bool forVisibility);
 static bool Disturbed(CObject *o);
-static bool InFlight(CObject *o);
 static CObject* FindMapObject(int model, const CVector &key);
 static void DropDeadInvisibility(void);
 static void ReadDamage(CVehicle *v, NpcDmg &d);
@@ -1082,7 +1081,7 @@ HandleEditPacket(const uint8 *buf, int n)
 // ---------------------------------------------------------------- world objects and fires
 // a rocket, grenade or molotov in flight: a mission object to the engine, but each game flies its own (the host's are not listed, the guest's
 // avatar fires its copy); listed, the host's rocket would match the guest's own as its twin, which its projectile code deletes under the record
-static bool
+bool
 InFlight(CObject *o)
 {
 	for(int i = 0; i < NUM_PROJECTILES; i++)
@@ -1647,7 +1646,7 @@ FindOrMakeMirrorObj(const WorldObj &w, const CVector &pos, bool far)
 		if(!guest.mirrorObjs[k].obj && !freeSlot) freeSlot = &guest.mirrorObjs[k];
 	}
 	if(!m){
-		if(!freeSlot) return nil;
+		if(!freeSlot || GuestSpawnedObjListed(w.id, w.model, pos)) return nil;	// one a mod made here: this game has the original
 		CBaseModelInfo *mi = w.model >= 0 && w.model < MODELINFOSIZE ? CModelInfo::GetModelInfo(w.model) : nil;
 		if(!mi) return nil;
 		// a far one is only matched with this game's own copy, nothing is made: its model is not needed (asked for, it would stay pinned
@@ -1819,7 +1818,7 @@ HideUnlistedOwnObjects(void)
 			continue;
 		bool claimed = false;
 		for(int j = 0; j < COOP_WORLD_MAX_OBJS && !claimed; j++) if(guest.mirrorObjs[j].obj == c) claimed = true;
-		if(claimed) continue;
+		if(claimed || IsGuestSpawnedObj(c)) continue;
 		printf("[COOP] world object %s at %.0f %.0f %.0f: not in the host's list, this game's own copy hidden\n",
 			CModelInfo::GetModelInfo(c->GetModelIndex())->GetModelName(), c->GetPosition().x, c->GetPosition().y, c->GetPosition().z);
 		c->bIsVisible = false;

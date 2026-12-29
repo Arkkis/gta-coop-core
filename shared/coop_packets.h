@@ -1006,12 +1006,16 @@ enum {	// the core's feature bits (CoopHandshake.features)
 	COOP_FEAT_CHAT = 64,	// EV_CHAT: the text chat
 	COOP_FEAT_PEERS = 128,	// the peers block: the other guests of a game for more than two
 	COOP_FEAT_REVIVE = 256,	// the revive block: who a CPR is for, and what the host knows about a down guest
-	COOP_FEAT_GUEST_CAR = 512	// EV_GUEST_CAR: a vehicle a mod made in the guest's game
+	COOP_FEAT_GUEST_CAR = 512,	// EV_GUEST_CAR: a vehicle a mod made in the guest's game
+	COOP_FEAT_GUEST_SPAWN = 1024	// EV_GUEST_OBJ, EV_GUEST_PED, EV_GUEST_GONE: an object or a ped a mod made in the guest's game
 };
 enum {	// the core's optional event kinds (from COOP_EV_OPTIONAL)
 	EV_BUG_REPORT = COOP_EV_OPTIONAL,	// EvBugReport, behind COOP_FEAT_BUG_REPORT
 	EV_CHAT,	// EvChat, behind COOP_FEAT_CHAT
-	EV_GUEST_CAR	// EvGuestCar, behind COOP_FEAT_GUEST_CAR
+	EV_GUEST_CAR,	// EvGuestCar, behind COOP_FEAT_GUEST_CAR
+	EV_GUEST_OBJ,	// EvGuestObj, behind COOP_FEAT_GUEST_SPAWN
+	EV_GUEST_PED,	// EvGuestPed, behind COOP_FEAT_GUEST_SPAWN
+	EV_GUEST_GONE	// EvGuestGone, behind COOP_FEAT_GUEST_SPAWN
 };
 // EV_CHAT: a part of a chat line, in the event's 28 bytes. A line's parts come in order, and it is shown once whole (coop_chat.cpp)
 #define COOP_CHAT_CHARS 120	// a line's length
@@ -1032,6 +1036,31 @@ struct EvGuestCar {
 	uint8 colours[2];
 	int8 extras[2];
 	int16 heading;	// radians * 10000
+};
+// EV_GUEST_OBJ, in the event's 28 bytes: from the guest, an object a mod made in its game (made -1), or the new pose of one the host has
+// (made); from the host, the report back with the handle of the real one it made there (coop_guestspawn.cpp)
+struct EvGuestObj {
+	int32 token;	// the guest's handle of it
+	int32 made;	// the host's handle, -1 in the first report and when the host could not make it
+	float pos[3];
+	int16 model;
+	int16 turn[3];	// its rotation as a quaternion's x, y and z, times 32767, w not negative
+};
+// EV_GUEST_PED, in the event's 28 bytes: as EvGuestObj, for a ped a mod made. It has no later poses: the guest owns it (coop_ownership.cpp)
+struct EvGuestPed {
+	int32 token;
+	int32 made;
+	float pos[3];
+	int16 model;
+	int16 heading;	// radians * 10000
+	int16 health;
+	uint8 weapon, type;	// the weapon in its hand, its ped type
+};
+// EV_GUEST_GONE: from the guest, the mod removed what the host made as `made`
+struct EvGuestGone {
+	int32 made;
+	int32 model;
+	uint8 isPed, pad[3];
 };
 // COOP_BLOCK_PLAYER_LINE: the player line (its sample) the sender's player last said, and how many it has said; the avatar says each new
 // one where it stands. In every state packet for 2 s after a new line (COOP_LINE_RESEND_MS), while both have the feature: a lost packet
