@@ -112,7 +112,8 @@ RE_BARE_FLAGS = re.compile(r'(?:\.|->)flags\s*(?:&|\|=|&=)\s*~?\d+\b')
 RE_TABLE_LITERAL = re.compile(r'\bfor\s*\([^;]*;[^;]*<\s*(128|64)\s*;')
 RE_SHADOW_SIDE = re.compile(r'^\s+(?:const\s+)?[A-Za-z_][\w:]*(?:\s*[*&]+\s*|\s+)(host|guest)\s*(=|;|,)')
 RE_UNBOUNDED_TEXT = re.compile(r'(?<![\w.])(sprintf|strcpy|strcat)\s*\(')
-RE_RAW_ADDRESS = re.compile(r'\b0x00[4-7][0-9A-Fa-f]{5}\b|\b0x[4-7][0-9A-Fa-f]{5}\b')
+# the exes' code and data, 0x400000 up to San Andreas's last globals below 0xD00000; 0x7FFFFF is a bit mask, no address
+RE_RAW_ADDRESS = re.compile(r'\b0x(?!(?:00)?7FFFFF\b)(?:00)?[4-9A-C][0-9A-F]{5}\b', re.I)
 RE_PATCH_SITE = re.compile(r'\bpatch::(Hook|Call|CallAt|Jump|Pointer|Retake)\s*\(')
 RE_EXCUSED = re.compile(r'style-ok:\s*([\w-]+(?:\s*,\s*[\w-]+)*)')
 RE_FUNCTION_NAME = re.compile(r'^([A-Za-z_~][\w:~]*)\s*\(')
@@ -286,7 +287,7 @@ def check_file(path, kind):
 			add(i, 'shadow-side')
 		if RE_UNBOUNDED_TEXT.search(code):
 			add(i, 'unbounded-text')
-		if kind == 'game' and name != ADDRESS_HEADER and RE_RAW_ADDRESS.search(code) and not stripped.startswith('#define'):
+		if kind in ('game', 'gameshared') and name != ADDRESS_HEADER and RE_RAW_ADDRESS.search(code) and not stripped.startswith('#define'):
 			# a patch site written once, in its patch:: call, with a comment naming the function and the instruction, is named by that comment
 			above = lines[i - 1] if i else None
 			commented = bool(line.comment.strip()) or (above is not None and not above.code.strip() and bool(above.comment.strip()))

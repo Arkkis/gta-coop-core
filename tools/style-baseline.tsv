@@ -386,6 +386,13 @@
 1	gta-coop-core/src/patch.h	long-line	#include "../shared/coop_types.h"	// TestEnv: nil in a release build (asi-build.sh release: no COOP_TESTHOOKS); a path, as the self-test builds patch.cpp alone
 1	gta3-coop-asi/iii/coopframe.cpp	function-static	static bool done;
 1	gta3-coop-asi/iii/coopframe.cpp	multi-statement	counter = (c + 3) % 4; close = e ? e + 1 : 0; orig(); counter = c; close = e; CCoop::PassEnd(); } }) \
+1	gta3-coop-asi/iii/coopframe.cpp	raw-address	bool ok = VirtualProtect((void *)0x83D000, 0x842000 - 0x83D000, 2 /* PAGE_READONLY */, &old) != 0;
+1	gta3-coop-asi/iii/coopframe.cpp	raw-address	for(uint8 *s = *(uint8 **)EXE_AT(0x8E2BF4), *next; s; s = next){	// CTheScripts::pActiveScripts; next at 0
+1	gta3-coop-asi/iii/coopframe.cpp	raw-address	if(!allIslands && *(int32 *)EXE_AT(0x8F6250) != 0) AllIslands();	// CCollision::ms_collisionInMemory
+1	gta3-coop-asi/iii/coopframe.cpp	raw-address	int32 &inMemory = *(int32 *)EXE_AT(0x8F6250), &currLevel = *(int32 *)EXE_AT(0x941514);
+1	gta3-coop-asi/iii/coopframe.cpp	raw-address	int32 &inMemory = *(int32 *)EXE_AT(0x8F6250), &currLevel = *(int32 *)EXE_AT(0x941514);	// CCollision::ms_collisionInMemory, CGame::currLevel
+1	gta3-coop-asi/iii/coopframe.cpp	raw-address	int32 inMemory = *(int32 *)EXE_AT(0x8F6250);	// CCollision::ms_collisionInMemory: that island's is loaded already
+1	gta3-coop-asi/iii/coopframe.cpp	raw-address	uint8 &counter = *(uint8 *)EXE_AT(0x95CDAF), &close = *(uint8 *)EXE_AT(0x95CDC6), c = counter, e = close; \
 1	gta3-coop-asi/iii/engine/base.h	multi-statement	T *GetAt(int handle) { int i = handle >> 8; return i >= 0 && i < m_size && m_flags[i] == (handle & 0xFF) ? (T *)&m_entries[i] : nil; }
 1	gta3-coop-asi/iii/engine/base.h	multi-statement	U *m_entries; uint8 *m_flags; int32 m_size; int32 m_allocPtr;
 1	gta3-coop-asi/iii/engine/base.h	multi-statement	int GetIndex(T *e) { int i = GetJustIndex_NoFreeAssert(e); return i << 8 | m_flags[i]; }
@@ -393,13 +400,28 @@
 1	gta3-coop-asi/iii/engine/base.h	multi-statement	template<class T, int N> inline T &AsiSide(const void *o) { static std::unordered_map<const void *, T> m; return m[o]; }
 1	gta3-coop-asi/iii/engine/inline.h	function-static	static CVector r;
 1	gta3-coop-asi/iii/engine/inline.h	multi-statement	if(prev) prev->next = next; else *list = next;
+1	gta3-coop-asi/iii/engine/inline.h	raw-address	inline CBaseModelInfo *AsiModelInfo(int id) { return (*(CBaseModelInfo *(*)[1])A3(0x83D408, 0, 0))[id]; }
+1	gta3-coop-asi/iii/engine/inline.h	raw-address	inline uint32 CPedType::GetFlag(int type) { return (*(CPedType *(*)[1])A3(0x941594, 0, 0))[type]->m_flag; }
+1	gta3-coop-asi/iii/engine/inline.h	raw-address	return (*(CCutsceneObject *(*)[1])A3(0x862170, 0, 0))[i];
+1	gta3-coop-asi/iii/engine/inline.h	raw-address	return *(CAnimBlendAssocGroup **)A3(0x8F583C, 0, 0) + i;
 1	gta3-coop-asi/iii/engine/inline.h	unbounded-text	inline void CBaseModelInfo::SetModelName(const char *name) { strcpy(m_name, name); }
 1	gta3-coop-asi/iii/game.cpp	function-static	static bool late;
 1	gta3-coop-asi/iii/game.cpp	multi-statement	struct VideoMode { int w, h, depth, flags; };
+1	gta3-coop-asi/iii/game.cpp	raw-address	{ "building", EXE_AT(0x8f2c04), 0x64 }, { "treadable", EXE_AT(0x8f2568), 0x6C },
+1	gta3-coop-asi/iii/game.cpp	raw-address	{ "ped", EXE_AT(0x8f2c60), 0x5F0 }, { "vehicle", EXE_AT(0x9430dc), 0x5A8 }, { "object", EXE_AT(0x880e28), 0x19C }, { "dummy", EXE_AT(0x8f2c18), 0x70 },
+1	gta3-coop-asi/iii/game.cpp	raw-address	{ "ptrnode", EXE_AT(0x943044), 8 }, { "entryinfo", EXE_AT(0x941448), 0x14 } };
 1	gta3-coop-asi/iii/hooks.cpp	function-static	static CPad keep;
 1	gta3-coop-asi/iii/hooks.cpp	function-static	static bool silent = TestEnv("COOP_NOSOUND") != nil;
 1	gta3-coop-asi/iii/hooks.cpp	function-static	static int n;
 1	gta3-coop-asi/iii/hooks.cpp	function-static	static std::unordered_map<const void *, uint8> owner;
+1	gta3-coop-asi/iii/hooks.cpp	raw-address	copsHere = p && p->m_pWanted && *(int32 *)((uint8 *)p->m_pWanted + 0x18) > 2 ? CCoop::CopCount(p->m_pWanted) : *(int32 *)EXE_AT(0x885AFC);
+1	gta3-coop-asi/iii/hooks.cpp	raw-address	if(mi < 0 || mi >= 5500 || !((void **)EXE_AT(0x83D408))[mi]){	// CModelInfo::ms_modelInfoPtrs
+1	gta3-coop-asi/iii/hooks.cpp	raw-address	int32 &total = *(int32 *)EXE_AT(0x943118), mine = 0, kept = 0;	// CCarCtrl::NumRandomCars
+1	gta3-coop-asi/iii/hooks.cpp	raw-address	int32 &total = *(int32 *)EXE_AT(0x95CB50), mine = 0, kept = 0;	// CPopulation::ms_nTotalPeds
+1	gta3-coop-asi/iii/hooks.cpp	raw-address	lawCarsHere = p && p->m_pWanted ? CCoop::LawCarCount(p->m_pWanted) : *(int32 *)EXE_AT(0x8F1B38);	// CCarCtrl::NumLawEnforcerCars
+1	gta3-coop-asi/iii/hooks.cpp	raw-address	return *((CVector *(__cdecl *)(int))FN_FindPlayerCentreOfWorld)(*(uint8 *)EXE_AT(0x95CD61));
+1	gta3-coop-asi/iii/hooks.cpp	raw-address	uint32 now = *(uint32 *)EXE_AT(0x885B48), last = *(uint32 *)EXE_AT(0x8F5FF0);
+1	gta3-coop-asi/iii/hooks.cpp	raw-address	void *am = (void *)EXE_AT(0x880FC0);	// AudioManager
 1	gta3-coop-asi/iii/script.cpp	function-static	static uint16 at[0x500];
 1	gta3-coop-asi/iii/script.cpp	function-static	static uint8 scr[0x200];	// a CRunningScript (0x88 in the exe), never in the exe's lists
 1	gta3-coop-asi/iii/script.cpp	log-prefix	if(!m) printf("Cutscene anim %s has no model here\n", name);
@@ -408,6 +430,8 @@
 1	gta3-coop-asi/iii/script.cpp	multi-statement	struct Cmd { uint16 op; uint8 n, key; };	// n arguments; key: an 8-byte name stands 1 = before them, 2 = after them
 1	gta3-coop-asi/iii/script.cpp	multi-statement	struct ScmArg { bool f; int32 i; float v; };
 1	gta3-coop-asi/iii/script.cpp	multi-statement	struct Swap { CBuilding *b; int32 nw, old; } *a = (Swap *)0x880E30, *e = nil;	// CTheScripts::BuildingSwapArray
+1	gta3-coop-asi/iii/script.cpp	raw-address	((void (__thiscall *)(void *))FN_cAudioManager_PlayerJustLeftCar)((void *)EXE_AT(0x880FC0));	// AudioManager.PlayerJustLeftCar
+1	gta3-coop-asi/iii/script.cpp	raw-address	Swap *a = (Swap *)EXE_AT(0x880E30), *e = nil;	// CTheScripts::BuildingSwapArray
 1	gta3-coop-asi/iii/sync.cpp	function-static	static CPed *spared[COOP_SPARED_MAX];
 1	gta3-coop-asi/iii/sync.cpp	function-static	static bool wasProof[COOP_SPARED_MAX];
 1	gta3-coop-asi/iii/sync.cpp	multi-statement	&& c[i]->m_nPedType != 0){ p[i] = c[i]; type[i] = c[i]->m_nPedType; c[i]->m_nPedType = 0; }
@@ -418,6 +442,9 @@
 1	gta3-coop-asi/iii/sync.cpp	multi-statement	{ GlassWas w = GlassBefore(e); glassBullet(e, x, y, z); GlassAfter(e, w, CVector(x, y, z)); }
 1	gta3-coop-asi/iii/sync.cpp	multi-statement	{ GlassWas w = GlassBefore(e); glassColl(e, amount, sx, sy, sz, px, py, pz, expl); GlassAfter(e, w, CVector(px, py, pz)); }
 1	gta3-coop-asi/iii/sync.cpp	multi-statement	{ GlassWas w = GlassBefore(e); glassSoft(e, amount); GlassAfter(e, w, e->GetPosition()); }
+1	gta3-coop-asi/iii/sync.cpp	raw-address	*const since = (int32 *)EXE_AT(0x8F2C8C);
+1	gta3-coop-asi/iii/sync.cpp	raw-address	int32 *const people = (int32 *)EXE_AT(0x8F1B7C), *const types = (int32 *)EXE_AT(0x880DBC), *const heads = (int32 *)EXE_AT(0x8F647C),
+1	gta3-coop-asi/iii/sync.cpp	raw-address	static bool __cdecl TimerHidden(void) { return *(uint8 *)EXE_AT(0x8622AC) != 1 || CCoop::HideTimer(); }
 1	gta3-coop-asi/iii/ui.cpp	function-static	static bool tried;
 1	gta3-coop-asi/iii/ui.cpp	function-static	static int offCount[10];
 1	gta3-coop-asi/iii/ui.cpp	function-static	static uint32 lastOk;
@@ -425,6 +452,11 @@
 1	gta3-coop-asi/iii/ui.cpp	multi-statement	if(off > 1500 || off < -1500) offCount[station]++; else offCount[station] = 0;
 1	gta3-coop-asi/iii/ui.cpp	multi-statement	struct MenuPage { char name[8]; int32 shown, prev[2], parent[2]; MenuRow row[18]; };
 1	gta3-coop-asi/iii/ui.cpp	multi-statement	struct MenuRow { int32 action; char name[8]; int32 slot, target; };
+1	gta3-coop-asi/iii/ui.cpp	raw-address	*(bool *)EXE_AT(0x95CD6A) = true;	// CMenuManager::m_bShutDownFrontEndRequested: back to the game
+2	gta3-coop-asi/iii/ui.cpp	raw-address	if(!mainMenu) *(bool *)EXE_AT(0x95CD6A) = true;	// CMenuManager::m_bShutDownFrontEndRequested
+1	gta3-coop-asi/iii/ui.cpp	raw-address	if(CCoop::IsLinked() && *(uint8 *)EXE_AT(0x95CD5B) == 0){
+1	gta3-coop-asi/iii/ui.cpp	raw-address	memcpy((void *)EXE_AT(0x8809F0), menuMouse, sizeof(menuMouse));
+1	gta3-coop-asi/iii/ui.cpp	raw-address	uint8 *pad = (uint8 *)CPad::GetPad(0), *mouse = (uint8 *)EXE_AT(0x8809F0);	// NewState, OldState (0x2A each); CPad::NewMouseControllerState
 1	gta3-coop-asi/iii/ui.cpp	time-compare	if(now - lastOk > 5000){
 1	gta3-coop-asi/iii/ui.cpp	time-compare	if(offCount[station] < 2 || (lastSeek[station] && now - lastSeek[station] <= 15000)) return;
 1	gta3-coop-asi/iii/ui.cpp	unbounded-text	strcpy(c.name, "CO_MENU");
@@ -434,8 +466,23 @@
 1	gta3-coop-asi/iii/veh.cpp	function-static	static int32 last[4];
 1	gta3-coop-asi/iii/veh.cpp	function-static	static uint32 frame;
 1	gta3-coop-asi/iii/veh.cpp	long-line	#define ADR_STUB(name, reg, on) static __declspec(naked) void name(void) { __asm { pushfd } __asm { pushad } __asm { push on } __asm { push reg } __asm { call AdrSet } __asm { add esp, 8 } __asm { popad } __asm { popfd } __asm { ret } }
+1	gta3-coop-asi/iii/veh.cpp	raw-address	((wchar *(__thiscall *)(void *, const char *))FN_CText_Get)((void *)EXE_AT(0x941520), "CHEAT1"),
+1	gta3-coop-asi/iii/veh.cpp	raw-address	CPlane *&plane = *(CPlane **)(k ? EXE_AT(0x8E2A38) : EXE_AT(0x8F5F80));
+2	gta3-coop-asi/iii/veh.cpp	raw-address	char *kb = (char *)EXE_AT(0x885B90);	// CPad::KeyBoardCheatString
+1	gta3-coop-asi/iii/veh.cpp	raw-address	char *kb = (char *)EXE_AT(0x885B90);	// CPad::KeyBoardCheatString as it was when the chat opened: newest first, the chat's key in front
+1	gta3-coop-asi/iii/veh.cpp	raw-address	if(CCoop::IsHostLinked() && (*(bool *)EXE_AT(0x95CD6F) || *(bool *)EXE_AT(0x95CC7A)) && CCoop::SensorSwap(true)){
+1	gta3-coop-asi/iii/veh.cpp	raw-address	if(GameAdrenalineTimeScale(p, on != 0)) *(float *)EXE_AT(0x8F2C20) = on ? 1.0f / 3 : 1.0f;
+1	gta3-coop-asi/iii/veh.cpp	raw-address	int32 &missionCars = *(int32 *)EXE_AT(0x8F1B54), &randomCars = *(int32 *)EXE_AT(0x943118);
+1	gta3-coop-asi/iii/veh.cpp	raw-address	printf("[COOP] military crane collected model %d (collected mask now %x)\n", mi, *(uint32 *)EXE_AT(0x8F6248));
+1	gta3-coop-asi/iii/veh.cpp	raw-address	static uint32 &Now(void) { return *(uint32 *)EXE_AT(0x885B48); }	// CTimer::m_snTimeInMilliseconds
+1	gta3-coop-asi/iii/veh.cpp	raw-address	uint32 &last = *(uint32 *)(EXE_AT(0x9413E0) + 0x13C * CWorld::PlayerInFocus);	// CPlayerInfo::m_nTimeTankShotGun
 1	gta3-coop-asi/iii/veh.cpp	shadow-side	bool guest = CCoop::PrepareGuestPad(v);
 1	gta3-coop-asi/shared/iii/coop_game.cpp	function-static	static uint32 lastMiss;
+1	gta3-coop-asi/shared/iii/coop_game.cpp	raw-address	AsiFn<void (__thiscall *)(void *, const CRect &, const CRGBA &)>(A3(0x51ED50, 0x51EF80, 0x51EF10))(icon, upright, white);
+1	gta3-coop-asi/shared/iii/coop_game.cpp	raw-address	if(!AsiFn<bool (__cdecl *)(const RwV3d &, RwV3d *, float *, float *, bool)>(A3(0x51C3A0, 0x51C5D0, 0x51C560))(in, &out, &w, &h, false) || out.z <= 0.0f)
+1	gta3-coop-asi/shared/iii/coop_game.cpp	raw-address	return 90 - *(int32*)A3(0x941600, 0x9417b8, 0x9518f8);
+1	gta3-coop-asi/shared/iii/coop_game.cpp	raw-address	void **icon = (void **)A3(0x95CB9C, 0, 0) + weapon;	// CHud::Sprites, a texture each: the first ones are the weapons' by their number
+1	gta3-coop-asi/shared/iii/coop_game.cpp	raw-address	void GameFontNoShadow(void) { AsiFn<void (__cdecl *)(int16)>(A3(0x501E70, 0, 0))(0); }	// CFont::SetDropShadowPosition
 1	gta3-coop-asi/shared/iii/coop_game.h	multi-statement	&& CGame::nastyGame && (p)->m_rwObject && (p)->m_pFrames[n_]){ (p)->RemoveBodyPart((PedNode)n_, 0); (p)->bBodyPartJustCameOff = true; \
 1	gta3-coop-asi/shared/iii/coop_game.h	multi-statement	(p)->m_bodyPartBleeding = n_; printf("[COOP] mirror ped (model %d) lost body part %d\n", (p)->GetModelIndex(), n_); } }while(0)
 1	gta3-coop-asi/shared/iii/coop_game.h	multi-statement	bool rcSession; uint32 rcHostAt;
@@ -467,6 +514,11 @@
 1	gtavc-coop-asi/shared/vc/coop_game.cpp	multi-statement	static const struct { int model; float x, y, z, heading; int16 gen; const char *name; } parkSpots[] = {
 1	gtavc-coop-asi/shared/vc/coop_game.cpp	multi-statement	static const struct { int16 model; uint8 type; } clubDancers[] = {	// $1090 1-25, in the script's order
 1	gtavc-coop-asi/shared/vc/coop_game.cpp	multi-statement	static const struct { uint8 area; float on[6], off[6]; } interiorPedRoads[] = {
+1	gtavc-coop-asi/shared/vc/coop_game.cpp	raw-address	if(!AsiFn<bool (__cdecl *)(const RwV3d &, RwV3d *, float *, float *, bool)>(A3(0x5778B0, 0, 0))(in, &out, &w, &h, false) || out.z <= 0.0f)
+1	gtavc-coop-asi/shared/vc/coop_game.cpp	raw-address	if(model <= 0) return *(void **)A3(0xA10744, 0xA1074C, 0xA0F74C);	// CHud::Sprites[0]
+1	gtavc-coop-asi/shared/vc/coop_game.cpp	raw-address	return 130 - *(int32*)A3(0x75ca70, 0, 0);
+1	gtavc-coop-asi/shared/vc/coop_game.cpp	raw-address	return AsiFn<void *(__cdecl *)(void *, const char *)>(A3(0x64E060, 0, 0))(dict, mi->m_name);	// RwTexDictionaryFindNamedTexture
+1	gtavc-coop-asi/shared/vc/coop_game.cpp	raw-address	void GameFontNoShadow(void) { AsiFn<void (__cdecl *)(int16)>(A3(0x54FF20, 0, 0))(0); }	// CFont::SetDropShadowPosition
 1	gtavc-coop-asi/shared/vc/coop_game.cpp	time-compare	if(!coopAudit || NowMs() - last < 500) return;
 1	gtavc-coop-asi/shared/vc/coop_game.cpp	unbounded-text	for(int a = 0; a <= COOP_MAX_AREA; a++) if(by[a]) sprintf(areas + strlen(areas), " %d:%d", a, by[a]);
 1	gtavc-coop-asi/shared/vc/coop_game.h	long-line	{ "runway", -1690.0f, -1300.0f, 15.5f, 0.0f },	/* Escobar airport, the south end of the north-south runway at x -1690: flat from y -1310 to past -1010, facing north (a canal crosses it near y -1340) */
@@ -493,12 +545,22 @@
 1	gtavc-coop-asi/shared/vc/coop_sidejob_game.cpp	multi-statement	int32 start; int16 startVar;	// the start's stopped-in-marker check and its point (0: none, the RC races)
 1	gtavc-coop-asi/shared/vc/coop_sidejob_game.cpp	multi-statement	static struct { bool have; int32 v[SHOP_VAR_LAST - SHOP_VAR_FIRST + 1]; } shopVars[ARRAY_SIZE(shopNames)];
 1	gtavc-coop-asi/shared/vc/cooptest_game.cpp	multi-statement	static struct { int32 id; CVector at; } was[COOP_MIRROR_PEDS];
+1	gtavc-coop-asi/shared/vc/cooptest_game.cpp	raw-address	((KnockFn)A3(0x613920, 0, 0))(v, 39, 0, proxy, false);	// CBike::KnockOffRider, RAMMEDBYCAR
+1	gtavc-coop-asi/shared/vc/cooptest_game.cpp	raw-address	((void (__cdecl *)(float, float, float, float))A3(0x5525D0, 0, 0))(p.x, p.y, p.z, 20.0f);
+1	gtavc-coop-asi/shared/vc/cooptest_game.cpp	raw-address	((void (__cdecl *)(void *, void *))0x5199F0)(nil, pp);
+1	gtavc-coop-asi/shared/vc/cooptest_game.cpp	raw-address	((void (__cdecl *)(void *, void *))0x51B3A0)(nil, pp);
+1	gtavc-coop-asi/shared/vc/cooptest_game.cpp	raw-address	((void (__thiscall *)(CPlayerPed *))0x531CC0)(FindPlayerPed());
+1	gtavc-coop-asi/shared/vc/cooptest_game.cpp	raw-address	((void (__thiscall *)(CWanted *, int, const CVector &, uint32, bool))0x4D20B0)(host.sensor->m_pWanted, 3, at, 0x7E57C0DE, false);
+1	gtavc-coop-asi/shared/vc/cooptest_game.cpp	raw-address	for(int i = 0; i < 10; i++) if(((void *(__thiscall *)(void *))0x50F000)(&pool) || i == 0) got++;
+1	gtavc-coop-asi/shared/vc/cooptest_game.cpp	raw-address	uint32 *blk = id >= 0 ? (uint32 *)(0x78D718 + 0x1f10 + id*0x28) : nil;
 1	gtavc-coop-asi/shared/vc/cooptest_game.cpp	unbounded-text	sprintf(who[k], "state %d anim %d at %.2f", p->m_nPedState, a ? a->animId : -1, a ? a->currentTime : 0.0f);
 1	gtavc-coop-asi/vc/coopframe.cpp	function-static	static bool popLog = TestEnv("COOP_POPLOG") != nil;
 1	gtavc-coop-asi/vc/coopframe.cpp	function-static	static float was;
 1	gtavc-coop-asi/vc/coopframe.cpp	multi-statement	counter = (c + 3) % 4; close = e ? e + 1 : 0; orig(); counter = c; close = e; CCoop::PassEnd(); } }) \
 1	gtavc-coop-asi/vc/coopframe.cpp	multi-statement	if(CCoop::PassBegin(true)){ OutdoorCars(true); orig(); OutdoorCars(false); CCoop::PassEnd(); } }) \
 1	gtavc-coop-asi/vc/coopframe.cpp	multi-statement	outdoorCars = *(float *)ADDR_CCarCtrl_CarDensityMultiplier; orig(); \
+1	gtavc-coop-asi/vc/coopframe.cpp	raw-address	for(uint8 *s = *(uint8 **)0x975338, *next; s; s = next){	// CTheScripts::pActiveScripts; next at 0
+1	gtavc-coop-asi/vc/coopframe.cpp	raw-address	uint8 &counter = *(uint8 *)0xA10B74, &close = *(uint8 *)ADDR_CTheCarGenerators_GenerateEvenIfPlayerIsCloseCounter, c = counter, e = close; \
 1	gtavc-coop-asi/vc/engine/base.h	multi-statement	T *GetAt(int handle) { int i = handle >> 8; return i >= 0 && i < m_size && m_flags[i] == (handle & 0xFF) ? (T *)&m_entries[i] : nil; }
 1	gtavc-coop-asi/vc/engine/base.h	multi-statement	U *m_entries; uint8 *m_flags; int32 m_size; int32 m_allocPtr;
 1	gtavc-coop-asi/vc/engine/base.h	multi-statement	int GetIndex(T *e) { int i = GetJustIndex_NoFreeAssert(e); return i << 8 | m_flags[i]; }
@@ -507,10 +569,18 @@
 1	gtavc-coop-asi/vc/engine/base.h	multi-statement	template<> struct AsiPoolEntry<struct CDummy, struct CDummyPed> { typedef CDummy type; };
 1	gtavc-coop-asi/vc/engine/base.h	multi-statement	template<class T, class U> struct AsiPoolEntry { typedef U type; };
 1	gtavc-coop-asi/vc/engine/base.h	multi-statement	template<class T, int N> inline T &AsiSide(const void *o) { static std::unordered_map<const void *, T> m; return m[o]; }
+1	gtavc-coop-asi/vc/engine/inline.h	raw-address	inline uint8 *AsiScriptSpace(void) { return (uint8 *)A3(0x821280, 0, 0); }	// CTheScripts::ScriptSpace
+1	gtavc-coop-asi/vc/engine/inline.h	raw-address	return (*(CBaseModelInfo *(*)[1])A3(0x92D4C8, 0, 0))[id];
+1	gtavc-coop-asi/vc/engine/inline.h	raw-address	return (*(CCutsceneObject *(*)[1])A3(0x938288, 0, 0))[i];
+1	gtavc-coop-asi/vc/engine/inline.h	raw-address	return (*(CPedType *(*)[1])A3(0xA0DA64, 0, 0))[type]->m_flag;
+1	gtavc-coop-asi/vc/engine/inline.h	raw-address	return (*(CPtrList (*)[1])A3(0x9785FC, 0, 0))[level];
+1	gtavc-coop-asi/vc/engine/inline.h	raw-address	return *(CAnimBlendAssocGroup **)A3(0x9B5F0C, 0, 0);
 1	gtavc-coop-asi/vc/engine/inline.h	unbounded-text	inline void CBaseModelInfo::SetModelName(const char *name) { strcpy(m_name, name); }
 1	gtavc-coop-asi/vc/fixes.cpp	multi-statement	struct UpdateData { int foobar; void *nodes[12]; };
 1	gtavc-coop-asi/vc/fixes.cpp	multi-statement	{ if(GetAnimHook((int *)0x97867C, nil, name)) cutAnimOrig(name, obj); else printf("[COOP] cutscene anim %s not here: its object keeps no anim\n", name); }
 1	gtavc-coop-asi/vc/game.cpp	function-static	static bool late;
+1	gtavc-coop-asi/vc/game.cpp	raw-address	{ "building", 0x97f240, 0x64 }, { "treadable", 0x978834, 0x64 }, { "ptrnode", 0xa0fd38, 0xC }, { "entryinfo", 0xa0d8bc, 0x14 } };
+1	gtavc-coop-asi/vc/game.cpp	raw-address	{ "ped", 0x97f2ac, 0x6D8 }, { "vehicle", 0xa0fde4, 0x5DC }, { "object", 0x94dbe0, 0x1A0 }, { "dummy", 0x97f25c, 0x68 },
 1	gtavc-coop-asi/vc/hooks.cpp	function-static	static PtrNode nodes[1024];
 1	gtavc-coop-asi/vc/hooks.cpp	function-static	static bool trace = TestEnv("COOP_DAMAGETRACE") != nil;	// test only: what the exe's handler made of each hit
 1	gtavc-coop-asi/vc/hooks.cpp	function-static	static bool trace0 = TestEnv("COOP_DAMAGETRACE") != nil;
@@ -522,12 +592,43 @@
 1	gtavc-coop-asi/vc/hooks.cpp	multi-statement	if(p->GetPedState() == PED_DRIVING) p->SetDead(); else p->SetDie();
 1	gtavc-coop-asi/vc/hooks.cpp	multi-statement	static struct { int kind; CEntity *shooter; float range; int pellet, pellets; bool said; } shot;
 1	gtavc-coop-asi/vc/hooks.cpp	multi-statement	struct PtrNode { void *item; PtrNode *prev, *next; };
+1	gtavc-coop-asi/vc/hooks.cpp	raw-address	*(float *)ADDR_CCarCtrl_CarDensityMultiplier, total, mine, cap, maxCarsHere, *(int32 *)0x978D88, *(int32 *)0x978734,
+1	gtavc-coop-asi/vc/hooks.cpp	raw-address	CoopShotBegin(*(CEntity **)0x9B6E58);	// CWorld::pIgnoreEntity
+1	gtavc-coop-asi/vc/hooks.cpp	raw-address	const ColSlot &s = *(const ColSlot *)(**(char ***)0xA0D8B4 + (id - 7885)*0x30 + 8);	// 0xA0D8B4 CColStore's pool
+1	gtavc-coop-asi/vc/hooks.cpp	raw-address	copsHere = p && p->m_pWanted ? CCoop::CopCount(p->m_pWanted) : *(int32 *)0x94DDCC;	// CPopulation::ms_nNumCop
+1	gtavc-coop-asi/vc/hooks.cpp	raw-address	int32 &total = *(int32 *)0xA1029C, mine = 0;	// CCarCtrl::NumRandomCars
+1	gtavc-coop-asi/vc/hooks.cpp	raw-address	int32 &total = *(int32 *)0xA1069C, mine = 0, kept = 0;	// CPopulation::ms_nTotalPeds
+1	gtavc-coop-asi/vc/hooks.cpp	raw-address	keepArmy = KeepLaw(0x94EA94, 4);
+1	gtavc-coop-asi/vc/hooks.cpp	raw-address	keepFbi = KeepLaw(0x94EF08, 3);
+1	gtavc-coop-asi/vc/hooks.cpp	raw-address	keepSwat = KeepLaw(0x94EA1C, 2);
+1	gtavc-coop-asi/vc/hooks.cpp	raw-address	patch::Pointer(SITE_copsHere_pointer, 0x94DDCC, &copsHere);
+1	gtavc-coop-asi/vc/hooks.cpp	raw-address	patch::Pointer(SITE_keepArmy_pointer, 0x94EA94, &keepArmy);
+1	gtavc-coop-asi/vc/hooks.cpp	raw-address	patch::Pointer(SITE_keepFbi_pointer, 0x94EF08, &keepFbi);
+1	gtavc-coop-asi/vc/hooks.cpp	raw-address	return e == *(CEntity **)0x9B6E58 || (coopShotArea >= 0 && CoopShotPasses(e));
 1	gtavc-coop-asi/vc/hooks.cpp	shadow-side	bool guest = CCoop::PrepareGuestPad(v);
 1	gtavc-coop-asi/vc/own.cpp	function-static	static int offCount[10];
 1	gtavc-coop-asi/vc/own.cpp	function-static	static uint32 lastOk;
 1	gtavc-coop-asi/vc/own.cpp	function-static	static uint32 lastSeek[10];
 1	gtavc-coop-asi/vc/own.cpp	multi-statement	if(Prev(this)) Next(Prev(this)) = Next(this); else *list = Next(this);
 1	gtavc-coop-asi/vc/own.cpp	multi-statement	if(off > 1500 || off < -1500) offCount[station]++; else offCount[station] = 0;
+1	gtavc-coop-asi/vc/own.cpp	raw-address	((int32 *)0x94AF48)[n++] = index | (*(uint16 *)(0x945D30 + index * 0x34 + 0x24) << 16);
+1	gtavc-coop-asi/vc/own.cpp	raw-address	*(bool *)0xA10B37 = true;	// ms_wasCutsceneSkipped
+1	gtavc-coop-asi/vc/own.cpp	raw-address	*(bool *)0xA10B9C = true;
+1	gtavc-coop-asi/vc/own.cpp	raw-address	*(float *)0xA0D9CC = ((uint32 (__thiscall *)(void *))FN_CCamera_GetCutSceneFinishTime)((void *)ADDR_TheCamera) * 0.001f;
+1	gtavc-coop-asi/vc/own.cpp	raw-address	*(uint32 *)0x9787E0 = *(uint32 *)ADDR_CTimer_m_snTimeInMilliseconds;
+1	gtavc-coop-asi/vc/own.cpp	raw-address	CEntity **a = (CEntity **)0x938208;	// CTheScripts::InvisibilitySettingArray
+1	gtavc-coop-asi/vc/own.cpp	raw-address	CEntity **proj = (CEntity **)0x94B708;	// ms_apProjectile
+1	gtavc-coop-asi/vc/own.cpp	raw-address	char *a = (char *)0x811528;	// CTheScripts::ScriptSphereArray
+1	gtavc-coop-asi/vc/own.cpp	raw-address	char *s = (char *)0x811528 + (id & 0xFFFF) * 0x18;	// ScriptSphereArray: in use, index, id, centre, radius
+1	gtavc-coop-asi/vc/own.cpp	raw-address	if(*(bool *)0xA10AB2) CCoop::CutEvent(CUT_FINISH_CUTSCENE);	// ms_running
+1	gtavc-coop-asi/vc/own.cpp	raw-address	if(*(float *)0x97533C > 1.1f) return 0;	// CAR_LIGHTS_GREEN
+1	gtavc-coop-asi/vc/own.cpp	raw-address	if(*(float *)0x97533C > 1.1f) return 0;	// CWeather::Wind
+1	gtavc-coop-asi/vc/own.cpp	raw-address	if(c.y + radius < *(float *)0x978534 || c.y - radius > *(float *)0xA10678) return false;
+1	gtavc-coop-asi/vc/own.cpp	raw-address	int16 &n = *(int16 *)0xA10A4A;
+1	gtavc-coop-asi/vc/own.cpp	raw-address	static float RadarRange(void) { return *(float *)0x974BEC; }	// CRadar::m_radarRange
+1	gtavc-coop-asi/vc/own.cpp	raw-address	static void *const sampleMgr = (void *)0x983B90;	// data, used at 0x5D90D0
+1	gtavc-coop-asi/vc/own.cpp	raw-address	void CCredits::Stop(void) { *(bool *)0xA10B9C = false; }	// data, used by CGame::Initialise
+1	gtavc-coop-asi/vc/own.cpp	raw-address	} t[] = { { 0, 0 }, { 0x97F2EC, 1 }, { 0x9B5F2C, 1 }, { 0x978DB4, 2 }, { 0x975218, 1 }, { 0xA1073C, 2 }, { 0xA0DAC8, 1 } };
 1	gtavc-coop-asi/vc/own.cpp	time-compare	if(now - lastOk > 5000){
 1	gtavc-coop-asi/vc/own.cpp	time-compare	if(offCount[station] < 2 || (lastSeek[station] && now - lastSeek[station] <= 15000)) return;
 1	gtavc-coop-asi/vc/own.cpp	unbounded-text	strcpy(out, &AsiAt<char>(this, 0x23));
@@ -537,6 +638,7 @@
 1	gtavc-coop-asi/vc/script.cpp	multi-statement	if(a[0] == 2) *(int32 *)&CTheScripts::ScriptSpace[idx] = v[i]; else if(a[0] == 3) *(int32 *)((char *)s + 0x30 + idx * 4) = v[i];
 1	gtavc-coop-asi/vc/script.cpp	multi-statement	if(skip) s->m_nIp = ip; else r = run(s);
 1	gtavc-coop-asi/vc/script.cpp	multi-statement	struct Cmd { uint16 op; uint8 n, key; };	// n arguments; key: an 8-byte name stands 1 = before them, 2 = after them
+1	gtavc-coop-asi/vc/script.cpp	raw-address	mov byte ptr ds:[0xA10B37], 1	// data, used by CCutsceneMgr::LoadCutsceneData
 1	gtavc-coop-asi/vc/sync.cpp	function-static	static CPed *kept[160];
 1	gtavc-coop-asi/vc/sync.cpp	function-static	static CPed *spared[COOP_SPARED_MAX];
 1	gtavc-coop-asi/vc/sync.cpp	function-static	static bool guestPedsLoaded[16];
@@ -552,11 +654,53 @@
 1	gtavc-coop-asi/vc/sync.cpp	multi-statement	{ GlassWas w = GlassBefore(e); glassBullet(e, x, y, z); GlassAfter(e, w, CVector(x, y, z)); }
 1	gtavc-coop-asi/vc/sync.cpp	multi-statement	{ GlassWas w = GlassBefore(e); glassColl(e, amount, sx, sy, sz, px, py, pz, expl); GlassAfter(e, w, CVector(px, py, pz)); }
 1	gtavc-coop-asi/vc/sync.cpp	multi-statement	{ GlassWas w = GlassBefore(e); glassSoft(e, amount); GlassAfter(e, w, e->GetPosition()); }
+1	gtavc-coop-asi/vc/sync.cpp	raw-address	((void (__cdecl *)(wchar *, bool, bool))FN_CHud_SetHelpMessage)(((wchar *(__thiscall *)(void *, const char *))FN_CText_Get)((void *)0x94B220,
+1	gtavc-coop-asi/vc/sync.cpp	raw-address	((void (__thiscall *)(void *, const CRect &, const CRGBA &))FN_CSprite2d_Draw_rect_rgba)((void *)(0xA10744 + 64*4), r, white);
+1	gtavc-coop-asi/vc/sync.cpp	raw-address	*const since = (int32 *)0x97F2E8;
+1	gtavc-coop-asi/vc/sync.cpp	raw-address	SC_DEST = *(CVector *)0x94DD94;
+1	gtavc-coop-asi/vc/sync.cpp	raw-address	SC_DESTO = *(float *)0xA0D378;
+1	gtavc-coop-asi/vc/sync.cpp	raw-address	SC_START = ((CVector *)0x812138)[best];
+2	gtavc-coop-asi/vc/sync.cpp	raw-address	char *kb = (char *)0xA10942;	// CPad::KeyBoardCheatString
+1	gtavc-coop-asi/vc/sync.cpp	raw-address	char *kb = (char *)0xA10942;	// CPad::KeyBoardCheatString as it was when the chat opened: newest first, the chat's key in front
+1	gtavc-coop-asi/vc/sync.cpp	raw-address	cmp byte ptr ds:[0xA10B1E], 0	// CStreaming::ms_disableStreaming
+1	gtavc-coop-asi/vc/sync.cpp	raw-address	float d = (((CVector *)0x812138)[i] - at).Magnitude();
+1	gtavc-coop-asi/vc/sync.cpp	raw-address	for(int i = 0; i < *(int32 *)0x978710; i++){
+1	gtavc-coop-asi/vc/sync.cpp	raw-address	if(h < CClock::GetHours()) (*(int32 *)0x97F1F4)--;	// CStats::DaysPassed
+1	gtavc-coop-asi/vc/sync.cpp	raw-address	int32 *const people = (int32 *)0x978794, *const types = (int32 *)0x94DB64, *const heads = (int32 *)0x9B6E38,
+1	gtavc-coop-asi/vc/sync.cpp	raw-address	uint32 &viceLast = *(uint32 *)0x9751A8, now = *(uint32 *)ADDR_CTimer_m_snTimeInMilliseconds;
+1	gtavc-coop-asi/vc/sync.cpp	raw-address	zoneOk = !*(bool *)0xA10B1E && !*(bool *)0xA10B63 && *(int32 *)0x975354 < 5 && !*(bool *)0xA10B41 && *(uint8 *)0xA10AF6 != 1
 2	gtavc-coop-asi/vc/sync.cpp	time-compare	if(now - said > 1000){
 1	gtavc-coop-asi/vc/ui.cpp	function-static	static bool tried;
 1	gtavc-coop-asi/vc/ui.cpp	multi-statement	struct MenuPage { char name[8]; int8 prev, parent; MenuRow row[12]; };
 1	gtavc-coop-asi/vc/ui.cpp	multi-statement	struct MenuRow { int16 action; char name[8]; int8 slot, target; uint16 x, y; uint8 align, pad; };
+1	gtavc-coop-asi/vc/ui.cpp	raw-address	*(int *)(0x9B491C + 0xFF8 + a * 32 + 8));
+1	gtavc-coop-asi/vc/ui.cpp	raw-address	AsiAt<int16>(pad, 0x6C), AsiAt<int16>(pad, 0x6E), *(uint8 *)0xA10AF3, *(uint8 *)0xA10AE4,
 1	gtavc-coop-asi/vc/ui.cpp	raw-address	SwitchFn sw = (SwitchFn)patch::Redirect(0x4983EF);	// CMenuManager::SwitchToNewScreen (sdk CMenuManager.cpp:32)
+1	gtavc-coop-asi/vc/ui.cpp	raw-address	char c = ((char *)0x9B5800)[i];
+1	gtavc-coop-asi/vc/ui.cpp	raw-address	for(int a = 0; a < 12; a++) snprintf(keys + strlen(keys), sizeof(keys) - strlen(keys), " %d/%d", *(int *)(0x9B491C + 0xFF8 + a * 32),
+1	gtavc-coop-asi/vc/ui.cpp	raw-address	for(int i = 0; i < 10; i++) ((float *)0x862460)[i] = 0;	// CStats::FavoriteRadioStationList
+1	gtavc-coop-asi/vc/ui.cpp	raw-address	static const uintptr_t A_MOUSESTATE = 0x94D788;	// CPad::NewMouseControllerState: buttons, then x and y at +8
+1	gtavc-coop-asi/vc/ui.cpp	raw-address	void *dma = (void *)0xA10B8A, *menu = (void *)ADDR_FrontEndMenuManager;	// 0xA10B8A DMAudio; 0x869630 FrontEndMenuManager
 1	gtavc-coop-asi/vc/ui.cpp	unbounded-text	strcpy(c.name, "CO_MENU");
 1	gtavc-coop-asi/vc/ui.cpp	unbounded-text	strcpy(c.row[i].name, rows[i]);
 1	gtavc-coop-asi/vc/ui.cpp	unbounded-text	strcpy(dot, ".ini");
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	&& CCoop::GarageMessage((const char *)0x944090, *(int16 *)0x974BDC, (uint16)(en2 - st2), *(int16 *)0x975358)){
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	*(int32 *)0x974BDC = n1;
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	*(int32 *)0x975358 = n2;
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	*(uint32 *)0x9787E8 = st;
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	*(uint32 *)0x9B5F18 = en;
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	bool *io = (bool *)0x983A0C, mine[300];
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	en = *(uint32 *)0x9B5F18;
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	fcomp dword ptr ds:[0x9787D8]	// CWeather::InterpolationValue
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	fld dword ptr ds:[0x9787D8]	// CWeather::InterpolationValue
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	if((st2 != st || en2 != en || memcmp(id, (void *)0x944090, 8))
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	memcpy((void *)0x944090, id, 8);
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	memcpy(id, (void *)0x944090, 8);
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	mov dword ptr ds:[0x9B6A88], eax	// CCarCtrl::LastTimeLawEnforcerCreated
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	mov eax, dword ptr ds:[0x974B2C]	// CTimer::m_snTimeInMilliseconds
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	n1 = *(int32 *)0x974BDC;
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	n2 = *(int32 *)0x975358;
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	st = *(uint32 *)0x9787E8;
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	static CGarage *const aGarages = (CGarage *)0x812668;	// CGarages::aGarages, 0xA8 each
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	uint32 &last = *(uint32 *)(0x94AE0C + 0x170 * *(uint8 *)ADDR_CWorld_PlayerInFocus), now = *(uint32 *)ADDR_CTimer_m_snTimeInMilliseconds;
+1	gtavc-coop-asi/vc/veh.cpp	raw-address	uint32 st2 = *(uint32 *)0x9787E8, en2 = *(uint32 *)0x9B5F18;
