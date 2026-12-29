@@ -120,10 +120,10 @@ RE_UNBOUNDED_TEXT = re.compile(r'(?<![\w.])(sprintf|strcpy|strcat)\s*\(')
 RE_RAW_ADDRESS = re.compile(r'\b0x(?!(?:00)?7FFFFF\b)(?:00)?[4-9A-C][0-9A-F]{5}\b', re.I)
 RE_PATCH_SITE = re.compile(r'\bpatch::(Hook|Call|CallAt|Jump|Pointer|Retake)\s*\(')
 # AsiAt<T>(object, <an offset with a number in it>)
-RE_ASI_AT = re.compile(r'\b(?:AsiAt|MMf)<')
+RE_ASI_AT = re.compile(r'\bAsiAt<')
 RE_NUMBER = re.compile(r'(?<![\w.])(?:0x[0-9A-Fa-f]+|\d+)\b(?!\.)')
 # (char *)object + 0x10, (uint8 *)object + i*0x34, ((uint8 *)object)[0x5F]: an object walked in bytes
-RE_BYTE_POINTER = re.compile(r'\((?:const\s+)?(?:char|int8|uint8|uint8_t|unsigned char|BYTE)\s*\*\)\s*(?:\((?:[^()]|\([^()]*\))*\)|[\w:]+(?:(?:->|\.)\w+|\[[^\]]*\])*)')
+RE_BYTE_POINTER = re.compile(r'\((?:const\s+)?(?:char|int8|uint8|uint8_t|unsigned char|BYTE)\s*\*\)\s*&?(?:\((?:[^()]|\([^()]*\))*\)|[\w:]+(?:(?:->|\.)\w+|\[[^\]]*\])*)')
 RE_BYTE_STEP = re.compile(r'\s*\+\s*(?:\w+\s*\*\s*)?(?:0x[0-9A-Fa-f]+|\d+)\b|\)\s*\[\s*(?:0x[0-9A-Fa-f]+|\d+)\s*\]')
 # ((ret (__thiscall *)(args))FN_X)(...), ((SomeFn)FN_X)(...), AsiFn<...>(FN_X)(...): not a hook's original, which is kept, nor a call through a pointer
 EXE_PLACE = r'(?:A3\s*\(\s*|EXE_AT\s*\(\s*|\(\s*)?(?:FN_\w+|ADDR_\w+|SITE_\w+|0x[0-9A-Fa-f]{6,8}\b)[^;()]*\)*'
