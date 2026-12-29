@@ -89,7 +89,7 @@ WireLimitRead(void)
 	return v;
 }
 
-// read again at each OpenSocket (a host or join): a value changed in the menu's SETTINGS page counts from the next link
+// read again at each OpenSocket (a host or join): a value changed in the menu (NET MTU) counts from the next link
 static int wireLimit;
 int
 WireLimit(void)

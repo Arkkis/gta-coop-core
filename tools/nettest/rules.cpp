@@ -180,10 +180,7 @@ TestSpecialSlots(void)
 static bool
 TestPickupList(void)
 {
-	float d2[60];
-	for(int i = 0; i < 60; i++) d2[i] = (float)(i % 30) * (float)(i % 30);	// pickups_full_list: 60 listed out to 29 m
-	float reach = CoopFullListReach(d2, 60, 10.0f);
-	CHECK(fabsf(reach - 19.0f) < 0.01f, "reach %.2f, not 19", reach);
+	float reach = 19.0f;	// pickups_full_list: a cut list out to 29 m, less the 10 m margin
 	CHECK(CoopPickupGone(true, reach, 6.0f*6.0f, 90.0f*90.0f, 180.0f), "the uzi 6 m from the host, left out of a full list: not gone");
 	CHECK(!CoopPickupGone(true, reach, 25.0f*25.0f, 90.0f*90.0f, 180.0f), "one past the full list's reach called gone");
 	CHECK(!CoopPickupGone(true, -1.0f, 1.0f, 1.0f, 180.0f), "a full list with no reach called one gone");

@@ -37,6 +37,10 @@ void *Hook(uintptr_t fn, const void *to, size_t len, int most = 8);
 // A call site we pointed at `to` early (in DllMain) that a mod loaded after us pointed elsewhere, its hook calling the original
 // and not ours: point it at `to` again and return where it led (their hook: ours then calls it). 0 if it still leads to `to`.
 uintptr_t Retake(uintptr_t at, const void *to);
+// An entry of ours chained onto a mod whose hook takes itself out, calls the original and writes itself back on every call (ZMenu):
+// that cuts ours out from the first call on. So our hook asks `Leads` before it calls what it hooked and, if true, calls `Again` after.
+bool Leads(uintptr_t fn, const void *to);	// the entry is our jump to `to`
+void Again(uintptr_t fn, const void *to);	// it is written again if it is not there any more
 // Log every site we wrote whose bytes another mod changed since (one loaded after us); returns how many. Said once per site.
 int Audit(void);
 // Where a call to `fn` goes now: the hook when Hook took fn at its callers (the entry still being the original's, a call of ours

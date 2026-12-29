@@ -1469,7 +1469,7 @@ FillNpcCrew(CVehicle *v, NpcCrew &c)
 			}
 		}
 		if(k < COOP_ENTRY_SEATS) continue;
-		c.occ[k - COOP_ENTRY_SEATS] = o ? o->GetModelIndex() : -1;
+		c.occ[k - COOP_ENTRY_SEATS] = o ? WireModelOf(o) : -1;
 		c.occId[k - COOP_ENTRY_SEATS] = o ? CPools::GetPedRef(o) : -1;
 		c.occState[k - COOP_ENTRY_SEATS] = o ? (o->m_nPedState & OCC_STATE_MASK) | (CoopOccShielded(o) ? OCC_SHIELD : 0) : 0;
 		if(o && FindOwnedPed(o)) c.occOwned |= 1 << (k - COOP_ENTRY_SEATS);

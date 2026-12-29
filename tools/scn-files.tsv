@@ -33,6 +33,7 @@ core/shared/coop_vehgun.cpp	avatar cars shots
 core/shared/coop_revive.cpp	avatar script
 core/shared/coop_chat.cpp	avatar
 core/shared/coop_tag.cpp	avatar
+core/shared/coop_settings.cpp	ui
 core/shared/coop_script_car.cpp	peds cars script jobs
 core/shared/coop_mirror.cpp	peds cars world
 core/shared/coop_doors.cpp	peds cars world

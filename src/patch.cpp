@@ -340,6 +340,16 @@ uintptr_t Retake(uintptr_t at, const void *to)
 	return Call(at, to);
 }
 
+bool Leads(uintptr_t fn, const void *to) { return *(const uint8_t *)fn == 0xE9 && RelTarget(fn) == (uintptr_t)to; }
+
+void Again(uintptr_t fn, const void *to)
+{
+	if(Leads(fn, to)) return;
+	uint8_t code[5];
+	Rel32(code, fn, 0xE9, to);
+	Write(fn, code, 5);
+}
+
 // trampolines share 64 KB blocks: VirtualAlloc reserves whole 64 KB of address space per call, however few bytes are asked
 static uint8_t *trampBlock;
 static size_t trampUsed;

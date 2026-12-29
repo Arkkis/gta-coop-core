@@ -315,25 +315,13 @@ ShowListedPickup(const WorldPick &e, bool *matched, uint32 nowMs)
 // guest: pickups this game has but the host's list no longer has (taken or timed out there) are removed; a full list counts only within
 // its reach
 static void
-RemoveUnlistedPickups(const WorldPick *pk, int n, const bool *matched)
+RemoveUnlistedPickups(int cutRange, const bool *matched)
 {
 	CVector me = FindPlayerPed()->GetPosition(), other(remote.x, remote.y, remote.z);
-	bool full = n >= COOP_PICK_PER_PACKET;
-	// a full list holds the host's nearest to either player (SendPickups): one here nearer than its farthest entry, by a margin for the two
-	// positions each side measured from, would have been listed: it is gone there (with the cap reached the pass below is skipped, and a
-	// taken pickup would stay collectable)
-	float fullCut = -1.0f;
-	if(full){
-		float d2[COOP_PICK_PER_PACKET];
-		int nd = 0;
-		for(int i = 0; i < n && nd < COOP_PICK_PER_PACKET; i++){
-			WorldPick e;
-			memcpy(&e, &pk[i], sizeof(e));
-			CVector pos(e.x, e.y, e.z);
-			d2[nd++] = Min((pos - me).MagnitudeSqr(), (pos - other).MagnitudeSqr());
-		}
-		fullCut = CoopFullListReach(d2, nd, 10.0f);
-	}
+	bool full = cutRange != 0;
+	// a cut list (too many for the list or for one datagram) holds the host's nearest to either player (SendPickups), out to cutRange: one here
+	// nearer than that, by a margin for the two positions each side measured from, would have been listed: it is gone there
+	float fullCut = cutRange - 10.0f;
 	// a full list is cut by distance: what it left out past its farthest entry is not gone (a gunfight's drops vanished and came back)
 	for(int k = 0; k < NUMPICKUPS && (!full || fullCut > 0.0f); k++){
 		CPickup &g = CPickups::aPickUps[k];
@@ -387,7 +375,7 @@ HandlePickPacket(const uint8 *buf, int n)
 		ShowListedPickup(e, matched, nowMs);
 	}
 	for(int k = 0; k < NUMPICKUPS; k++) if(IsOwnPick(guestOwnPick, k)) matched[k] = true;	// not the host's: kept
-	RemoveUnlistedPickups(pk, h.n, matched);
+	RemoveUnlistedPickups(h.cutRange, matched);
 	SnapshotPickups();
 }
 
@@ -1188,7 +1176,7 @@ PartialFilter(WorldObj *objs, int no, uint32 nowMs)
 	int kept = 0;
 	for(int i = 0; i < no; i++){
 		WorldObj &e = objs[i];
-		WorldSent &l = host.link.worldSent[CoopHandleSlot(e.id) & (COOP_POOL_SLOTS-1)];
+		WorldSent &l = host.link.worldSent[CoopHandleSlot(e.id) & (COOP_OBJECT_SLOTS-1)];
 		if(l.used && (int32)(nowMs - l.at) < COOP_WORLD_MINGAP) continue;
 		bool diff = !l.used || l.model != e.model || ((l.flags ^ e.flags) & ~WOF_FAR) || PoseDiffers(e, l);
 		if(diff && coopAudit){
@@ -1214,7 +1202,7 @@ RememberSent(const WorldObj *objs, int no, uint32 nowMs)
 {
 for(int i = 0; i < no; i++){	// remember what goes out
 	const WorldObj &e = objs[i];
-	WorldSent &l = host.link.worldSent[CoopHandleSlot(e.id) & (COOP_POOL_SLOTS-1)];
+	WorldSent &l = host.link.worldSent[CoopHandleSlot(e.id) & (COOP_OBJECT_SLOTS-1)];
 	l.used = true;
 	l.model = e.model;
 	l.flags = e.flags;
@@ -1362,7 +1350,7 @@ SendBreakables(bool full)
 	CObjectPool *op = CPools::GetObjectPool();
 	for(int i = 0; i < op->GetSize(); i++){
 		CObject *o = op->GetSlot(i);
-		uint32 &sentAt = host.link.brkSent[i & (COOP_POOL_SLOTS-1)].at;
+		uint32 &sentAt = host.link.brkSent[i & (COOP_OBJECT_SLOTS-1)].at;
 		uint32 wasSentAt = sentAt;
 		sentAt = 0;	// out of the list, unless it gets past these: back in it, it goes at once
 		if(!o || o->ObjectCreatedBy != GAME_OBJECT) continue;
@@ -1380,7 +1368,7 @@ SendBreakables(bool full)
 			if(d >= entD[at]) continue;
 		}else n++;
 		entD[at] = d;
-		entSlot[at] = i & (COOP_POOL_SLOTS-1);
+		entSlot[at] = i & (COOP_OBJECT_SLOTS-1);
 		BrkEntry &e = ent[at];
 		e.model = o->GetModelIndex();
 		e.flags = glass

@@ -1114,11 +1114,19 @@ CCoop::ClothesPickup(void *s, bool byGuest)
 	host.clothesBy = byGuest ? 2 : 1;
 	if(host.clothesScript) printf("[COOP] clothes pickup taken by the %s: its outfit only\n", byGuest ? "guest" : "host");	// always on
 }
+// another mod's own script object (a trainer runs single commands through one): the game's scripts run from the active list
+static bool
+IsModScript(void *s)
+{
+	for(CRunningScript *a = CTheScripts::pActiveScripts; a; a = a->GetNext()) if(a == s) return false;
+	return s != nil;
+}
 const char *
 CCoop::PickedOutfit(void *s, const char *name, bool forGuest)
 {
 	char *picked = forGuest ? host.guestPicked : host.hostPicked;
 	int by = ClothesFor(s);
+	if(by && s != host.clothesScript) return name;	// a mod's pick is no clothes pickup: nothing to go back to
 	if(by){
 		if((by == 2) == forGuest) strncpy(picked, name, sizeof(host.guestPicked) - 1);
 		return name;
@@ -1128,7 +1136,13 @@ CCoop::PickedOutfit(void *s, const char *name, bool forGuest)
 	printf("[COOP] the mission dresses the %s in plain clothes: %s, the outfit it picked up\n", forGuest ? "guest" : "host", picked);
 	return picked;
 }
-int CCoop::ClothesFor(void *s) { return s && s == host.clothesScript && IsHostLinked() ? host.clothesBy : 0; }
+int
+CCoop::ClothesFor(void *s)
+{
+	if(!s || !IsHostLinked()) return 0;
+	if(s == host.clothesScript) return host.clothesBy;
+	return IsModScript(s) ? 1 : 0;	// the host's own change by a mod, no mission's
+}
 // the pickups script is a mission script: its next text ("Clean Clothes!!") still goes to the taker alone
 void
 CCoop::ClothesDone(void *s)

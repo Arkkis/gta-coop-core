@@ -34,6 +34,38 @@ CCoop::SkinWornIn(const char *outfitName)
 	if(!IsSkinModel(CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName())) return -1;
 	return CGeneral::faststricmp(outfit, outfitName) == 0;
 }
+// Another mod can put the player in another ped model altogether (a trainer's model list): its name, nil while the player wears its own.
+// The packets take the name when it fits; `outfit` stays the script's
+static const char *
+OtherPedWorn(void)
+{
+	CPed *me = FindPlayerPed();
+	int m = me ? me->GetModelIndex() : -1;
+	if(m < 0 || m >= MODELINFOSIZE || IsAvatarModel(m)) return nil;
+	CBaseModelInfo *mi = CModelInfo::GetModelInfo(m);
+	if(!mi || mi->GetModelType() != MITYPE_PED) return nil;
+	const char *name = mi->GetModelName();
+	return name[0] && strlen(name) < sizeof(remote.outfit) ? name : nil;
+}
+static char sentPed[sizeof(remote.outfit)];	// the ped model last sent for an outfit, "": the player wears its own
+// a picked ped's name too long for the packets' outfit goes as the skin (kentpaul, III's prostitute2)
+static bool LongPed(const char *name) { return strlen(name) >= sizeof(remote.outfit); }
+const char *
+SentOutfit(void)
+{
+	const char *ped = OtherPedWorn();
+	if(ped && CGeneral::faststricmp(ped, sentPed)) printf("[COOP] player wears ped model %s: the other player sees it\n", ped);
+	snprintf(sentPed, sizeof(sentPed), "%s", ped ? ped : "");
+	for(char *c = sentPed; *c; c++) *c = tolower(*c);
+	if(ped) return sentPed;
+	return MyPed() && !LongPed(MyPed()) ? MyPed() : LocalOutfit();
+}
+const char *
+SentSkin(void)
+{
+	if(OtherPedWorn()) return "player";
+	return MyPed() && LongPed(MyPed()) ? MyPed() : LocalSkin();
+}
 // The outfit is the model the player wears, not only what a script asked for. Another mod can load the player another
 // outfit itself (a player randomizer: each game would show both players in its own pick)
 void
@@ -61,6 +93,8 @@ PluginAvatarModel(const char *name)
 // a mission's outfit change: the guest's packets say so a round trip later
 static const char *RemoteOutfit(void) {
 	if(extraModel[0]) return extraModel;
+	if(LongPed(remote.skin) && IsGamePed(remote.skin)) return remote.skin;	// first: the outfit beside it can be a ped's name too (III's playerp)
+	if(IsGamePed(remote.outfit)) return remote.outfit;	// the guest's pick stays on whatever the mission asks for
 	if(isHost && host.link.guestOutfitAt && (int32)(NowMs() - host.link.guestOutfitAt) < 1500) return host.link.guestOutfit;
 	return remote.outfit[0] ? remote.outfit : "player";
 }
@@ -103,6 +137,21 @@ ClaimAvatarModel(void)
 	return true;
 }
 
+// the streaming entry of the ped model of that name (a street ped's: not in the special models' directory), nil when no player can
+// wear it: no such ped here, its textures under another name, or no directory entry free
+CStreamingInfo *
+StreetPedModel(const char *name)
+{
+	CDirectory *dir = CStreaming::ms_pExtraObjectsDir;
+	if(dir->numEntries >= dir->maxEntries || CTxdStore::FindTxdSlot(name) == -1) return nil;
+	for(int i = 0; i < MODELINFOSIZE; i++){
+		CBaseModelInfo *mi = CModelInfo::GetModelInfo(i);
+		if(!mi || IsAvatarModel(i) || mi->GetModelType() != MITYPE_PED || CGeneral::faststricmp(name, mi->GetModelName())) continue;
+		if(CStreaming::Info(i).cdSize) return &CStreaming::Info(i);
+	}
+	return nil;
+}
+
 static char missingOutfit[24];	// the other player's outfit last found missing here (logged once)
 static char heldOutfit[24];	// the outfit a seated avatar waits to put on (logged once)
 int
@@ -119,15 +168,19 @@ AvatarModel(void)
 	if(!CGeneral::faststricmp(want, CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName()) && !SkinPending()) return COOP_MODEL_PLAYER;
 	// no such outfit here (a skin without its folder on this machine): the game's own model, "player" (a special model when skins are
 	// loaded, coop_skins.cpp)
-	if(!HaveSpecial(want)){
+	CBaseModelInfo *worn = COOP_MODEL_COOPAVATAR == COOP_MODEL_PLAYER ? nil : CModelInfo::GetModelInfo(COOP_MODEL_COOPAVATAR);
+	CStreamingInfo *street = nil;
+	bool have = HaveSpecial(want) || (worn && !CGeneral::faststricmp(want, worn->GetModelName())) || (street = StreetPedModel(want)) != nil;
+	if(!have){
 		if(CGeneral::faststricmp(want, missingOutfit)){
 			snprintf(missingOutfit, sizeof(missingOutfit), "%s", want);
 			printf("[COOP] avatar model: no %s here, the game's own model\n", want);
 		}
 		want = "player";
+		have = HaveSpecial(want);
 	}
 	// III's plain "player" is MI_PLAYER's own when no skin added it: the player's own model
-	if(!HaveSpecial(want)) return COOP_MODEL_PLAYER;
+	if(!have) return COOP_MODEL_PLAYER;
 	if(!ClaimAvatarModel()) return COOP_MODEL_PLAYER;
 	CPedModelInfo *mi = (CPedModelInfo*)CModelInfo::GetModelInfo(COOP_MODEL_COOPAVATAR);
 	if(CGeneral::faststrcmp(mi->GetModelName(), want)){
@@ -150,7 +203,12 @@ AvatarModel(void)
 		mi->m_pedStatType = pm->m_pedStatType;
 		mi->m_carsCanDrive = pm->m_carsCanDrive;
 		if(!mi->GetColModel()) mi->SetColModel(pm->GetColModel());	// peds share one (CTempColModels::ms_colModelPed1)
+		// a street ped's model is in the special models' directory for this request alone
+		CDirectory *dir = CStreaming::ms_pExtraObjectsDir;
+		int32 entries = dir->numEntries;
+		if(street) AddSpecial(want, street->cdPosn, street->cdSize);
 		CStreaming::RequestSpecialModel(COOP_MODEL_COOPAVATAR, want, STREAMFLAGS_DONT_REMOVE | STREAMFLAGS_DEPENDENCY);
+		dir->numEntries = entries;
 	}
 	return COOP_MODEL_COOPAVATAR;
 }
@@ -166,7 +224,8 @@ int
 WireModelOf(CPed *p)
 {
 	int m = p->GetModelIndex();
-	if(p == proxy || p->IsPlayer()) return m;
+	if(p == proxy) return m;
+	if(p->IsPlayer()) return COOP_MODEL_PLAYER;	// in another mod's ped model too: the packets name it (SentOutfit)
 	return m == COOP_MODEL_COOPAVATAR || m == COOP_MODEL_PLAYER ? COOP_MODEL_MALE01 : m;
 }
 
@@ -212,9 +271,9 @@ static bool
 WearsHero(bool guest)
 {
 	bool mine = guest == CCoop::IsGuest();
-	const char *skin = mine ? LocalSkin() : remote.skin;
+	const char *skin = mine ? SentSkin() : remote.skin;
 	if(skin[0] && CGeneral::faststricmp(skin, "player")) return false;
-	return GameIsHeroOutfit(mine ? LocalOutfit() : RemoteOutfit());
+	return GameIsHeroOutfit(mine ? SentOutfit() : RemoteOutfit());
 }
 bool
 CCoop::CutsceneLeadIsGuest(bool byGuest)
@@ -228,7 +287,7 @@ CCoop::CutsceneLeadOutfit(void)
 	if(IsGuest()) return "";
 	if(!IsHostLinked() || !haveRemote) return nil;
 	if(CutsceneLeadIsGuest(false)) return RemoteOutfit();
-	return LocalSkin()[0] && CGeneral::faststricmp(LocalSkin(), "player") ? LocalOutfit() : nil;	// a skin's model name is no outfit's
+	return MyModel() ? LocalOutfit() : nil;	// a skin's or a ped's model name is no outfit's
 }
 int
 CCoop::CutscenePlayerModel(int modelId, bool byGuest)
@@ -281,6 +340,9 @@ DressAvatar(void)
 	TrackPlayerModel();
 	DropAvatarLookalikes();
 	int avModel = proxy ? AvatarModel() : COOP_MODEL_PLAYER;
+	// nobody here wears the player's own model while this player wears another ped's: the streaming may drop it, the avatar needs it
+	if(OtherPedWorn() && !CStreaming::HasModelLoaded(COOP_MODEL_PLAYER))
+		CStreaming::RequestModel(COOP_MODEL_PLAYER, STREAMFLAGS_DONT_REMOVE | STREAMFLAGS_DEPENDENCY);
 	RwObject *skin = CModelInfo::GetModelInfo(avModel)->GetRwObject();
 	// its model is gone and nothing else asks for it back
 	if(proxy && !proxy->m_rwObject && !skin && !CStreaming::HasModelLoaded(avModel)){

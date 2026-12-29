@@ -58,7 +58,7 @@ public:
 	static const char *KeyName(int which);	// "F9", "V": for the HUD lines
 	static void Disconnect(void);	// pause menu > CO-OP > DISCONNECT: the link ends here and nothing rejoins or hosts again by itself
 	static void MenuKey(int fkey);	// pause menu: as if F9 (8), F10 (9) or F11 (10) were pressed in the running game
-	// co-op switched off by the player (the CO-OP page's CO-OP: ON/OFF row, the ini's [ui] coop=off): no co-op HUD, the co-op keys do
+	// co-op switched off by the player (the CO-OP: ON/OFF row, the ini's [ui] coop=off): no co-op HUD, the co-op keys do
 	// nothing. A menu choice to host or join switches it on again
 	static bool off;	// style-ok: function-static, a class member
 	static void SetOff(bool off);	// saved in the ini; switching off ends a link or a host/join in progress first
@@ -66,7 +66,7 @@ public:
 	// the same key is dropped as a version mismatch (the host linked with the first packet whose version matched, so anyone who found the
 	// port was the guest)
 	static char key[32];
-	// the CO-OP page's FRAME RATE row: 0 = 30 fps (the default), 1 = 60 fps (the host's choice; the guest follows while linked). Saved in
+	// the FRAME RATE row: 0 = 30 fps (the default), 1 = 60 fps (the host's choice; the guest follows while linked). Saved in
 	// the plugin's .ini as [coop] fps=30|60, read at the first frame
 	static int8 fpsSetting;
 	static int CoopFps(void) { return fpsSetting ? COOP_FPS_HIGH : COOP_FPS_LOW; }
@@ -94,6 +94,15 @@ public:
 	static void NameMenuPick(void);
 	static bool NameTyping(void);	// the keys are the name's: the menu and the cheats take none
 	static void NameMenuFrame(bool rowShown);	// every menu frame, after the menu's own; false: its page is gone, the typing stops
+	// the CO-OP page's sub-menus (coop_settings.cpp): PLAYER, GAME, KEYS, NETWORK AND UPDATES, their rows by their names in the menu table
+	static const char *SettingsPage(int i);	// the i-th sub-menu's name; nil: no more
+	static const char *SettingsPageRow(const char *page, int i);	// its i-th row; nil: no more
+	static void ReadKeys(void);	// the ini's [keys]
+	static void SettingsMenuLoad(void);	// the page was entered: the values as the ini has them
+	static const char *SettingsMenuText(const char *row);	// nil: not one of its rows
+	static void SettingsMenuPick(const char *row);
+	static bool SettingsTyping(void);	// a key row waits for its key: the menu takes none
+	static void SettingsMenuFrame(bool rowShown);	// every menu frame, after the menu's own; false: the page is gone, nothing waits
 	static int frameCap;	// the framerate co-op holds this game at (the setting; a linked guest: the host's), 0 = this game's own limiter and cap
 	static int FrameCap(void) { return frameCap; }
 	static void FramerateLock(void);	// each frame: FrameCap() from the setting (Process does it; a plugin that caps the main menu calls it there)
@@ -198,7 +207,9 @@ public:
 	// CStreaming::RequestSpecialModel(MI_PLAYER, name): the outfit the script asked for kept, and the model the player wears in it
 	static const char *PlayerModelName(const char *name);
 	static const unsigned short *SkinMenuText(void);	// the CO-OP menu's PLAYER row: "PLAYER: <SKIN>"
-	static void SkinMenuNext(void);	// that row clicked: the next skin folder (kept in coopplayer.txt)
+	static void PlayerModelAsked(void);	// after that request: the street ped's directory entry it needed is out again
+	static void SkinMenuPick(void);	// that row picked: the next skin or ped (kept in coopplayer.txt)
+	static void SkinMenuFrame(bool onRow);	// every menu frame; onRow: it is the highlighted row, left and right change the player
 	static int VoiceOf(class CEntity *e);	// the skin whose voice that speaker's player lines use: 0 the game's own
 	// that skin's line for the sample into *buf (grown to *cap): its bytes, -1 when the skin has no such line
 	static int32 VoiceRead(int voice, uint32 sample, void **buf, uint32 *cap);
@@ -383,7 +394,7 @@ public:
 	static bool ApplyingGuestHit(void);	// host: the damage being done right now is the guest's
 	static void OnGameSaved(void);	// host: the game was saved; the guest saves its own profile
 	static void BeforeGameSave(void);	// a save is about to be written: co-op's own radar blip stays out of it
-	static void SkinOffForSave(bool off);	// VC: the player's model name around a save (the outfit's, not a skin's)
+	static void SkinOffForSave(bool off);	// the player's model name around a save (the outfit's, not a skin's)
 	// a linked guest writes no game save and loads no saved game, whoever asks (what: "a game save", who: the caller when known):
 	// true = refused (logged, rate-limited, and said on screen). The guest's co-op profile is no game save
 	// (save: a game save, also refused after a link while the world is still the host's copy)
@@ -654,7 +665,8 @@ public:
 	// VC: the local player's blow landed (the exe's one-off blow sound at a position): EV_GAME 6, played on the other game's copy
 	static void MeleeBlow(const class CVector &at, float radius);
 	// VC: a pickup's collect sound (the hidden package's and the rest): EV_GAME 7, played on the other game's copy
-	static void PickupSound(int sound);
+	static void PickupSound(int sound, int param);
+	static void BlowSound(int sound, float volume);	// III: a blow of the local player landed (EVG_MELEEBLOW)
 	static const char *missionKeys[];	// their GXT names (REGISTER_MISSION_PASSED keys: LM1 = Luigi's Girls ...)
 	static int numMissionKeys;
 };

@@ -1,5 +1,5 @@
 // The player tag: over the other player's head (or the car they sit in) their wanted level as a row of stars, their name, a white armour
-// bar over a red health bar, and beside the bars the icon of the weapon in their hand. Each player's own choice (the CO-OP page's PLAYER
+// bar over a red health bar, and beside the bars the icon of the weapon in their hand. Each player's own choice (the PLAYER
 // TAG row, [coop] tag=on|off), on by default. The host's health and armour are not in the state packet, so each side sends its own in a
 // block (COOP_BLOCK_VITALS), and its name ([coop] name=) in another (COOP_BLOCK_NAME); from a build without them the tag shows PLAYER 1 or
 // 2 and the weapon.

@@ -940,7 +940,7 @@ CCoop::DrawHud(void)
 			if(!HudClearView()) return;
 			hudOffAt = now | 2;
 		}
-		if(CoopWithin(now, hudOffAt, 5000)) DrawPanel("CO-OP OFF", tagOff, nil, nil, false, "TO TURN IT ON: PAUSE MENU, CO-OP PAGE", nil, nil);
+		if(CoopWithin(now, hudOffAt, 5000)) DrawPanel("CO-OP OFF", tagOff, nil, nil, false, "TO TURN IT ON: PAUSE MENU, CO-OP, GAME", nil, nil);
 		return;
 	}
 	char big[COOP_HOST_NAME + 16], small[200], keys[160];
@@ -953,7 +953,7 @@ CCoop::DrawHud(void)
 		if(CoopLongAgo(now, hudReadyAt, 15000)) return;	// a reminder after a load, not a fixture
 		snprintf(keys, sizeof(keys), "~h~%s~w~ HOST   ~h~%s~w~ JOIN   ~h~%s~w~ HOST ONLINE", CCoop::KeyName(0), CCoop::KeyName(1),
 			CCoop::KeyName(2));
-		DrawPanel("CO-OP", tagCoop, nil, nil, false, keys, "TO HIDE CO-OP: PAUSE MENU, CO-OP PAGE", nil);
+		DrawPanel("CO-OP", tagCoop, nil, nil, false, keys, "TO HIDE CO-OP: PAUSE MENU, CO-OP, GAME", nil);
 		return;
 	case COOP_ENTERING:
 		snprintf(big, sizeof(big), "%s", EntryShown(ma, sizeof(ma)));

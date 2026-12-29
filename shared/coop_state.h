@@ -5,6 +5,8 @@
 // size (a power of two) of the tables indexed by pool slot: limit adjusters raise the pools far past the original's 140 peds and 450
 // objects
 #define COOP_POOL_SLOTS 4096
+// the same for objects alone, which they raise to 20000: two slots that shared an entry sent the knocked over lamp posts again with every list
+#define COOP_OBJECT_SLOTS 32768
 // deadSince: an owned ped dead since (given back after 3 s). noOwnUntil: not requested again before (the host refused it; the guest's hits
 // on it, applied locally while the request was open, never reached the host). listOwner 2: the host's list says it is never granted (a mission entity, a
 // player's). owned: this guest simulates it; wasGranted: the host's list confirmed it once (a later 0 is a take-back, not a refusal); autoOwned: which rule
@@ -384,9 +386,9 @@ struct CoopHost {
 		bool guestHornOn;	// audit: the guest's horn as last logged (HostLinkedFrame)
 		SeatClaimSeen guestClaimSeen;	// HostGuestVehicle: the guest's seat claim as last logged ("guest says")
 		// SendWorld: each object as last sent to this guest, the fires' key and when they last went (its partial lists send what differs)
-		WorldSent worldSent[COOP_POOL_SLOTS];
+		WorldSent worldSent[COOP_OBJECT_SLOTS];
 		DmgSent dmgSent[COOP_POOL_SLOTS];
-		BrkSent brkSent[COOP_POOL_SLOTS];
+		BrkSent brkSent[COOP_OBJECT_SLOTS];
 		// the guest's own taxi job's messages: one queue for both held one player's lines back or lost them while the other's showed
 		// (SwapGuestTexts)
 		tMessage guestBrief[ARRAY_SIZE(CMessages::BriefMessages)];

@@ -1013,7 +1013,10 @@ SpawnCarSpot(CVehicle *car, bool boat)
 			printf("[COOP] test: car on the road at node %d\n", n);
 		}
 	}
-	pos.z = CWorld::FindGroundZForCoord(pos.x, pos.y) + car->GetDistanceFromCentreOfMassToBaseOfModel();
+	// on a road from the road's own height: the elevated railway over it is ground too
+	bool ground = false;
+	float gz = getenv("COOP_SPAWNONROAD") ? CWorld::FindGroundZFor3DCoord(pos.x, pos.y, pos.z + 2.0f, &ground) : 0.0f;
+	pos.z = (ground ? gz : CWorld::FindGroundZForCoord(pos.x, pos.y)) + car->GetDistanceFromCentreOfMassToBaseOfModel();
 	if(sh != 0.0f) car->SetHeading(sh);
 	// a boat goes on the nearest open water (COOP_SPAWNONLAND: where it is, a boat on land)
 	for(float r = an >= 3 ? 0.0f : 10.0f; boat && !getenv("COOP_SPAWNONLAND") && r < 150.0f; r += 5.0f)

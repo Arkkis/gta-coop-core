@@ -103,9 +103,8 @@ int CoopTextUnpack(const uint8 *slot, int room, uint16 *dst, int wide);	// the c
 // the 4 special-character slots one NPC list names: those its peds wear first (pedSlots: each ped's slot, -1 none), then round all nSlots
 // from rot (advanced); no slot twice
 void CoopSpecialPick(const int *pedSlots, int nPeds, int nSlots, int &rot, int out[4]);
-// a full pickup list (the nearest to either player) reaches as far as its farthest entry less a margin: d2 = each entry's squared distance
-// to the nearer player. A pickup here the list left out is gone on the host when it is inside that reach (and the host lists its area)
-float CoopFullListReach(const float *d2, int n, float margin);
+// a pickup here that the host's list left out is gone there when the host lists its area and, for a cut list (full), when it is inside the
+// list's reach: d2 = its squared distance to each player
 bool CoopPickupGone(bool full, float reach, float d2Me, float d2Other, float listRange);
 
 // ---------------------------------------------------------------- 8. wire fields
