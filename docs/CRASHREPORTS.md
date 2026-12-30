@@ -40,6 +40,10 @@ How a crash gets from a player to the developer.
   signal GETs, all together 500 (429 or 503 beyond), and a connection that says nothing for 30 s is closed.
 - It binds to 127.0.0.1: put it behind a TLS proxy, for example Caddy: `crash.arkkis.com { reverse_proxy 127.0.0.1:8740 }` (Caddy gets the certificate itself once the name's DNS A record points at the host).
 - `crashd.py top --dir /var/lib/crashd --days 30`: the reports grouped by game, crash address and plugin version, most first.
+- `GET /view` (`server/crashview.py`, kept next to `crashd.py`): the developer's pages, read only. A list of all crash and bug reports with search,
+  game and status, and a page for each with its fields, note, crash lines, whole log, crashes at the same place and a download. The status comes from `<dir>/status.jsonl`.
+  It needs `serve --password-file FILE`; `crashd.py password --password-file FILE` asks for the password and writes its salted hash, which counts at once.
+  Without the option or the file `/view` is a 404. A login lasts 7 days, until a restart or a new password; 20 tries an hour per sender. Keep FILE outside `<dir>`.
 - Bug reports (`coop bug report 1`, up to 1000 KB, the same rate limit) go to `<dir>/bugs/<id>/<game>-<side>.txt` (a repeat gets `-2`,
   `-3`); a body without a valid `bug:` and `side:` line is refused. `crashd.py bugs --dir /var/lib/crashd --days 30` lists them: id,
   time, files and the note's first line.

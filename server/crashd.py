@@ -3,6 +3,7 @@
 
   crashd.py serve [--port 8740] [--bind 127.0.0.1] [--dir reports] [--per-hour 30] [--signal-per-hour 120] [--invite-per-hour 60]
                   [--lookup-per-hour 30] [--max-mb 2000] [--test-code XXXXXXXX]
+                  [--password-file FILE]
       POST /v1/report: a plain-text body of at most 256 KB that starts with "coop crash report 1" is stored as
       <dir>/<game>/YYYY-MM-DD/HHMMSS-<sha8>.txt (game: iii, vc, sa, cod2 or other, from the report's "game:" line) and answered "ok <id>". Nothing about the sender is stored or logged: not the
       address (it only keys an in-memory hourly limit, as a salted hash that changes each start), not the headers.
@@ -21,19 +22,28 @@
       lives 5 minutes after its last post, in memory only, at most 10000; posts count against --invite-per-hour.
       GET /v1/invite/XXXXXXXX answers "code <invite code>" or 404; lookups count against --lookup-per-hour, so 40 bits are not guessed.
       --test-code (tests only): a new short code is this one while it is free.
+      GET /view (crashview.py): the developer's pages with every report, its log and its mark, behind the password in --password-file;
+      without the option or the file there is no such page (404).
       Run it behind a TLS proxy (Caddy, nginx) on a public name; it binds to localhost by default.
+  crashd.py password --password-file FILE
+      Asks for the view's password twice and writes its salted hash. It counts at once, and ends the sessions of the one before.
   crashd.py top [--dir reports] [--days 30]
       The crashes grouped by game, where they happened (the first "CRASH ... at X" line) and plugin version, most first.
   crashd.py bugs [--dir reports] [--days 30]
       The bug reports, newest first: id, when, which games and sides sent their log, and the player's note.
 """
-import argparse, collections, datetime, hashlib, http.server, os, re, secrets, sys, threading, time
+import argparse, collections, datetime, getpass, hashlib, http.server, os, re, secrets, sys, threading, time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves this folder out
+import crashview
 
 HEAD = b"coop crash report 1"
 MAX_BODY = 256 * 1024
 BUG_HEAD = b"coop bug report 1"
 BUG_MAX_BODY = 1000 * 1024
 SALT = secrets.token_bytes(16)
+VIEW = re.compile(r"/view(?:[/?]|$)")
+VIEW_TRIES = 20  # logins an hour per sender
 
 
 def game_of(text):
@@ -226,6 +236,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if VIEW.match(self.path):
+            return self.server.view.get(self)
         m = INVITE_SHORT.match(self.path)
         if m:
             if not self.server.lookup_limits.allow(self.sender()):
@@ -283,6 +295,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.reply(200, ("ok " + short) if short else "ok")
 
     def do_POST(self):
+        if VIEW.match(self.path):
+            return self.server.view.post(self)
         if self.path == "/v1/invite":
             return self.post_invite()
         m = SIGNAL_TOPIC.match(self.path)
@@ -344,10 +358,24 @@ def serve(a):
     srv.signals, srv.signal_limits = Signals(), Limits(a.signal_per_hour)
     srv.invites, srv.invite_limits, srv.lookup_limits = Invites(a.test_code), Limits(a.invite_per_hour), Limits(a.lookup_per_hour)
     srv.held, srv.room = Held(), Room(a.dir, a.max_mb * 1000000)
+    srv.view = crashview.View(a.dir, a.password_file, Limits(VIEW_TRIES))
     srv.daemon_threads = True
     os.makedirs(a.dir, exist_ok=True)
     print("crashd: %s:%d, reports in %s" % (a.bind, a.port, os.path.abspath(a.dir)), flush=True)
     srv.serve_forever()
+
+
+def password(a):
+    first = getpass.getpass("New password for the view (at least %d characters): " % crashview.MIN_PASSWORD)
+    if len(first) < crashview.MIN_PASSWORD:
+        sys.exit("too short, nothing changed")
+    if getpass.getpass("Again: ") != first:
+        sys.exit("not the same, nothing changed")
+    part = a.password_file + ".part"
+    with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="ascii") as f:
+        f.write(crashview.make_hash(first) + "\n")
+    os.replace(part, a.password_file)
+    print("the view's password is set")
 
 
 def top(a):
@@ -419,6 +447,9 @@ def main():
     s.add_argument("--lookup-per-hour", type=int, default=30)
     s.add_argument("--max-mb", type=int, default=2000)
     s.add_argument("--test-code", type=short_code)
+    s.add_argument("--password-file")
+    w = sub.add_parser("password")
+    w.add_argument("--password-file", required=True)
     t = sub.add_parser("top")
     t.add_argument("--dir", default="reports")
     t.add_argument("--days", type=int, default=30)
@@ -426,7 +457,7 @@ def main():
     b.add_argument("--dir", default="reports")
     b.add_argument("--days", type=int, default=30)
     a = p.parse_args()
-    {"serve": serve, "top": top, "bugs": bugs}[a.cmd](a)
+    {"serve": serve, "password": password, "top": top, "bugs": bugs}[a.cmd](a)
 
 
 if __name__ == "__main__":
