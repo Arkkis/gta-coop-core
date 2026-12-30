@@ -472,6 +472,15 @@ CCoop::HarmlessHit(CPed *ped)
 	harmlessHits[k].at = NowMs();
 }
 
+// The engine makes the ped that was run into stumble. A ped this guest runs bumps into copies here only, so the copy's stumble is not the
+// host's (one the host has too is listed, and stays). The local player's own bumps show at once
+void
+CCoop::PedBumped(CPed *ped, CPed *by)
+{
+	if(isHost || !ped || ped == FindPlayerPed() || by == FindPlayerPed()) return;
+	HarmlessHit(ped);
+}
+
 static bool
 JustHitHarmlessly(CPed *ped, uint32 now)
 {
