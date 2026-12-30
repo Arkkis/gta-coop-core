@@ -60,6 +60,7 @@ public:
 	// a hit from such an attacker was dropped: a copy it struck does not flinch from it either (coop_anim.cpp)
 	static void HarmlessHit(class CPed *ped);
 	static void PedBumped(class CPed *ped, class CPed *by);	// the engine has run by into ped
+	static bool CopyStaysGrounded(class CPed *ped);	// a copy whose original neither falls nor lands: the engine's own fall is not for it
 	static bool IsQuiet(void);	// test runs: no pedestrian or traffic spawning, no police
 	static void DrawHud(void);	// setup hint text, called from the 2D render pass
 	static void HostLoadedGame(int mode);	// the save being loaded is to be hosted: 1 host, 2 host online

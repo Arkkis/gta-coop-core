@@ -7,8 +7,8 @@
 void Log(const char *fmt, ...);	// main.cpp
 
 #define PATCH_MAX_CODE 24	// bytes of one patched site (a CallAt's longest original code)
-#define PATCH_MAX_SITES 64	// sites one feature holds until End writes them
-#define PATCH_MAX_REDIR_PENDING 64	// functions one feature takes at their callers until End writes them
+#define PATCH_MAX_SITES 96	// sites one feature holds until End writes them
+#define PATCH_MAX_REDIR_PENDING 96	// functions one feature takes at their callers until End writes them
 #define PATCH_MAX_WRITES 1024	// every site written, remembered for the audit
 #define PATCH_MAX_ENTRIES 256	// functions hooked at their callers, remembered for the audit
 #define PATCH_MAX_SECTIONS 16	// sections of the exe's image
@@ -237,7 +237,7 @@ static void Put(uintptr_t at, const void *src, size_t len)
 		return;
 	}
 	if(npending == PATCH_MAX_SITES){
-		Log("[COOP] patch: %s has over 64 sites", feature);
+		Log("[COOP] patch: %s has over %d sites", feature, PATCH_MAX_SITES);
 		featureFailed = true;
 		return;
 	}
@@ -488,7 +488,7 @@ void *Hook(uintptr_t fn, const void *to, size_t len, int most)
 		nredirPending++;
 	}
 	else{
-		Log("[COOP] patch: %s has over 64 functions hooked at their callers", feature);
+		Log("[COOP] patch: %s has over %d functions hooked at their callers", feature, PATCH_MAX_REDIR_PENDING);
 		featureFailed = true;
 	}
 	return (void *)fn;

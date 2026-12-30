@@ -481,6 +481,21 @@ CCoop::PedBumped(CPed *ped, CPed *by)
 	HarmlessHit(ped);
 }
 
+// A copy is put where its original is, a little off the ground or against something here: the engine then takes it for falling, or for
+// stuck, and lands it over and over (every 8 frames), each time at full blend. The host's list says whether it falls
+bool
+CCoop::CopyStaysGrounded(CPed *ped)
+{
+	if(isHost || !ped || ped->m_fHealth <= 0.0f || ped->bInVehicle || EngineDriven(ped)) return false;
+	MirrorPed *m = FindMirrorPed(ped);
+	if(!m || m->owned || m->exiting || (!m->entering && m->stageStart && (int32)(NowMs() - m->stageStart) < 3000)) return false;
+#ifdef COOP_ANIM_IS_AIR
+	return !COOP_ANIM_IS_AIR(m->playA) && !COOP_ANIM_IS_AIR(m->playB);
+#else
+	return false;
+#endif
+}
+
 static bool
 JustHitHarmlessly(CPed *ped, uint32 now)
 {
