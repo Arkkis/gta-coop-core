@@ -339,6 +339,32 @@ ANIMSWEEP_SLICE(){	# who (npc|host|guest) slice 1-4
 	ANIMSWEEP $who
 }
 for w in npc host guest; do for k in 1 2 3 4; do eval "scn_anim_sweep_${w}_$k(){ ANIMSWEEP_SLICE $w $k; }"; done; done	# a host street ped's mirror on the guest; the host's player's avatar on the guest; the guest's player's avatar on the host
+# every animation, on street peds and both players at once (COOP_ANIMWATCH=all): what one game shows the other has to. San Andreas has its own (sa_clips, sa_anims)
+ANIMS_CLIPS=6
+ANIMS_CLIPSWEEP(){	# slice: every ANIMS_CLIPS-th standard anim and anim group, on a spawned ped, the host's player and the guest's
+	[ "$gkey" != sa ] || { skip=1; return 0; }
+	local all="COOP_CLIPSWEEP=+3000 COOP_CLIPSWEEP_SLICE=$1/$ANIMS_CLIPS COOP_ANIMWATCH=all COOP_GOD=1"
+	RUN -t 240 -d "host:clip sweep done;guest:clip sweep done" -h "COOP_SPAWNPED=+1000 $all" -g "$all"
+	EXPECT host "clip sweep done"
+	EXPECT guest "clip sweep done"
+	ANIMMATCH npc hostplayer guestplayer
+}
+for k in $(seq $ANIMS_CLIPS); do eval "scn_anims_clips_$k(){ ANIMS_CLIPSWEEP $k; }"; done
+ANIMS_SPOT(){ [ "$gkey" = vc ] && echo street || echo shop; }
+scn_anims_street(){ [ "$gkey" != sa ] || { skip=1; return 0; }	# a street as it lives, both players on it: people walk, talk, sit in the traffic; the players jump and punch
+	local all="COOP_QUIET=0 COOP_CLOCK=13 COOP_GOD=1 COOP_ANIMWATCH=all COOP_GOTO=$(ANIMS_SPOT)"
+	RUN -t 100 -h "$all COOP_STEPS=+20000:key:square:200;+30000:stick:0:-128:2500;+42000:key:circle:200;+60000:key:circle:200" -g "$all COOP_STEPS=+23000:key:square:200;+33000:stick:0:-128:2500;+45000:key:circle:200;+63000:key:circle:200"
+	ANIMMATCH npc hostplayer guestplayer
+}
+scn_anims_panic(){ [ "$gkey" != sa ] || { skip=1; return 0; }	# both players fire on that street: people flee, duck, put their hands up and fall
+	local all="COOP_QUIET=0 COOP_CLOCK=13 COOP_GOD=1 COOP_ANIMWATCH=all COOP_GOTO=$(ANIMS_SPOT)"
+	RUN -t 100 -h "$all COOP_AIM=+20000 COOP_AIMFIRE=20" -g "$all COOP_AIM=+30000 COOP_AIMFIRE=20"
+	ANIMMATCH npc hostplayer guestplayer
+}
+scn_anims_fight(){ [ "$gkey" != sa ] || { skip=1; return 0; }	# a civilian sent at the guest, both players punch: blows, blocks, reactions, falls
+	RUN -t 70 -h "COOP_SPAWNPED=+500 COOP_SCRIPTKILL=+3000 COOP_SCRIPTKILLWEAPON=0 COOP_PUNCH=+20000 COOP_PUNCHUNTIL=+40000 COOP_GOD=1 COOP_ANIMWATCH=all" -g "COOP_PUNCH=+8000 COOP_PUNCHUNTIL=+30000 COOP_GOD=1 COOP_ANIMWATCH=all"
+	ANIMMATCH npc hostplayer guestplayer
+}
 # --- behaviour sweeps: the engine's own actions (falls, hits, fights, dives...) on one ped, its copy watched the same way
 scn_friendly_fire_host(){	# the host punches the guest face to face: the guest's game takes each blow (reaction and health)
 	RUN -t 45 -d "guest:hit [0-9]+ taken from the host's game#3" -h "COOP_PUNCH=+3500 COOP_PUNCHUNTIL=+15000" -g "COOP_TELEPORT=1300,-873.9,15,180 COOP_TELEPORT_AT=+1500 COOP_VITALS=1 COOP_HITLOG=1"
@@ -1677,6 +1703,12 @@ scn_punch(){	# the guest punches: its avatar on the host plays the same anim
 	RUN -t 45 -d "host:animwatch host guestplayer -1 on (4[4-9]|5[0-9]|6[6-9]|7[0-9]) " -h "COOP_ANIMWATCH=1" -g "COOP_PUNCH=+1000 COOP_PUNCHUNTIL=+6000 COOP_ANIMWATCH=1"
 	EXPECT guest "test punch" 1	# (two at the guest's old 60 fps; the run ends when the host shows the first)
 	EXPECT host "animwatch host guestplayer -1 on (4[4-9]|5[0-9]|6[6-9]|7[0-9]) "	# a punch or fight anim on the avatar (its whole set comes from the guest)
+}
+scn_guest_melee_car(){ [ "$gkey" != iii ] || { skip=1; return 0; }	# the guest strikes the door of a host car: dented for both (III's blows never damage a car)
+	local bat=5; [ "$gkey" != vc ] || bat=6
+	RUN -t 60 -d "guest:mirror car [0-9]+: .* door0 [1-9]" -h "COOP_SPAWNCAR=+0 COOP_SPAWNMODEL=stinger COOP_SPAWNAT=1300,-868,15,0" -g "COOP_TELEPORT=1298.4,-868,15,270 COOP_TELEPORT_AT=+1500 COOP_PUNCH=+3500 COOP_PUNCHWEAPON=$bat COOP_VEHSTATE=1"
+	EXPECT host "guest's blow on car [0-9]+: weapon [0-9]+,"
+	EXPECT guest "mirror car [0-9]+: .* door0 [1-9]"
 }
 scn_undress(){	# the script's UNDRESS/DRESS of the host player while the guest sits in a car: both avatars survive and are dressed again
 	RUN -t 60 -d "host:test: player dressed;guest:cutscene replay [0-9]+: type 16" -h "COOP_SPAWNCAR=+0 COOP_SPAWNAT=1300,-868,15,0 COOP_TESTUNDRESS=+6000" -g "COOP_REALENTER=+2500 COOP_KEY=1 COOP_KEYSIDE=here COOP_AUDIT=1"

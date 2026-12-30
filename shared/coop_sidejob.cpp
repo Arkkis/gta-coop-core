@@ -25,6 +25,10 @@ static const char *const taxiDest = TestEnv("COOP_TAXIDEST");	// each taxi draw 
 // the real context (its timer is drawn there), the guest's in the second. Each job is its driver's alone, its fares, money and clock too:
 // when the first ends the second goes on in the real context, when the second ends the first does not notice.
 void *CCoop::sideMission2;
+#ifndef COOP_TAXI_SCRIPT
+#define COOP_TAXI_SCRIPT "taxi"	// the taxi mission's script name
+#endif
+
 static int
 BankSlot(int16 g)
 {
@@ -493,6 +497,9 @@ StartSecondTaxiJob(bool otherGuest)
 	host.side2.mask = 0;
 	for(int i = 0; i < (int)ARRAY_SIZE(taxiGlobals); i++) host.side2.vars[i] = *CTheScripts::GetPointerToScriptVariable(taxiGlobals[i]*4);
 	ForgetFirstJobsBlips();
+#ifdef COOP_GAME_SIDE2_START
+	GameSide2Start(s, host.side2.vars);
+#endif
 	host.side2.cleanup.Init();
 	host.side2.timer.Init();
 	host.side2.storedCar = -1;
@@ -544,7 +551,7 @@ CCoop::Side2Frame(void)
 		SwapSideContexts();
 		return;
 	}
-	if(!sideMission || host.sideNum != COOP_SIDE_TAXI || strcmp(((CRunningScript*)sideMission)->m_abScriptName, "taxi") != 0) return;
+	if(!sideMission || host.sideNum != COOP_SIDE_TAXI || strcmp(((CRunningScript*)sideMission)->m_abScriptName, COOP_TAXI_SCRIPT) != 0) return;
 	bool otherGuest = !host.sideOwnerGuest;
 	CVehicle *own = host.sideCarVar ? CPools::GetVehiclePool()->GetAt(*host.sideCarVar) : nil;
 	CVehicle *v = otherGuest ? GuestDrives() : HostDrives();
@@ -616,6 +623,7 @@ CCoop::SideMissionLaunched(void *script, int n)
 		CRunningScript *launcher = (CRunningScript*)runningScript;
 		host.sideOwnerGuest = gv && launcher && launcher->m_coop.player == 2;
 	}
+	if(n > COOP_SIDE_TAXI && !host.sideOwnerGuest) return;	// a game's further jobs (SA: burglary, pimping): the host's own stay ordinary missions
 	sideMission = script;
 	host.sideNum = n;
 	if(n == COOP_SIDE_TAXI && host.sideOwnerGuest) DropLauncherTitle();
@@ -757,7 +765,7 @@ bool
 CCoop::TaxiDestination(void *script, int lo, int hi, int *out)
 {
 	CRunningScript *sc = (CRunningScript*)script;
-	if(strcmp(sc->m_abScriptName, "taxi") != 0) return false;
+	if(strcmp(sc->m_abScriptName, COOP_TAXI_SCRIPT) != 0) return false;
 	int isl = GameTaxiRegion(lo, hi);
 	if(isl < 0) return false;
 	int nv = hi - lo, nx = COOP_TAXI_EXTRAS;

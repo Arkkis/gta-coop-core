@@ -56,6 +56,8 @@ public:
 	static uint8 MirrorHeliRopes(class CVehicle *heli);	// guest: a bit for each rope that hangs from the host's heli
 	// the other player's avatar only looks like it shoots; the damage comes from hit events
 	static bool IsAvatarHarmless(class CEntity *attacker);
+	// a hit from such an attacker was dropped: a copy it struck does not flinch from it either (coop_anim.cpp)
+	static void HarmlessHit(class CPed *ped);
 	static bool IsQuiet(void);	// test runs: no pedestrian or traffic spawning, no police
 	static void DrawHud(void);	// setup hint text, called from the 2D render pass
 	static void HostLoadedGame(int mode);	// the save being loaded is to be hosted: 1 host, 2 host online
@@ -360,6 +362,9 @@ public:
 	// ---- coop_world.cpp: pickups, effects, objects, damage, explosions
 	// a tyre (0..3) of this vehicle burst here: told to the game that owns its wheels
 	static void TyreBurst(class CVehicle *v, int wheel);
+	// a fist or melee weapon of `by` strikes this car (the engine is about to dent it): true when the dent is the other game's to make
+	static bool MeleeCar(class CVehicle *v, class CEntity *by, int weapon, float impulse, int piece, const class CVector &at,
+		const class CVector &normal);
 	static void PickupTaken(int model, const class CVector &pos);	// guest: its player collected this pickup
 	static bool ApplyingObjects(void);	// guest: a host object state is being applied (ObjectDamage allowed)
 	static void GuestRanOver(class CPed *p, class CVehicle *car, float impulse);	// guest: its own car hit this copy of a host ped

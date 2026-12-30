@@ -181,7 +181,7 @@ LoopSoundAudit(void)
 		if(s.m_nSampleIndex == NO_SAMPLE || s.m_nLoopCount != 0 || s.m_nEntityIndex < 0 || s.m_nEntityIndex >= NUM_AUDIOENTITIES) continue;
 		tAudioEntity &e = AudioManager.m_asAudioEntities[s.m_nEntityIndex];
 		float dMe = (s.m_vecPos - FindPlayerCoors()).Magnitude(), dAv = proxy ? (s.m_vecPos - proxy->GetPosition()).Magnitude() : -1.0f;
-		if(!(dMe >= 0.0f)) continue;	// no position: a silent game's sample table (the ASI's with no sound) is not played
+		if(!(dMe >= 0.0f) || !s.m_nVolume) continue;	// no position, or an unused slot: a silent game's sample table (the ASI's with no sound) is not played
 		const char *ent = e.m_nType == AUDIOTYPE_PHYSICAL && e.m_pEntity == proxy ? " (the avatar)" : e.m_nType == AUDIOTYPE_PHYSICAL
 			&& e.m_pEntity == FindPlayerPed() ? " (me)" : e.m_nType == AUDIOTYPE_PHYSICAL && e.m_pEntity
 			&& ((CEntity*)e.m_pEntity)->IsVehicle() ? " (a vehicle)" : "";

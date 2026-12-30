@@ -47,6 +47,12 @@ ANIMSWEEP(){	# who (npc, hostplayer, guestplayer): tools/anim-sweep.py on both l
 	echo "$out" | sed 's/^/       /' | tail -40
 	VERDICT $st "anim sweep $1"
 }
+ANIMMATCH(){	# who... (npc, hostplayer, guestplayer): COOP_ANIMWATCH=all on both sides, what one game shows the other has to (tools/anim-match.py)
+	local out; out=$(GAME=$gkey python3 -I "$core/tools/anim-match.py" "$(LOG host)" "$(LOG guest)" "$@")
+	local st=$?
+	echo "$out" | sed 's/^/       /' | tail -40
+	VERDICT $st "the same animations on both sides: $*"
+}
 WALLDIFF(){	# side1 regex1 side2 regex2 maxms: the first lines matching each ("... at wall N") are at most maxms apart
 	local a b; a=$(grep -m1 -E "$2" "$(LOG "$1")" | grep -oE "wall [0-9]+" | cut -d' ' -f2); b=$(grep -m1 -E "$4" "$(LOG "$3")" | grep -oE "wall [0-9]+" | cut -d' ' -f2)
 	if [ -z "$a" ] || [ -z "$b" ]; then FAIL "wall times: '$2' ($1) or '$4' ($3) missing"; return; fi

@@ -187,6 +187,8 @@ bool GameLineCheat(const char *line);
 void GameFontNoShadow(void);	// the font without the drop shadow (SA: nor the edge) that the last text left on
 bool GameWorldToScreen(const class CVector &at, float &x, float &y);	// a place in the world as pixels of the screen; false: behind the camera
 void GameFixBike(class CVehicle *v);	// guest: the host's garage repaired the bike this guest rides: fix this game's copy (III has no bikes)
+// host: a fist or melee weapon of `by` (nil: nobody's) strikes this car there: the dent and the crime as the engine gives them (III has none)
+void GameMeleeCar(class CVehicle *v, class CPed *by, int weapon, float impulse, int piece, const class CVector &at, const class CVector &normal);
 void GameBurstTyre(class CVehicle *v, int wheel);	// burst this tyre (0..3 as the damage record counts them) as the engine does
 // event 63's flags past III's, for the car the guest drives (VC: 6 the tyres cannot burst, 7 frozen, 8 heavy, 9 anchored, 10 forward speed
 // x100)

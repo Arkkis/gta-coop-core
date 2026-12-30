@@ -1162,7 +1162,7 @@ NearCutscene(const CVector &p)
 
 // host: how far p is from what the guest sees: its player, or the RC car it flies (a mission's site can be 100 m and more from the van the
 // players sit in: its peds would never be sent)
-static float
+float
 GuestDist2(const CVector &p)
 {
 	float d = (p - CVector(remote.x, remote.y, remote.z)).MagnitudeSqr();

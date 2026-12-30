@@ -120,6 +120,13 @@ a place off the map, a 65th object or a 17th ped while those it made for that gu
 nearly full. A pose or a removal counts only for what it made for that guest. The objects go when the guest leaves. Without the bit both
 stay the guest's alone.
 
+## The guest's blow on a car
+`EV_CAR_BLOW` (optional event 70, `EvCarBlow`, 28 bytes) behind feature bit 2048 (`COOP_FEAT_CAR_BLOW`): the guest's fist or melee weapon
+struck its copy of a host car. It names the car, the weapon, the engine's impulse and the part struck, and the place and the surface's
+direction in the car's own axes. The host gives its real car the same blow as the guest's (`ApplyCarBlow`, `coop_world.cpp`), and the dents,
+doors and health come back with the car's state. The host refuses a weapon that is no melee weapon and an impulse out of range. Without the
+bit the blow costs health only, as before. III sends none: its blows never damage a car.
+
 ## The revive block
 Block 6 (`COOP_BLOCK_REVIVE`, `BlockRevive`, 4 bytes) behind feature bit 256 (`COOP_FEAT_REVIVE`), beside the state packet's `REV_*` bits: the
 player number the sender gives CPR to, a count of revives (a guest's: those it completed; the host's: those done on this guest, by anyone)

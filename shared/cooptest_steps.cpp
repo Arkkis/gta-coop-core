@@ -97,7 +97,7 @@ Step_enter(CPed *me, const char *verb, char *args)
 			CVehicle *v = vp->GetSlot(i);
 			// not one the guest is getting into (both in at once would DESYNC); boats and bikes too
 			if(!v || !(v->IsCar() || v->IsBike() || v->IsBoat() || (v->IsHeli() && GameFlyableHeli(v->GetModelIndex())))
-				|| CoopHeliModel(v->GetModelIndex())	// the police's own: no seat for a player
+				|| (CoopHeliModel(v->GetModelIndex()) && !GameFlyableHeli(v->GetModelIndex()))	// the police's own: no seat for a player
 				|| CCoop::IsGuestCar(v) || (otherClaim >= 0 && otherClaim == HandleOfVehicle(v)))
 				continue;
 			// that model only: with traffic on, a passing car was nearer than the test's taxi
@@ -123,7 +123,7 @@ Step_enter(CPed *me, const char *verb, char *args)
 		for(int i = 0; i < COOP_MIRROR_VEHS; i++){
 			MirrorVeh *m = &guest.mirrorVehs[i];
 			if(!m->veh || !(m->veh->IsCar() || m->veh->IsBike() || m->veh->IsBoat() || (m->veh->IsHeli() && GameFlyableHeli(m->model)))
-				|| CoopHeliModel(m->model))
+				|| (CoopHeliModel(m->model) && !GameFlyableHeli(m->model)))
 				continue;
 			// that model only, as on the host
 			{
@@ -2152,6 +2152,8 @@ Step_key(CPed *me, const char *verb, char *args)
 			4)) leftUntil = until; else if(!strncmp(args, "right", 5)) rightUntil = until;
 	else if(!strncmp(args, "lookleft", 8)) lookLeftUntil = until; else if(!strncmp(args, "lookright", 9)) lookRightUntil = until;
 	else if(!strncmp(args, "circle", 6)) circleUntil = until;
+	else if(!strncmp(args, "square", 6)) squareUntil = until;
+	else if(!strncmp(args, "r3", 2)) r3Until = until;	// the side-mission button
 	else if(!strncmp(args, "r1", 2)) r1Until = until;	// the target button (a camera or a scope raised)
 	else if(!strncmp(args, "l1", 2)) l1Until = until;	// the collect button of the default pad setup (a property's purchase)
 }

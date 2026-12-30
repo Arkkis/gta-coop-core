@@ -52,7 +52,7 @@ if [ -n "${ASI_OBJDIR:-}" ]; then	# objects only: the core's and the game direct
   echo "OBJECTS OK ($(ls *.obj | wc -l) in $out)"; exit 0
 fi
 # EXPERIMENT: the files whose variables are kept once per guest lie together, between two markers (shared/coop_multi.cpp)
-per=" coop_transport coop_channel coop coop_avatar coop_avatar_model coop_doors coop_guestcar coop_guestspawn coop_mirror coop_net coop_npclist coop_ownership coop_remote_state coop_standin coop_tag coop_vehgun coop_world "
+per=" coop_transport coop_channel coop coop_avatar coop_avatar_model coop_doors coop_guestcar coop_guestspawn coop_mirror coop_net coop_npclist coop_ownership coop_remote_state coop_standin coop_tag coop_vehgun coop_world ${PER_GUEST:-} "	# PER_GUEST: the game's own (game.env)
 inn=(); outn=(); for o in "${objs[@]}"; do case "$per" in *" ${o%.obj} "*) inn+=("$o");; *) outn+=("$o");; esac; done
 for f in coop_multi_begin coop_multi_end; do "${cc[@]}" /c "$X/$f.cpp" /Fo:"$f.obj"; done
 objs=(coop_multi_begin.obj "${inn[@]}" coop_multi_end.obj "${outn[@]}")

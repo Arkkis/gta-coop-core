@@ -711,6 +711,9 @@ struct CoopHostTables {
 	uint32 pedSig[COOP_POOL_SLOTS];	// SendNpcs: each ped (by pool slot) as last sent (anims, state, gait): a change goes out at once
 	// SendNpcs: each ped's and car's static part (by pool slot) as last sent, its seq and when it changed and last went (NpcPedStat)
 	NpcStatSent pedStat[COOP_POOL_SLOTS], vehStat[COOP_POOL_SLOTS];
+#ifdef COOP_LOOSE_ANIMS
+	uint32 seatSig[COOP_POOL_SLOTS], seatAt[COOP_POOL_SLOTS];	// SendSeatAnims: each seated ped's anims as last sent, and when
+#endif
 };
 CoopHostTables &HostTables(void);	// coop.cpp: made at the first use
 void CoopTablesForget(void);	// coop.cpp: the variables in are a copy of another guest's: its tables are not theirs

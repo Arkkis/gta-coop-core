@@ -34,6 +34,9 @@ CCoop::SkinWornIn(const char *outfitName)
 	if(!IsSkinModel(CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName())) return -1;
 	return CGeneral::faststricmp(outfit, outfitName) == 0;
 }
+#ifndef COOP_GAME_PLAYER_MODEL
+static bool GameIsPlayerModel(int) { return false; }	// a game whose player wears the pick in a model of its own says which (coop_game.h)
+#endif
 // Another mod can put the player in another ped model altogether (a trainer's model list): its name, nil while the player wears its own.
 // The packets take the name when it fits; `outfit` stays the script's
 static const char *
@@ -41,7 +44,7 @@ OtherPedWorn(void)
 {
 	CPed *me = FindPlayerPed();
 	int m = me ? me->GetModelIndex() : -1;
-	if(m < 0 || m >= MODELINFOSIZE || IsAvatarModel(m)) return nil;
+	if(m < 0 || m >= MODELINFOSIZE || IsAvatarModel(m) || GameIsPlayerModel(m)) return nil;
 	CBaseModelInfo *mi = CModelInfo::GetModelInfo(m);
 	if(!mi || mi->GetModelType() != MITYPE_PED) return nil;
 	const char *name = mi->GetModelName();
@@ -127,7 +130,11 @@ ClaimPedModel(CBaseModelInfo *&mine, int &slot, int usual, bool taken)
 		CPedModelInfo *own = (CPedModelInfo*)malloc(sizeof(blank));
 		if(!own) return false;
 		memcpy((void*)own, blank, sizeof(blank));
+#ifdef COOP_GAME_MODELINFO_SLOT	// the game finds the table where its own code reads it (a limit adjuster may have moved it)
+		COOP_GAME_MODELINFO_SLOT(id) = own;
+#else
 		CModelInfo::ms_modelInfoPtrs[id] = own;
+#endif
 	}else if(GamePedModelRoom() < 1){
 		static bool said;
 		if(!said){
@@ -158,7 +165,7 @@ StreetPedModel(const char *name)
 	if(dir->numEntries >= dir->maxEntries || CTxdStore::FindTxdSlot(name) == -1) return nil;
 	for(int i = 0; i < MODELINFOSIZE; i++){
 		CBaseModelInfo *mi = CModelInfo::GetModelInfo(i);
-		if(!mi || IsAvatarModel(i) || mi->GetModelType() != MITYPE_PED || CGeneral::faststricmp(name, mi->GetModelName())) continue;
+		if(!mi || IsAvatarModel(i) || GameIsPlayerModel(i) || mi->GetModelType() != MITYPE_PED || CGeneral::faststricmp(name, mi->GetModelName())) continue;
 		if(CStreaming::Info(i).cdSize) return &CStreaming::Info(i);
 	}
 	return nil;
@@ -192,7 +199,7 @@ DressPedModel(int id, const char *want)
 	CStreamingInfo *street = HaveSpecial(want) ? nil : StreetPedModel(want);
 	CDirectory *dir = CStreaming::ms_pExtraObjectsDir;
 	int32 entries = dir->numEntries;
-	if(street) AddSpecial(want, street->cdPosn, street->cdSize);
+	if(street) AddSpecial(want, StreamPosn(*street), street->cdSize);
 	CStreaming::RequestSpecialModel(id, want, STREAMFLAGS_DONT_REMOVE | STREAMFLAGS_DEPENDENCY);
 	dir->numEntries = entries;
 }

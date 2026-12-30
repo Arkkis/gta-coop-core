@@ -37,6 +37,7 @@
 #define COOP_HELI_BRIGHT_MAX 15
 #define COOP_DOOR_RATIO_WIRE(r) ((int)((r)*COOP_GUN_SCALE))
 #define COOP_STEPS_PER_S 50.0f
+#define COOP_CARBLOW_MAX 1.0e6f	// the hardest blow on a car taken from the guest (a bat on the heaviest is far below)
 #define COOP_RUNOVER_MIN_MS 3.0f	// metres a second: below it a car only pushes a ped or is blocked by it, on both sides
 #define COOP_AHEAD_COS 0.866f	// cos 30 degrees: a ped is "ahead" of my car inside a cone of 30 degrees either side of its heading
 #include "coopupnp.h"
@@ -425,6 +426,10 @@ const char *MyPed(void);	// the game's own ped model the player picked, nil: non
 bool IsGamePed(const char *name);	// one of the peds to pick (gamePeds)
 const char *SkinHere(const char *skin);	// that folder's skin model when this game has it, else nil
 const char *LocalSkin(void);	// the pick, or "player"
+// where a model's file is: its image's number in the top byte, its sector below, as a directory entry holds it. A game that keeps the two
+// apart in its streaming entries has its own (COOP_GAME_STREAM_POSN, coop_game.h)
+uint32 StreamPosn(const struct CStreamingInfo &info);
+void SetStreamPosn(struct CStreamingInfo &info, uint32 posn);
 void AddSpecial(const char *name, uint32 posn, uint32 sectors);	// a special model's directory entry, when one is free
 const char *SkinDressed(const char *skin, const char *outfit);	// the skin's model for that outfit (its own when it has none)
 const char *MyModel(void);	// the skin's or ped's model the player wears: nil for the game's own in the outfit
@@ -579,6 +584,10 @@ bool FirstPersonAim(CPed *p);	// the local player aims in first person (sniper, 
 // the local player holds the target key on foot with a gun under the mouse camera (the original exes: a crosshair, no raised arm)
 bool CrosshairAim(CPed *p);
 void ApplyPedAnims(MirrorPed *m, const NpcPed &np);
+#ifdef COOP_LOOSE_ANIMS
+void SeatAnimsFrame(void);	// both: the anims of the peds seated in vehicles, sent and played on the copies
+void HandleSeatPacket(const uint8 *buf, int n);
+#endif
 void ReadPedAnims(CPed *p, NpcPed &e);
 extern const AnimationId gaitAnims[];	// the four gait anims, by gait index
 void KeepGaitSpeed(CPed *ped, int code);	// a copy's walk/run/sprint at the speed the other side sent (NpcPed.moveState)
@@ -597,6 +606,7 @@ int LocalModel(int model, int type, int cls = 0);
 void HandleNpcPacket(const uint8 *buf, int n);
 extern int npcListHz;	// the NPC list's rate (30 or 60 a second): PostWorld sets it, NpcDue scales its far rates by it
 void SnapPedSounds(void);	// host, before the world step: the peds' queued lines for the list sent after it
+float GuestDist2(const CVector &p);	// host: how far the guest (or what it looks from) is, squared
 void SendNpcs(void);
 void ShowPedShots(CPed *ped, MirrorPed *m, const NpcPed &np);
 void FillNpcPed(CPed *p, NpcPed &e);
@@ -655,6 +665,7 @@ void ApplyObjHit(const EvObjHit &h);	// host: the guest's bullet hit this missio
 void ApplyPhoto(const EvPhoto &p);	// host: the guest photographed this ped
 void ApplyGlass(const EvGlass &g);	// host: a window the guest cracked or broke
 void ApplyExpl(const EvExpl &e);	// an explosion of the other side's shown here
+void ApplyCarBlow(const CoopEvent &e);	// host: the guest's fist or melee weapon struck this car
 void ApplyHit(const EvHit &h);	// host: the guest's hit applied as the stand-in
 void ApplyTaken(const EvTaken &t);	// host: the guest took this pickup
 void ExpireFx(void);

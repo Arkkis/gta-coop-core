@@ -2608,6 +2608,22 @@ GuestFollowHost(void)
 			me->Teleport(at);
 			sceneFallUntil = 0;
 		}
+		// put down before the place had streamed in, it ended on the roof or behind the wall of the room the scene is in: to the host's own spot
+		CVector hp(remote.x, remote.y, remote.z), off = hp - at;
+		if(sceneFallUntil && haveRemote && remote.vehModel < 0 && CTimer::GetFrameCounter() % 30 == 0 && (float)Abs(off.z) > 2.0f && (float)Abs(off.z) < 8.0f
+			&& off.x*off.x + off.y*off.y < 8.0f*8.0f && !CWorld::GetIsLineOfSightClear(at, hp, true, false, false, false, false, false, false)){
+			printf("[COOP] moved to the scene, but %.0f m above the host with a floor between: beside it\n", -off.z);
+			static const float side[4][2] = { {1.3f, 0.0f}, {-1.3f, 0.0f}, {0.0f, 1.3f}, {0.0f, -1.3f} };
+			CVector to = hp;
+			for(int i = 0; i < 4; i++){	// not through a wall
+				CVector there = hp + CVector(side[i][0], side[i][1], 0.0f), past = hp + CVector(side[i][0]*1.4f, side[i][1]*1.4f, 0.0f);
+				if(!CWorld::GetIsLineOfSightClear(hp, past, true, false, false, true, false, false, false)) continue;
+				to = there;
+				break;
+			}
+			me->Teleport(to);
+			sceneFallUntil = 0;
+		}
 	}
 #endif
 	// the host was warped (mission failed, restart, script teleport): a guest left on foot behind comes along (COOP_NOFOLLOW: tests whose

@@ -180,6 +180,11 @@ AddGarageText(TextEntry *ent, int n, uint32 now)
 	return n;
 }
 
+#ifndef COOP_COUNTER_LOOK	// what a counter looks like, in 16 bits: its type here; San Andreas adds its colour
+#define COOP_COUNTER_LOOK(c) (c).m_nType
+#define COOP_COUNTER_LOOK_SET(c, v) ((c).m_nType = (v))
+#endif
+
 // host: the text header: the mission timer and counters (the guest's taxi job's from the second side context)
 static void
 FillTextHeader(TextHeader &h)
@@ -200,7 +205,7 @@ FillTextHeader(TextHeader &h)
 	h.timerVal = t.COOP_CLOCK_OFF ? *CTheScripts::GetPointerToScriptVariable(t.COOP_CLOCK_OFF) : 0;
 	h.counterVal = tc.m_nCounterOffset
 		? GameGuestCounter(tc.m_nCounterOffset, *CTheScripts::GetPointerToScriptVariable(tc.m_nCounterOffset)) : 0;
-	h.counterType = tc.m_nType;
+	h.counterType = COOP_COUNTER_LOOK(tc);
 	h.timerDisabled = CUserDisplay::OnscnTimer.m_bDisabled;
 	memcpy(h.timerText, t.COOP_CLOCK_TEXT, 10);
 	memcpy(h.counterText, tc.m_aCounterText, 10);
@@ -208,7 +213,7 @@ FillTextHeader(TextHeader &h)
 		auto &c = COOP_ONSCN_COUNTER_N(i);
 		h.more[i].off = c.m_nCounterOffset;
 		h.more[i].val = c.m_nCounterOffset ? *CTheScripts::GetPointerToScriptVariable(c.m_nCounterOffset) : 0;
-		h.more[i].type = c.m_nType;
+		h.more[i].type = COOP_COUNTER_LOOK(c);
 		memcpy(h.more[i].text, c.m_aCounterText, 10);
 	}
 	if(guestJob) CCoop::SwapSideContexts();
@@ -297,6 +302,9 @@ enum {
 static bool
 TakeHostCounters(const TextHeader &h)
 {
+#ifdef CoopOwnClock
+	if(CoopOwnClock()) return true;	// a mission this player runs in its own game shows its own
+#endif
 	auto &t = COOP_ONSCN_CLOCK;
 	auto &tc = COOP_ONSCN_COUNTER;
 	int32 vars = CTheScripts::GetSizeOfVariableSpace();	// script globals only (GetPointerToScriptVariable asserts)
@@ -309,7 +317,7 @@ TakeHostCounters(const TextHeader &h)
 	tc.m_nCounterOffset = h.counterOff;
 	if(h.timerOff) *CTheScripts::GetPointerToScriptVariable(h.timerOff) = h.timerVal;
 	if(h.counterOff) *CTheScripts::GetPointerToScriptVariable(h.counterOff) = h.counterVal;
-	tc.m_nType = h.counterType;
+	COOP_COUNTER_LOOK_SET(tc, h.counterType);
 	memcpy(t.COOP_CLOCK_TEXT, h.timerText, 10);
 	memcpy(tc.m_aCounterText, h.counterText, 10);
 	t.COOP_CLOCK_TEXT[9] = tc.m_aCounterText[9] = 0;
@@ -320,7 +328,7 @@ TakeHostCounters(const TextHeader &h)
 		if(c.m_nCounterOffset != h.more[i].off) printf("[COOP] mission counter %d at %u from host\n", i + 2, h.more[i].off);
 		c.m_nCounterOffset = h.more[i].off;
 		if(h.more[i].off) *CTheScripts::GetPointerToScriptVariable(h.more[i].off) = h.more[i].val;
-		c.m_nType = h.more[i].type;
+		COOP_COUNTER_LOOK_SET(c, h.more[i].type);
 		memcpy(c.m_aCounterText, h.more[i].text, 10);
 		c.m_aCounterText[9] = 0;
 	}
@@ -674,7 +682,11 @@ void
 CCoop::CutEvent(int type, int a, int id, int id2, const CVector *v, const char *name, const CVector *v2, int col)
 {
 	if(guest.guestActive) return;	// recorded before hosting too: a friend who joins mid-cutscene needs its setup
-	if(HostKeepsEvent(type, v)) return;
+	bool world = false;	// something in the world both see, whoever the script serves
+#ifdef COOP_GAME_WORLD_COMMAND
+	world = type == CUT_SCRIPT_COMMAND ? COOP_GAME_WORLD_COMMAND(a) : type == CUT_CAR_POSED;	// (the guest drives that car)
+#endif
+	if(!world && HostKeepsEvent(type, v)) return;
 	// a mod's armour cheat fills it every frame: once a second is enough (each took a place in the ring and log lines on both sides)
 	if(type == CUT_PLAYER_ARMOUR && a >= 100 && !CoopEvery(armourFullMs, 1000)) return;
 	if(!cutSession) cutSession = (NowMs() & 0xFFFF) | 1;
@@ -1929,6 +1941,9 @@ DressPlayerForMission(void)
 static CRunningScript *
 StartMissionScript(int n)
 {
+#ifdef COOP_GAME_START_MISSION
+	return GameStartMission(n);	// the game's own command: its mission scripts have more to set up
+#else
 	CTimer::Suspend();
 	CFileMgr::ChangeDir("\\");
 	int h = CFileMgr::OpenFile(COOP_SCM_FILE_BS, "rb");
@@ -1938,6 +1953,7 @@ StartMissionScript(int n)
 	CRunningScript *m = CTheScripts::StartNewScript(SIZE_MAIN_SCRIPT);
 	CTimer::Resume();
 	return m;
+#endif
 }
 
 void
@@ -2310,6 +2326,12 @@ SendMiscTexts(MiscHeader &h, uint8 *out)
 {
 	MiscText *tx = (MiscText*)(out + sizeof(h));
 	int n = 0;
+#ifdef CoopHostOnlyTexts
+	if(CoopHostOnlyTexts()){	// a menu the host alone uses: its lines mean nothing without the picture under them
+		SendMiscPart(h, out, MISCPART_TEXT, 0, sizeof(MiscText));
+		return;
+	}
+#endif
 	for(int i = 0; i < MAX_NUM_INTRO_TEXT_LINES && n < COOP_MISC_TEXTS; i++){
 		intro_text_line &t = CTheScripts::IntroTextLines[i];
 		if(!t.m_Text[0]) continue;
@@ -2457,6 +2479,9 @@ TakeHostMissionFlag(const MiscGame &gm)
 	}
 	// its own script does not run: the flag the radar reads is the host's
 	bool on = gm.onMission == 1;
+#ifdef CoopOwnJob
+	on |= CoopOwnJob();
+#endif
 	guest.link.hostsTaxiJob = gm.onMission == 2;
 	if(CTheScripts::OnAMissionFlag && CTheScripts::IsPlayerOnAMission() != on){
 		*(int32*)&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag] = on;

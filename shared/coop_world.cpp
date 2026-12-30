@@ -2433,6 +2433,8 @@ CCoop::RedirectSensorDamage(CPed *victim, CEntity *by, int weapon, float damage,
 bool
 CCoop::OnDamage(CEntity *victim, CEntity *attacker, int weapon, float damage, int piece)
 {
+	// a ped the guest runs, struck in the host's game: whether it flinches is the guest's game to say
+	if(isHost && victim && victim->IsPed()) HarmlessHit((CPed*)victim);
 	if(!IsGuest()) return false;
 	MirrorPed *mp = FindMirrorPed(victim);
 	MirrorVeh *mv = mp ? nil : FindMirrorVeh(victim);
@@ -2465,6 +2467,10 @@ CCoop::OnDamage(CEntity *victim, CEntity *attacker, int weapon, float damage, in
 	// close to it untouched)
 	if(attacker && (attacker == FindPlayerPed() || attacker == FindPlayerVehicle() || attacker == CWorld::Players[0].m_pRemoteVehicle))
 		QueueHit(mp ? mp->id : mv->id, mv != nil, (eWeaponType)weapon, damage, piece);
+	else if(mp)
+		HarmlessHit(mp->ped);	// a copy's blow or bullet: the host's own ped shows whether it landed
+	// mine, on a ped the host already has going down: it does not flinch there
+	if(mp && (CoopAnimIsDeathPose(mp->playA) || CoopAnimIsDeathPose(mp->playB))) HarmlessHit(mp->ped);
 	return true;
 }
 
@@ -2617,6 +2623,66 @@ CCoop::TyreBurst(CVehicle *v, int wheel)
 	if(!m || m->owned || Predicting(v)) return;
 	QueueHit(m->id, true, (eWeaponType)COOP_WEAPON_UNARMED, 0.0f, HITPIECE_TYRE | wheel);
 	printf("[COOP] tyre %d of mirror car %d burst here: told to the host\n", wheel, m->id);	// always on
+}
+// A blow on a car dents it straight away in the engine, past the damage every hook here sees: the guest's stayed on its own copy, and the
+// host's next damage record took it back.
+bool
+CCoop::MeleeCar(CVehicle *v, CEntity *by, int weapon, float impulse, int piece, const CVector &at, const CVector &normal)
+{
+	if(coopState != COOP_LINKED || !by || !(WireCommon() & COOP_FEAT_CAR_BLOW)) return false;
+	if(isHost) return by == proxy && !host.applyingHit;	// the avatar's swing: the guest's own blow comes as an event
+	MirrorVeh *m = FindMirrorVeh(v);
+	if(!m || m->owned || Predicting(v)) return false;	// mine: the dent goes to the host with my car's look
+	if(by != FindPlayerPed()) return true;	// a copy's swing: the host's car shows what it did
+	CVector d = at - v->GetPosition();
+	const CVector *axis[3] = { &v->GetRight(), &v->GetForward(), &v->GetUp() };
+	EvCarBlow b = {};
+	b.target = m->id;
+	b.impulse = impulse;
+	b.weapon = weapon;
+	b.piece = piece;
+	for(int i = 0; i < 3; i++){
+		b.at[i] = (int16)(Clamp(DotProduct(d, *axis[i]), -300.0f, 300.0f)*100.0f);
+		b.normal[i] = (int16)(Clamp(DotProduct(normal, *axis[i]), -1.0f, 1.0f)*32767.0f);
+	}
+	CoopEvent e = {};
+	e.kind = EV_CAR_BLOW;
+	static_assert(sizeof(EvCarBlow) <= sizeof(CoopEvent) - offsetof(CoopEvent, hit), "a blow on a car fits an event");
+	memcpy(&e.hit, &b, sizeof(b));
+	QueueEvent(e);
+	printf("[COOP] my blow on mirror car %d: weapon %d, impulse %.1f, piece %d: sent\n", m->id, weapon, impulse, piece);	// always on
+	return true;
+}
+
+void
+ApplyCarBlow(const CoopEvent &e)
+{
+	if(!isHost) return;
+	EvCarBlow b;
+	memcpy(&b, &e.hit, sizeof(b));
+	CVehicle *v = SafeVehAt(b.target);
+	if(!v || b.weapon >= COOP_WEAPON_TYPES || !(b.impulse > 0.0f && b.impulse < COOP_CARBLOW_MAX)
+		|| CWeaponInfo::GetWeaponInfo((eWeaponType)b.weapon)->m_eWeaponFire != WEAPON_FIRE_MELEE)
+		return;
+	CVector at = v->GetPosition(), normal(0.0f, 0.0f, 0.0f);
+	const CVector *axis[3] = { &v->GetRight(), &v->GetForward(), &v->GetUp() };
+	for(int i = 0; i < 3; i++){
+		at += *axis[i]*(b.at[i]/100.0f);
+		normal += *axis[i]*(b.normal[i]/32767.0f);
+	}
+	float was = v->m_fHealth;
+	if(GuestOutOfPlay() || !host.sensor)	// as ApplyHit: the damage, but nobody's
+		GameMeleeCar(v, nil, b.weapon, b.impulse, b.piece, at, normal);
+	else{
+		host.applyingHit = true;
+		PlayerPush(host.sensor, PS_PED);
+		GameMeleeCar(v, FindPlayerPed(), b.weapon, b.impulse, b.piece, at, normal);
+		PlayerPop();
+		host.applyingHit = false;
+	}
+	// always on
+	printf("[COOP] guest's blow on car %d: weapon %d, impulse %.1f, piece %d, health %.0f -> %.0f\n",
+		b.target, b.weapon, b.impulse, b.piece, was, v->m_fHealth);
 }
 // host: a guest's hit on a car, applied as the host's player (the stand-in pushed by the caller)
 static void

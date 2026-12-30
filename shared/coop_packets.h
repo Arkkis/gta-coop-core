@@ -982,6 +982,25 @@ enum {
 #define COOP_TASK_NO_LIMIT 0xFFFF	// PedTask.left/waitLeft: no timer
 // WIRE END
 
+#ifdef COOP_LOOSE_ANIMS
+// what the peds seated in vehicles play (they are in no NpcPed entry): each when it changed, else twice a second; up: the guest's owned ones'
+// (San Andreas alone: outside the hashed regions, the other games' wire is unchanged; a change here raises its COOP_PROTOCOL by hand)
+#define COOP_SEAT_MAGIC 0x53454131
+#define COOP_SEAT_ANIMS 4
+#define COOP_SEATS_PER_PACKET 32
+struct SeatHeader {
+	CoopWireHead head;
+	uint16 n, pad;
+	uint32 sentMs;
+};
+struct SeatAnims {
+	int32 id;	// the ped, by the host's handle
+	uint8 n, pad[3];
+	CoopAnim a[COOP_SEAT_ANIMS];
+};
+static_assert(sizeof(SeatAnims) == 8 + COOP_SEAT_ANIMS*sizeof(CoopAnim), "SeatAnims has padding");
+#endif
+
 // ---------------------------------------------------------------- tagged blocks: optional data after the state packet's events
 // Outside the WIRE regions on purpose: a block, its tag and its feature bit come and go without a new protocol, because a receiver
 // skips a tag it does not know and a sender puts a block in only when both sides have its feature (WireCommon). The rules that keep
@@ -1007,6 +1026,7 @@ enum {	// the core's feature bits (CoopHandshake.features)
 	COOP_FEAT_PEERS = 128,	// the peers block: the other guests of a game for more than two
 	COOP_FEAT_REVIVE = 256,	// the revive block: who a CPR is for, and what the host knows about a down guest
 	COOP_FEAT_GUEST_CAR = 512,	// EV_GUEST_CAR: a vehicle a mod made in the guest's game
+	COOP_FEAT_CAR_BLOW = 2048,	// EV_CAR_BLOW: the guest's fists and melee weapons on a car
 	COOP_FEAT_GUEST_SPAWN = 1024	// EV_GUEST_OBJ, EV_GUEST_PED, EV_GUEST_GONE: an object or a ped a mod made in the guest's game
 };
 enum {	// the core's optional event kinds (from COOP_EV_OPTIONAL)
@@ -1015,7 +1035,17 @@ enum {	// the core's optional event kinds (from COOP_EV_OPTIONAL)
 	EV_GUEST_CAR,	// EvGuestCar, behind COOP_FEAT_GUEST_CAR
 	EV_GUEST_OBJ,	// EvGuestObj, behind COOP_FEAT_GUEST_SPAWN
 	EV_GUEST_PED,	// EvGuestPed, behind COOP_FEAT_GUEST_SPAWN
-	EV_GUEST_GONE	// EvGuestGone, behind COOP_FEAT_GUEST_SPAWN
+	EV_GUEST_GONE,	// EvGuestGone, behind COOP_FEAT_GUEST_SPAWN
+	EV_CAR_BLOW	// EvCarBlow, behind COOP_FEAT_CAR_BLOW
+};
+// EV_CAR_BLOW, in the event's 28 bytes: from the guest, its fist or melee weapon struck the copy of a host car: the engine's own numbers
+// for the blow, which the host gives its real car (dents, doors, glass, health)
+struct EvCarBlow {
+	int32 target;	// the host's handle of the car
+	float impulse;
+	uint8 weapon, piece;	// the game's weapon, and the part of the collision model
+	int16 at[3];	// where, in the car's own axes, in cm
+	int16 normal[3];	// the struck surface's direction in the car's own axes, times 32767
 };
 // EV_CHAT: a part of a chat line, in the event's 28 bytes. A line's parts come in order, and it is shown once whole (coop_chat.cpp)
 #define COOP_CHAT_CHARS 120	// a line's length

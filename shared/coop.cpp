@@ -2240,6 +2240,9 @@ CCoop::PostWorld(void)
 	ApplyContacts();
 	ApplyPushed();
 	PlaceAvatar();
+#ifdef COOP_LOOSE_ANIMS
+	SeatAnimsFrame();
+#endif
 	if(!isHost && guest.guestActive) TrackRunningCopies();	// mirror peds walking/running on foot, along the host's track
 	GameAfterPlacing();
 	CutsceneFollowerFrame();

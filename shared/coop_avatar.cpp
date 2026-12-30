@@ -2183,7 +2183,11 @@ ReplayBoatShots(void)
 			CVector src = v->GetMatrix() * CVector(2.0f*side, 2.5f, 1.0f), dst = src + fwd*60.0f;
 			GameAddTrace(src, dst);
 		}
+#ifdef COOP_GAME_VEH_GUN_SOUND
+	GameVehGunSound(v);
+#else
 	DMAudio.PlayOneShot(v->m_audioEntityId, SOUND_WEAPON_SHOT_FIRED, 0.0f);
+#endif
 	static uint32 said;
 	if(CoopEvery(said, 1000)){
 		printf("[COOP] the other player's boat guns fired %d time(s): shown on boat %d\n", n, HandleOfVehicle(v));

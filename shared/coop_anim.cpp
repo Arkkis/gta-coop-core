@@ -21,6 +21,7 @@ void
 ReadPedAnims(CPed *p, NpcPed &e)
 {
 	CAnimBlendAssociation *best[2] = { nil, nil };
+	int ids[2] = { 0, 0 };
 	// a ped without a model has no anim list (GetClump() on a null object crashes in SendOwned: a ped just taken may have its
 	// clump purged by streaming)
 	if(p->m_rwObject)
@@ -28,10 +29,18 @@ ReadPedAnims(CPed *p, NpcPed &e)
 		if(a->flags & ASSOC_MOVEMENT) continue;	// death and hit anims are flagged partial, so partial ones count
 		// the four gait loops travel as moveState; start-walk, run-stops and the idle variations (panting after a flee, looking at the camera)
 		// go as anims
-		if(CoopAnimIsGait(a->animId) || a->blendAmount < 0.3f) continue;
+		if(a->blendAmount < 0.3f) continue;
+		int id = a->animId;
+#ifdef COOP_LOOSE_ANIMS	// SA: a clip a script or a gang member plays from an anim block has no anim id (-1): sent as its block and place there
+		if(id < 0 || (!CoopAnimIsStd(id) && GameAssocGroup(a) != GameWeaponAnimGroup(p->GetWeapon()->m_eWeaponType)
+			&& GameAssocGroup(a) != GameSceneAnimGroup(id))){
+			if((id = GameClipId(a->hierarchy)) < 0) continue;
+		}else
+#endif
+		if(CoopAnimIsGait(id)) continue;
 		// past the standard ones only a scene group's (VC: a club's dancers) or the weapon's own (VC: a worker's hammer swing) count, played there
 		// from the same weapon's group
-		if(!CoopAnimIsStd(a->animId)
+		if(id == a->animId && !CoopAnimIsStd(id)
 			&& (GameAssocGroup(a) < 0
 				|| (GameAssocGroup(a) != GameWeaponAnimGroup(p->GetWeapon()->m_eWeaponType)
 					&& GameAssocGroup(a) != GameSceneAnimGroup(a->animId))))
@@ -39,20 +48,44 @@ ReadPedAnims(CPed *p, NpcPed &e)
 		// a door anim that finished and lingers on a seated ped (close door at its last frame): listed for ever, the copy would keep its arm
 		// on the door
 		if(IsDoorAnim(a->animId) && !a->IsRunning() && a->currentTime >= a->hierarchy->totalLength - 0.02f) continue;
+		// the same anim started again over its own fading one: one place, not both
+		if((best[0] && ids[0] == id) || (best[1] && ids[1] == id)){
+			int k = best[0] && ids[0] == id ? 0 : 1;
+			if(a->blendDelta > best[k]->blendDelta || (a->blendDelta == best[k]->blendDelta && a->blendAmount > best[k]->blendAmount)) best[k] = a;
+			continue;
+		}
+#ifdef COOP_LOOSE_ANIMS	// a face takes only a place no anim of the body wants
+		bool face = COOP_ANIM_IS_FACE(id), over0 = best[0] && COOP_ANIM_IS_FACE(ids[0]), over1 = best[1] && COOP_ANIM_IS_FACE(ids[1]);
+		if(face && best[0] && best[1]) continue;
+		if(!face && best[0] && best[1] && (over0 || over1)){
+			best[over0 ? 0 : 1] = a;
+			ids[over0 ? 0 : 1] = id;
+			continue;
+		}
+#endif
 		if(!best[0] || a->blendAmount > best[0]->blendAmount){
 			best[1] = best[0];
+			ids[1] = ids[0];
 			best[0] = a;
+			ids[0] = id;
 		}
-		else if(!best[1] || a->blendAmount > best[1]->blendAmount) best[1] = a;
+		else if(!best[1] || a->blendAmount > best[1]->blendAmount){
+			best[1] = a;
+			ids[1] = id;
+		}
 	}
-	e.animA = best[0] ? best[0]->animId : 0;
+	e.animA = ids[0];
 	e.timeA = best[0] ? Clamp(best[0]->currentTime*1000.0f, 0.0f, 65000.0f) : 0;
 	e.flagsA = best[0] ? (best[0]->flags & (ASSOC_REPEAT | ASSOC_DELETEFADEDOUT | ASSOC_FADEOUTWHENDONE | ASSOC_FRONTAL))
 		| (best[0]->IsRunning() ? 0 : COOP_ANIM_HELD) : 0;
-	e.animB = best[1] ? best[1]->animId : 0;
+	e.animB = ids[1];
 	e.timeB = best[1] ? Clamp(best[1]->currentTime*1000.0f, 0.0f, 65000.0f) : 0;
 	e.flagsB = best[1] ? (best[1]->flags & (ASSOC_REPEAT | ASSOC_DELETEFADEDOUT | ASSOC_FADEOUTWHENDONE | ASSOC_FRONTAL))
 		| (best[1]->IsRunning() ? 0 : COOP_ANIM_HELD) : 0;
+#ifdef COOP_LOOSE_ANIMS
+	if(ids[0] >= COOP_CLIP_FIRST) e.flagsA |= best[0]->flags & COOP_CLIP_FLAGS;
+	if(ids[1] >= COOP_CLIP_FIRST) e.flagsB |= best[1]->flags & COOP_CLIP_FLAGS;
+#endif
 	e.state = p->m_nPedState;
 	e.flags = p->DyingOrDead() ? NPF_DEAD : 0;
 	e.shots = pedShots[PedSlot(p)];
@@ -114,6 +147,9 @@ ReadAnimSet(CPed *p, CoopPacket &out)
 		e.id = id;
 		e.group = g;
 		e.flags = (a->IsRunning() ? ANIMF_RUNNING : 0) | (a->IsRepeating() ? ANIMF_REPEAT : 0);
+#ifdef COOP_LOOSE_ANIMS
+		if(g == COOP_ANIM_LOOSE && id >= COOP_CLIP_FIRST) e.flags |= a->flags & COOP_CLIP_FLAGS;
+#endif
 		e.timeMs = (uint16)Clamp(a->currentTime*1000.0f, 0.0f, 65535.0f);
 		e.blend = (uint8)Clamp(a->blendAmount*255.0f + 0.5f, 0.0f, 255.0f);
 		e.speed = (uint8)Clamp(a->speed*64.0f + 0.5f, 0.0f, 255.0f);
@@ -186,6 +222,7 @@ ApplyAnims(CPed *ped, int numAnims, const CoopAnim *anims, int32 ageMs)
 #ifdef COOP_LOOSE_ANIMS
 		if(e.group == COOP_ANIM_LOOSE){
 			if(!(a = GameLooseAnim(ped->GetClump(), e.id))) continue;
+			if(e.id >= COOP_CLIP_FIRST) a->flags = (a->flags & ~COOP_CLIP_FLAGS) | (e.flags & COOP_CLIP_FLAGS);
 		}else{
 #endif
 		if(e.group >= NUM_ANIM_ASSOC_GROUPS) continue;
@@ -198,8 +235,9 @@ ApplyAnims(CPed *ped, int numAnims, const CoopAnim *anims, int32 ageMs)
 		int idx = GroupIndex(*grp, e.id);	// the group's list starts at its first anim id (bike groups)
 		if(idx < 0) continue;
 		CAnimBlendHierarchy *h = grp->assocList[idx].hierarchy;
+		// (by id too: two anims of a group can share one clip, the idle and the scripts' idle stance)
 		for(CAnimBlendAssociation *c = RpAnimBlendClumpGetFirstAssociation(ped->GetClump()); c && !a; c = RpAnimBlendGetNextAssociation(c))
-			if(c->hierarchy == h && c->blendDelta >= 0.0f) a = c;
+			if(c->hierarchy == h && c->animId == e.id && c->blendDelta >= 0.0f) a = c;
 		if(!a){
 			a = CAnimManager::AddAnimation(ped->GetClump(), (AssocGroupId)e.group, (AnimationId)e.id);
 			if(!a) continue;
@@ -222,6 +260,11 @@ ApplyAnims(CPed *ped, int numAnims, const CoopAnim *anims, int32 ageMs)
 		if((e.flags & ANIMF_REPEAT) && len > 0.0f) d = Min(d, len - d);	// a loop's wrap is no gap
 		if(d > 0.08f) a->SetCurrentTime(t);
 	}
+#ifdef COOP_LOOSE_ANIMS	// none of them is in here yet: the ped keeps what it has, no pose at all otherwise
+	bool any = false;
+	for(int i = 0; i < n; i++) any |= wanted[i] != nil;
+	if(!any) return false;
+#endif
 	// anything else goes: the engine's own (a fall, a flinch, a gait it picked)
 	for(CAnimBlendAssociation *c = RpAnimBlendClumpGetFirstAssociation(ped->GetClump()); c; c = RpAnimBlendGetNextAssociation(c)){
 		bool keep = false;
@@ -233,20 +276,159 @@ ApplyAnims(CPed *ped, int numAnims, const CoopAnim *anims, int32 ageMs)
 	return true;
 }
 
+#ifdef COOP_LOOSE_ANIMS
+// ---- the peds seated in vehicles: their pose (a driver's, a tired one's, a biker's) and what plays over it (tapping along, a drive-by)
+
+// (process-wide: a ped's handle is the host's, one owner each)
+struct SeatHeard {
+	SeatAnims s;
+	uint32 at, heard;
+};
+static SeatHeard seatHeard[COOP_POOL_SLOTS];
+static uint32 seatUpSig[COOP_POOL_SLOTS], seatUpAt[COOP_POOL_SLOTS];	// guest: the peds it owns, as last sent (CoopHostTables.seatSig)
+static uint8 seatOut[sizeof(SeatHeader) + COOP_SEATS_PER_PACKET*sizeof(SeatAnims)];
+
+static bool
+FillSeatAnims(CPed *p, int32 id, SeatAnims &s)
+{
+	COOP_SCRATCH static CoopPacket set;
+	ReadAnimSet(p, set);
+	memset(&s, 0, sizeof(s));
+	s.id = id;
+	while(s.n < COOP_SEAT_ANIMS){	// the strongest first
+		int best = -1;
+		for(int i = 0; i < set.numAnims; i++) if(set.anims[i].blend && (best < 0 || set.anims[i].blend > set.anims[best].blend)) best = i;
+		if(best < 0) break;
+		s.a[s.n++] = set.anims[best];
+		set.anims[best].blend = 0;
+	}
+	return s.n > 0;
+}
+
+static void
+SendSeatAnims(void)
+{
+	uint32 *sigs = isHost ? HostTables().seatSig : seatUpSig, *ats = isHost ? HostTables().seatAt : seatUpAt;
+	uint32 now = NowMs();
+	int n = 0;
+	auto flush = [&](){
+		if(!n) return;
+		SeatHeader h;
+		memset(&h, 0, sizeof(h));
+		WireHead(h.head, COOP_SEAT_MAGIC);
+		h.n = n;
+		h.sentMs = now;
+		memcpy(seatOut, &h, sizeof(h));
+		Out(seatOut, sizeof(h) + n*sizeof(SeatAnims));
+		n = 0;
+	};
+	auto add = [&](CPed *p, int32 id){
+		if(!p || !p->m_rwObject || p->IsPlayer() || p == proxy || !p->bInVehicle || !p->m_pMyVehicle) return;
+		SeatAnims s;
+		if(!FillSeatAnims(p, id, s)) return;
+		// a blend counts in four steps: a fade in or out goes as it runs
+		uint32 sig = id;
+		for(int i = 0; i < s.n; i++)
+			sig = sig*31 + (uint32)s.a[i].id*7 + s.a[i].group*131 + s.a[i].flags*17 + (s.a[i].blend >> 6);
+		int slot = PedSlot(p);
+		if(sig == sigs[slot] && CoopElapsed(now, ats[slot]) < 500) return;
+		sigs[slot] = sig;
+		ats[slot] = now;
+		memcpy(seatOut + sizeof(SeatHeader) + n*sizeof(SeatAnims), &s, sizeof(s));
+		if(++n == COOP_SEATS_PER_PACKET) flush();
+	};
+	if(isHost){
+		CPool<CPed,CPlayerPed> *pp = CPools::GetPedPool();
+		for(int i = 0; i < pp->GetSize(); i++){
+			CPed *p = pp->GetSlot(i);
+			if(!p || GuestDist2(p->GetPosition()) > COOP_VEH_RANGE*COOP_VEH_RANGE || FindOwnedPed(p)) continue;
+			add(p, CPools::GetPedRef(p));
+		}
+	}else
+		for(int i = 0; i < COOP_MIRROR_PEDS; i++)
+			if(guest.mirrorPeds[i].ped && guest.mirrorPeds[i].owned) add(guest.mirrorPeds[i].ped, guest.mirrorPeds[i].id);
+	flush();
+}
+
+void
+HandleSeatPacket(const uint8 *buf, int n)
+{
+	SeatHeader h;
+	memcpy(&h, buf, sizeof(h));
+	if(h.n > COOP_SEATS_PER_PACKET || n != (int)(sizeof(h) + h.n*sizeof(SeatAnims)) || (!isHost && !guest.guestActive)) return;
+	uint32 at = ArrivedMs() - AgeOf(isHost ? host.link.ownAge : guest.link.npcAge, ArrivedMs(), h.sentMs);
+	const uint8 *q = buf + sizeof(h);
+	for(int i = 0; i < h.n; i++, q += sizeof(SeatAnims)){
+		SeatAnims s;
+		memcpy(&s, q, sizeof(s));
+		if(s.id < 0 || s.n > COOP_SEAT_ANIMS) continue;
+		SeatHeard &d = seatHeard[(uint32)(s.id >> 8) % COOP_POOL_SLOTS];
+		if(d.s.id == s.id && d.at && (int32)(at - d.at) < 0) continue;	// reordered
+		d.s = s;
+		d.at = at;
+		d.heard = NowMs();
+	}
+}
+
+static void
+PlaySeatAnims(CPed *p, int32 id)
+{
+	if(!p || id < 0 || !p->m_rwObject || !p->bInVehicle || !p->m_pMyVehicle) return;
+	const SeatHeard &d = seatHeard[(uint32)(id >> 8) % COOP_POOL_SLOTS];
+	uint32 now = NowMs();
+	if(d.s.id != id || !d.at || CoopElapsed(now, d.heard) > 1500) return;
+	ApplyAnims(p, d.s.n, d.s.a, (int32)(now - d.at));
+}
+
+void
+SeatAnimsFrame(void)
+{
+	if(coopState != COOP_LINKED || !HavePeer()) return;
+	SendSeatAnims();
+	if(isHost){
+		for(int i = 0; i < host.numOwned; i++) if(!host.owned[i].isVeh) PlaySeatAnims(host.owned[i].pm.ped, host.owned[i].id);
+	}else if(guest.guestActive)
+		for(int i = 0; i < COOP_MIRROR_PEDS; i++){
+			MirrorPed *m = &guest.mirrorPeds[i];
+			if(m->ped && !m->owned && !m->entering && !m->exiting) PlaySeatAnims(m->ped, m->id);
+		}
+}
+#endif
+
 static void
 PlayHostAnim(CPed *ped, int16 id, uint16 timeMs, uint16 flags)
 {
+	CAnimBlendAssociation *a;
+#ifdef COOP_LOOSE_ANIMS
+	if(id >= COOP_CLIP_FIRST){
+		if(!ped->m_rwObject) return;
+		a = GameClipBlend(ped->GetClump(), id, flags & COOP_CLIP_FLAGS, 6.0f);	// nil: its block is asked for, the next packet plays it
+	}else{
+#endif
 	// a weapon's own anim: from the group of the weapon in its hand (the same weapon as the host's ped)
 	int group = CoopAnimIsStd(id) ? COOP_ANIMGRP_STD : GameSceneAnimGroup(id) >= 0 ? GameSceneAnimGroup(id)
 		: GameWeaponAnimGroup(ped->GetWeapon()->m_eWeaponType);
 	// GetClump() asserts on a missing model; the id is off the wire
 	if(!ped->m_rwObject || id < 0 || group < 0 || (!CoopAnimIsStd(id) && !GameGroupHasAnim(group, id))) return;
-	CAnimBlendAssociation *a = RpAnimBlendClumpGetAssociation(ped->GetClump(), id);
-	if(!a || a->blendDelta < 0.0f){
+	a = RpAnimBlendClumpGetAssociation(ped->GetClump(), id);
+	if(a && !CoopAnimIsStd(id) && GameAssocGroup(a) != group){
+		// the last weapon's anim: the weapon groups share their ids, and BlendAnimation would bring that one back in
+		for(CAnimBlendAssociation *c = RpAnimBlendClumpGetFirstAssociation(ped->GetClump()); c; c = RpAnimBlendGetNextAssociation(c))
+			if(c->animId == id && GameAssocGroup(c) != group) FadeAndDelete(ped, c, -8.0f);
+		for(a = RpAnimBlendClumpGetFirstAssociation(ped->GetClump()); a; a = RpAnimBlendGetNextAssociation(a))
+			if(a->animId == id && GameAssocGroup(a) == group && a->blendDelta >= 0.0f) break;
+		if(!a && (a = CAnimManager::AddAnimation(ped->GetClump(), (AssocGroupId)group, (AnimationId)id))){
+			a->blendAmount = 0.0f;
+			a->blendDelta = 8.0f;
+		}
+	}else if(!a || a->blendDelta < 0.0f){
 		// fading out here (a gait change blended over it) while the host still plays it: back in
 		a = CAnimManager::BlendAnimation(ped->GetClump(), (AssocGroupId)group, (AnimationId)id, 6.0f);
 		if(a && !CoopAnimIsStd(id) && coopAudit) printf("[COOP] mirror ped %p plays weapon anim %d from group %d\n", (void*)ped, id, group);
 	}
+#ifdef COOP_LOOSE_ANIMS
+	}
+#endif
 	if(!a) return;
 	float t = timeMs/1000.0f;
 	if(flags & COOP_ANIM_HELD){	// stopped on a frame there (a raised gun while aiming): the same frame here
@@ -258,7 +440,8 @@ PlayHostAnim(CPed *ped, int16 id, uint16 timeMs, uint16 flags)
 	}
 	// not faded at its own end: the other side ends it, StopHostAnim. A punch the player repeats restarts there before its end; the copy
 	// would get to the end first, fade out and come back a packet later (a gap in every combo, the jump's glide the same)
-	a->flags = (a->flags & ~(ASSOC_REPEAT | ASSOC_DELETEFADEDOUT | ASSOC_FADEOUTWHENDONE))
+	// (nor as a movement: the list never has one, and SA's fight shuffles come flagged so from their group: the copy's gait would fade it out)
+	a->flags = (a->flags & ~(ASSOC_REPEAT | ASSOC_DELETEFADEDOUT | ASSOC_FADEOUTWHENDONE | ASSOC_MOVEMENT))
 		| (flags & ~(COOP_ANIM_HELD | ASSOC_FADEOUTWHENDONE | ASSOC_DELETEFADEDOUT));
 }
 
@@ -269,6 +452,32 @@ StopHostAnim(CPed *ped, int16 id)
 	if(CAnimBlendAssociation *a = RpAnimBlendClumpGetAssociation(ped->GetClump(), id)){
 		FadeAndDelete(ped, a, -4.0f);
 	}
+}
+
+// the copies struck by a hit that counts for nothing here, and when: the engine starts the flinch whatever the damage hook answers
+static struct {
+	CPed *ped;
+	uint32 at;
+} harmlessHits[32];
+static int harmlessNext;
+
+void
+CCoop::HarmlessHit(CPed *ped)
+{
+	if(!IsMirrorPed(ped)) return;
+	int k = 0;
+	while(k < 32 && harmlessHits[k].ped != ped) k++;
+	if(k == 32) k = harmlessNext++ % 32;
+	harmlessHits[k].ped = ped;
+	harmlessHits[k].at = NowMs();
+}
+
+static bool
+JustHitHarmlessly(CPed *ped, uint32 now)
+{
+	for(auto &h : harmlessHits)
+		if(h.ped == ped) return CoopElapsed(now, h.at) < 300;
+	return false;
 }
 
 // A copy (mirror ped, avatar) plays what the other side's ped plays, but this side's engine also starts anims on it by itself: a bump or a
@@ -282,6 +491,8 @@ ReapAlienAnims(CPed *ped, int16 animA, int16 animB, int id)
 	static struct { CAnimBlendAssociation *a; CPed *ped; int16 anim; uint32 since, seen; } al[256];
 	if(!ped || !ped->m_rwObject) return;
 	uint32 now = NowMs();
+	// (the host's copy of a ped the guest runs is never hit here: the host's own blow takes the ped back first)
+	bool falseHit = ped->m_fHealth > 0.0f && (isHost || JustHitHarmlessly(ped, now));
 	// an entry whose association has left its ped goes: freed, its address can come back as a new anim, which must not inherit the old
 	// one's time
 	for(int i = 0; i < 256; i++){
@@ -294,7 +505,25 @@ ReapAlienAnims(CPed *ped, int16 animA, int16 animB, int id)
 		if((a->flags & ASSOC_MOVEMENT) || CoopAnimIsGait(a->animId) || !CoopAnimIsStd(a->animId) || a->animId == animA
 			|| a->animId == animB)
 			continue;
-		if(a->blendAmount < 0.3f || a->blendDelta < 0.0f) continue;
+#ifdef COOP_LOOSE_ANIMS	// this side's own face (chewing gum, talking to itself): the other side's face is the one to show
+		if(COOP_ANIM_IS_FACE(a->animId) && a->blendDelta >= 0.0f){
+			FadeAndDelete(ped, a, -8.0f);
+			continue;
+		}
+#endif
+#ifdef COOP_ANIM_IS_FALL	// the copy ran into a wall, lost the ground or was made to wait here, its original was not: nothing to wait for
+		// (its m_nWaitState stays: cleared, the engine's next bump starts the anim again)
+		if(COOP_ANIM_IS_FALL(a->animId) && a->blendDelta >= 0.0f && ped->m_fHealth > 0.0f){
+			FadeAndDelete(ped, a, -8.0f);
+			a->blendAmount = 0.0f;	// pressed against the wall it is asked for again every frame: a fade never gets there
+			continue;
+		}
+#endif
+		if(falseHit && a->blendDelta >= 0.0f && a->currentTime < 0.4f && !CoopAnimIsFight(a->animId)){
+			FadeAndDelete(ped, a, -8.0f);
+			continue;
+		}
+		if(a->blendAmount < 0.3f) continue;	// (one on its way out counts: a fight idle the engine keeps setting the fade of stays for seconds)
 		int k = -1, freeK = -1;
 		for(int i = 0; i < 256; i++){
 			if(al[i].a == a && al[i].ped == ped && al[i].anim == a->animId){
@@ -313,8 +542,9 @@ ReapAlienAnims(CPed *ped, int16 animA, int16 animB, int id)
 		}
 		al[k].seen = now;
 		if(CoopElapsed(now, al[k].since) < 700) continue;
-		printf("[COOP] anim reaped: ped %d anim %d (the other side does not play it: %u ms, blend %.2f, time %.2f of %.2f)\n",
-			id, a->animId, now - al[k].since, a->blendAmount, a->currentTime, a->hierarchy->totalLength);
+		printf("[COOP] anim reaped: ped %d anim %d (the other side does not play it: %u ms, blend %.2f by %.2f, time %.2f of %.2f)\n",
+			id, a->animId, now - al[k].since, a->blendAmount, a->blendDelta, a->currentTime, a->hierarchy->totalLength);
+		if(a->blendDelta < 0.0f) a->blendAmount = 0.0f;	// told to go before, and it did not
 		FadeAndDelete(ped, a, -8.0f);
 		al[k].a = nil;
 	}

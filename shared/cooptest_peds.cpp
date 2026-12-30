@@ -293,6 +293,8 @@ Hook_HoldCrossHeliBullets(void)
 	if(lookLeftUntil && (int32)(NowMs() - lookLeftUntil) < 0) CPad::GetPad(0)->NewState.LeftShoulder2 = 255;
 	if(lookRightUntil && (int32)(NowMs() - lookRightUntil) < 0) CPad::GetPad(0)->NewState.RightShoulder2 = 255;
 	if(circleUntil && (int32)(NowMs() - circleUntil) < 0) CPad::GetPad(0)->NewState.Circle = 255;
+	if(squareUntil && (int32)(NowMs() - squareUntil) < 0) CPad::GetPad(0)->NewState.Square = 255;
+	if(r3Until && (int32)(NowMs() - r3Until) < 0) CPad::GetPad(0)->NewState.RightShock = 255;
 	if(l1Until && (int32)(NowMs() - l1Until) < 0) CPad::GetPad(0)->NewState.LeftShoulder1 = 255;
 	if(r1Until && (int32)(NowMs() - r1Until) < 0) CPad::GetPad(0)->NewState.RightShoulder1 = 255;
 	return false;
@@ -1350,6 +1352,280 @@ AnimSweep(void)
 	if(cur > last) printf("[COOP] test: anim sweep done\n");
 }
 
+// a clip that is no standard anim, by a number both games give it: its block and place (GameClipId), else its name's (past the walk styles')
+static int
+TestClipId(CAnimBlendAssociation *a)
+{
+#ifdef COOP_LOOSE_ANIMS
+	return GameClipId(a->hierarchy);
+#else
+	uint32 h = 2166136261u;
+	for(int i = 0; i < 24 && a->hierarchy->name[i]; i++) h = (h ^ (a->hierarchy->name[i] | 0x20)) * 16777619u;
+	return 100000 + h % 900000;
+#endif
+}
+
+// test only: COOP_ANIMWATCH=all watches every ped both games may show, not only the spawned one, and every clip: a standard anim by its
+// id, any other by TestClipId (a weapon's, a script's, a gang's), its walk style as 30000 + group. Also "here|gone": when the ped was there.
+static void
+WatchAll(CPed *p, const char *who, int id)
+{
+	static struct {
+		CPed *p;
+		int id;
+		uint32 seen;
+		int on[10];
+	} w[160];
+	static uint32 swept;
+	uint32 now = NowMs();
+	if(swept != now) for(int i = 0; i < (int)ARRAY_SIZE(w); i++) if(w[i].p && !CoopWithin(now, w[i].seen, 300)){
+		printf("[COOP] animwatch %s %s %d gone 0 at wall %u\n", MyName(), w[i].id < 0 ? "player" : "npc", w[i].id, w[i].seen);
+		w[i].p = nil;
+	}
+	swept = now;
+	if(!p || !p->m_rwObject) return;
+	int k = -1;
+	for(int i = 0; i < (int)ARRAY_SIZE(w) && k < 0; i++) if(w[i].p == p && w[i].id == id) k = i;
+	for(int i = 0; i < (int)ARRAY_SIZE(w) && k < 0; i++) if(!w[i].p){
+		k = i;
+		w[i].p = p;
+		w[i].id = id;
+		memset(w[i].on, 0, sizeof(w[i].on));
+		printf("[COOP] animwatch %s %s %d here %d at wall %u\n", MyName(), id < 0 ? "player" : who, id, p->GetModelIndex(), now);
+	}
+	if(k < 0) return;
+	w[k].seen = now;
+	int is[10] = {};
+	int n = 0;
+	is[n++] = 30000 + p->m_animGroup;
+#ifndef COOP_LOOSE_ANIMS
+	// a player is drawn with the very clips the other side sent, whatever walk style its ped has here: the gait clip itself is compared
+	if(id < 0){
+		CAnimBlendAssociation *gait = nil;
+		for(CAnimBlendAssociation *a = RpAnimBlendClumpGetFirstAssociation(p->GetClump()); a; a = RpAnimBlendGetNextAssociation(a))
+			if(CoopAnimIsGait(a->animId) && (!gait || a->blendAmount > gait->blendAmount)) gait = a;
+		is[0] = gait && gait->blendAmount >= 0.3f ? TestClipId(gait) : 0;
+	}
+#endif
+	for(CAnimBlendAssociation *a = RpAnimBlendClumpGetFirstAssociation(p->GetClump()); a && n < 10; a = RpAnimBlendGetNextAssociation(a)){
+		if((a->flags & ASSOC_MOVEMENT) || a->blendAmount < 0.3f || (a->animId >= 0 && CoopAnimIsGait(a->animId))) continue;
+		int c = a->animId >= 0 && CoopAnimIsStd(a->animId) ? a->animId : TestClipId(a);
+		bool dup = c < 0;
+		for(int i = 0; i < n; i++) dup |= is[i] == c;
+		if(!dup) is[n++] = c;
+	}
+	for(int pass = 0; pass < 2; pass++){	// the ended ones, then the started
+		int *from = pass ? is : w[k].on, *to = pass ? w[k].on : is;
+		for(int i = 0; i < 10; i++){
+			bool same = !from[i];
+			for(int j = 0; j < 10; j++) same |= from[i] == to[j];
+			if(!same) printf("[COOP] animwatch %s %s %d %s %d at wall %u (state %d)\n",
+				MyName(), who, id, pass ? "on" : "off", from[i], now, p->m_nPedState);
+		}
+	}
+	memcpy(w[k].on, is, sizeof(is));
+}
+
+#ifdef COOP_LOOSE_ANIMS
+// test only: COOP_CLIPSWEEP=+ms plays every clip of every anim block, one after another, on this side's player and (host, with
+// COOP_SPAWNPED) on the spawned ped at once. COOP_CLIPSWEEP_SLICE=k/n: only every nth block, from the kth (n scenarios side by side). The
+// guest goes through them backwards: a copy's block is never in memory for the test's own sake.
+static void
+ClipSweep(void)
+{
+	static int block = -1, step, clip, id, slice = 1, slices = 1, played;
+	static uint32 phaseAt;
+	static bool playing;
+	if(!getenv("COOP_CLIPSWEEP") || frames < EnvFrame("COOP_CLIPSWEEP") || block == -2) return;
+	CPed *t[2] = { FindPlayerPed(), isHost && TestPed() && CPools::GetPedRef(TestPed()) >= 0 ? TestPed() : nil };
+	if(!t[0] || !t[0]->m_rwObject || (isHost && getenv("COOP_SPAWNPED") && !t[1])) return;
+	int blocks = *(int *)0xB4EA30;	// CAnimManager::ms_numAnimBlocks
+	if(block < 0){
+		if(getenv("COOP_CLIPSWEEP_SLICE")) sscanf(getenv("COOP_CLIPSWEEP_SLICE"), "%d/%d", &slice, &slices);
+		step = isHost ? slices : -slices;
+		block = slice - 1;
+		if(!isHost) while(block + slices < blocks) block += slices;
+		phaseAt = NowMs();
+		if(t[1]){
+			t[1]->SetObjective(OBJECTIVE_WAIT_ON_FOOT);
+			t[1]->bKindaStayInSamePlace = true;
+			t[1]->CharCreatedBy = MISSION_CHAR;
+		}
+		printf("[COOP] test: clip sweep, slice %d of %d, %d blocks\n", slice, slices, blocks);
+	}
+	if(t[1]){
+		t[1]->m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.0f);
+		t[1]->m_fHealth = 100.0f;
+	}
+	CAnimBlock *b = (CAnimBlock *)0xB5D4A0 + block;	// CAnimManager::ms_aAnimBlocks
+	uint32 since = CoopElapsed(NowMs(), phaseAt);
+	if(!playing){
+		if(since < 350) return;
+		id = COOP_CLIP_FIRST + (block ? block*COOP_CLIP_PER_BLOCK : COOP_CLIP_BLOCKS*COOP_CLIP_PER_BLOCK) + clip;
+		CAnimBlendHierarchy *h = GameClip(id);
+		if(!h && !b->isLoaded && since < 4000) return;
+		if(!h){	// past its last clip, or no such file
+			if(!clip) printf("[COOP] test: clip sweep: block %d %.16s not there\n", block, b->name);
+			clip = 0;
+			block += step;
+			phaseAt = NowMs();
+			if(block < 0 || block >= blocks){
+				block = -2;
+				printf("[COOP] test: clip sweep done, %d clips\n", played);
+			}
+			return;
+		}
+		if(!clip) printf("[COOP] test: clip sweep: block %d %.16s, %d clips from id %d\n", block, b->name, b->numAnims, id);
+		for(int i = 0; i < 2; i++) if(t[i] && t[i]->m_rwObject){
+			// as a script's TASK_PLAY_ANIM does: added by its hierarchy, no anim id; every other one on part of the body, as the hand signs are
+			CAnimBlendAssociation *a = ((CAnimBlendAssociation *(__cdecl *)(RpClump *, CAnimBlendHierarchy *, int, float))0x4D4410)
+				(t[i]->GetClump(), h, ASSOC_REPEAT | (clip & 1 ? ASSOC_PARTIAL : 0), 8.0f);
+			if(!a) continue;
+			a->animId = -1;
+			a->SetRun();
+		}
+		played++;
+		playing = true;
+		phaseAt = NowMs();
+		return;
+	}
+	// the first of a block longer: the other side reads the block in first
+	if(since < (clip ? 650u : 1500u)) return;
+	CAnimBlendHierarchy *h = GameClip(id);
+	for(int i = 0; i < 2; i++) if(t[i] && t[i]->m_rwObject)
+		for(CAnimBlendAssociation *a = RpAnimBlendClumpGetFirstAssociation(t[i]->GetClump()); a; a = RpAnimBlendGetNextAssociation(a))
+			if(a->hierarchy == h && a->animId == -1){
+				a->flags |= ASSOC_DELETEFADEDOUT;
+				a->blendDelta = -8.0f;
+			}
+	playing = false;
+	phaseAt = NowMs();
+	clip++;
+}
+#else
+// the same for the games whose anims all belong to an anim group: every anim of every group, a clip two groups or ids share once. The
+// spawned ped plays what a ped of the game can: the standard ones, a scene's, a weapon's with that weapon in its hand.
+static struct {
+	int group, id, slice, slices, played;
+	CAnimBlendHierarchy *done[600];
+	int numDone;
+	uint32 phaseAt;
+	bool started, playing, over;
+} clipSweep = { 0, 0, 1, 1 };
+
+static void
+SweepArmPed(CPed *p, int group)
+{
+	int weapon = COOP_WEAPON_UNARMED;
+	for(int w = 1; w < COOP_WEAPON_TOTALWEAPONS && group != COOP_ANIMGRP_STD; w++) if(GameWeaponAnimGroup(w) == group){
+		weapon = w;
+		break;
+	}
+	if(weapon != COOP_WEAPON_UNARMED){
+		int model = CWeaponInfo::GetWeaponInfo((eWeaponType)weapon)->m_nModelId;
+		if(model > 0){
+			CStreaming::RequestModel(model, STREAMFLAGS_DONT_REMOVE);
+			CStreaming::LoadAllRequestedModels(false);
+		}
+		TestGiveWeapon(p, weapon, 100);
+	}
+	WeaponInHand(p, weapon);
+}
+
+static void
+SweepNextGroup(void)
+{
+	clipSweep.group += isHost ? 1 : -1;
+	clipSweep.id = 0;
+	clipSweep.phaseAt = NowMs();
+	if(clipSweep.group >= 0 && clipSweep.group < NUM_ANIM_ASSOC_GROUPS) return;
+	clipSweep.over = true;
+	printf("[COOP] test: clip sweep done, %d clips\n", clipSweep.played);
+}
+
+static void
+ClipSweep(void)
+{
+	auto &c = clipSweep;
+	if(!getenv("COOP_CLIPSWEEP") || frames < EnvFrame("COOP_CLIPSWEEP") || c.over) return;
+	CPed *t[2] = { FindPlayerPed(), isHost && TestPed() && CPools::GetPedRef(TestPed()) >= 0 ? TestPed() : nil };
+	if(!t[0] || !t[0]->m_rwObject || (isHost && getenv("COOP_SPAWNPED") && !t[1])) return;
+	if(!c.started){
+		c.started = true;
+		if(getenv("COOP_CLIPSWEEP_SLICE")) sscanf(getenv("COOP_CLIPSWEEP_SLICE"), "%d/%d", &c.slice, &c.slices);
+		c.group = isHost ? 0 : NUM_ANIM_ASSOC_GROUPS - 1;
+		c.phaseAt = NowMs();
+		if(t[1]){
+			t[1]->SetObjective(OBJECTIVE_WAIT_ON_FOOT);
+			t[1]->bKindaStayInSamePlace = true;
+			t[1]->CharCreatedBy = MISSION_CHAR;
+		}
+		printf("[COOP] test: clip sweep, slice %d of %d, %d groups\n", c.slice, c.slices, (int)NUM_ANIM_ASSOC_GROUPS);
+	}
+	if(t[1]){
+		t[1]->m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.0f);
+		t[1]->m_fHealth = 100.0f;
+		if(t[1]->m_nPedState != COOP_PED_IDLE && t[1]->IsPedInControl()) t[1]->SetIdle();
+	}
+	CAnimBlendAssocGroup *g = CAnimManager::GetAssocGroup(c.group);
+	uint32 since = CoopElapsed(NowMs(), c.phaseAt);
+	if(!c.playing){
+		if(since < 350) return;
+		if(!g->assocList){
+			GameGroupHasAnim(c.group, 0);	// asks for its block
+			if(since < 4000) return;
+			printf("[COOP] test: clip sweep: group %d not there\n", c.group);
+			SweepNextGroup();
+			return;
+		}
+		for(; c.id < g->numAssociations; c.id++){
+			int id = COOP_ANIM_FIRST(*g) + c.id;
+			CAnimBlendAssociation *a = g->GetAnimation(id);
+			if(!a || !a->hierarchy || (a->flags & ASSOC_MOVEMENT) || CoopAnimIsGait(id)) continue;
+			bool known = false;
+			for(int i = 0; i < c.numDone && !known; i++) known = c.done[i] == a->hierarchy;
+			// the engine keeps these only in a seat or a fight
+			if(known || (id >= COOP_ANIM_CAR_SIT && id <= COOP_ANIM_CAR_SIT_P_LO) || id == COOP_ANIM_BOAT_DRIVE || id == COOP_ANIM_FIGHT_IDLE)
+				continue;
+			if(c.numDone < (int)ARRAY_SIZE(c.done)) c.done[c.numDone++] = a->hierarchy;
+			if((c.group == COOP_ANIMGRP_STD ? c.id : c.group) % c.slices == c.slice - 1) break;
+		}
+		if(c.id >= g->numAssociations){
+			SweepNextGroup();
+			return;
+		}
+		int id = COOP_ANIM_FIRST(*g) + c.id;
+		if(t[1]) SweepArmPed(t[1], c.group);
+		bool peds = CoopAnimIsStd(id) || GameSceneAnimGroup(id) == c.group
+			|| (t[1] && GameWeaponAnimGroup(t[1]->GetWeapon()->m_eWeaponType) == c.group);
+		for(int i = 0; i < 2; i++) if(t[i] && t[i]->m_rwObject && (i == 0 || peds)){
+			CAnimBlendAssociation *a = CAnimManager::BlendAnimation(t[i]->GetClump(), (AssocGroupId)c.group, (AnimationId)id, 8.0f);
+			if(!a) continue;
+			a->flags = (a->flags | ASSOC_REPEAT) & ~(ASSOC_FADEOUTWHENDONE | ASSOC_DELETEFADEDOUT);
+			a->SetRun();
+			a->SetCurrentTime(0.0f);
+			if(i == 0) printf("[COOP] test: clip sweep: clip %d is %.23s, group %d anim %d%s\n",
+				CoopAnimIsStd(id) ? id : TestClipId(a), a->hierarchy->name, c.group, id, peds ? "" : " (players only)");
+		}
+		c.played++;
+		c.playing = true;
+		c.phaseAt = NowMs();
+		return;
+	}
+	// a group's first ones longer: the other side reads its block in first
+	if(since < (c.id < 2 ? 1500u : 650u)) return;
+	int id = COOP_ANIM_FIRST(*g) + c.id;
+	for(int i = 0; i < 2; i++) if(t[i] && t[i]->m_rwObject)
+		if(CAnimBlendAssociation *a = RpAnimBlendClumpGetAssociation(t[i]->GetClump(), id)){
+			a->flags |= ASSOC_DELETEFADEDOUT;
+			a->blendDelta = -8.0f;
+		}
+	c.playing = false;
+	c.phaseAt = NowMs();
+	c.id++;
+}
+#endif
+
 // test only: COOP_BEHAVESWEEP=npc|me (COOP_BEHAVESWEEP_AT=+ms) makes that ped do what the engine does in play, 6 s apart, the other side's copy
 // watched with COOP_ANIMWATCH (anim-sweep.py: every anim must start and end there too, and the copy's engine must not leave its own):
 // npc knocked down, hit, diving away, ducking, punching the host, hands up, fleeing, shot dead; me knocked down, hit, punching, jumping.
@@ -1418,6 +1694,7 @@ bool
 Hook_AnimSweep(void)
 {
 	AnimSweep();
+	ClipSweep();
 	return false;
 }
 
@@ -1431,6 +1708,17 @@ Hook_BehaveSweep(void)
 bool
 Hook_COOP_ANIMWATCH(void)
 {
+	if(getenv("COOP_ANIMWATCH") && !strcmp(getenv("COOP_ANIMWATCH"), "all")){
+		CPedPool *pool = CPools::GetPedPool();
+		if(isHost) for(int i = 0; i < pool->GetSize(); i++){
+			CPed *p = pool->GetSlot(i);
+			if(p && p != proxy && p != FindPlayerPed() && !p->IsPlayer()) WatchAll(p, "npc", pool->GetIndex(p));
+		}else for(int i = 0; i < COOP_MIRROR_PEDS && guest.guestActive; i++)
+			if(guest.mirrorPeds[i].ped) WatchAll(guest.mirrorPeds[i].ped, "npc", guest.mirrorPeds[i].id);
+		WatchAll(FindPlayerPed(), isHost ? "hostplayer" : "guestplayer", isHost ? -1 : -2);
+		if(proxy) WatchAll(proxy, isHost ? "guestplayer" : "hostplayer", isHost ? -2 : -1);
+		return false;
+	}
 	if(getenv("COOP_ANIMWATCH")){
 		if(isHost){
 			if(TestPed() && CPools::GetPedRef(TestPed()) >= 0) WatchAnims(TestPed(), "npc", CPools::GetPedPool()->GetIndex(TestPed()));
@@ -1773,6 +2061,12 @@ Hook_COOP_AIM(void)
 		}
 		if(!getenv("COOP_AIMUNTIL") || frames < EnvFrame("COOP_AIMUNTIL")){
 			CPad::GetPad(0)->NewState.RightShoulder1 = 255;
+			// COOP_AIMWALK=<x>,<y>: the left stick held that way (-128..127), to walk while aiming
+			int sx = 0, sy = 0;
+			if(getenv("COOP_AIMWALK") && sscanf(getenv("COOP_AIMWALK"), "%d,%d", &sx, &sy) == 2){
+				CPad::GetPad(0)->NewState.LeftStickX = sx;
+				CPad::GetPad(0)->NewState.LeftStickY = sy;
+			}
 			int every = getenv("COOP_AIMFIRE") ? atoi(getenv("COOP_AIMFIRE")) : 0;
 			if(every > 0 && frames % every < 3) CPad::GetPad(0)->NewState.Circle = 255;
 		}

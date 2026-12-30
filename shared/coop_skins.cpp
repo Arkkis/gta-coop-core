@@ -126,6 +126,11 @@ ScanSkins(void)	// by name, so the menu lists them the same each time
 		if(strlen(list[i]) < SKIN_NAME && SkinNameOk(list[i]) && strcmp(list[i], "player")) ScanSkin(list[i]);
 }
 
+#ifndef COOP_GAME_STREAM_POSN
+uint32 StreamPosn(const CStreamingInfo &info) { return info.cdPosn; }
+void SetStreamPosn(CStreamingInfo &info, uint32 posn) { info.cdPosn = posn; }
+#endif
+
 void
 AddSpecial(const char *name, uint32 posn, uint32 sectors)	// a special model's directory entry (names are kept without extension)
 {
@@ -233,8 +238,10 @@ WriteImage(void)
 static void
 EnterPlayer(void)
 {
+#ifndef COOP_GAME_PLAYER_MODEL	// (that game builds its player's model: its bare file is no one's look)
 	const CStreamingInfo &pi = CStreaming::Info(COOP_MODEL_PLAYER);
-	if(!HaveSpecial("player") && pi.cdSize && CTxdStore::FindTxdSlot("player") != -1) AddSpecial("player", pi.cdPosn, pi.cdSize);
+	if(!HaveSpecial("player") && pi.cdSize && CTxdStore::FindTxdSlot("player") != -1) AddSpecial("player", StreamPosn(pi), pi.cdSize);
+#endif
 }
 
 // the image opened, its models in the special models' directory and their texture slots: the models loaded, -1 when it did not open
@@ -265,7 +272,7 @@ EnterModels(void)
 		int txd = CTxdStore::FindTxdSlot(m.name);
 		if(txd == -1) txd = CTxdStore::AddTxdSlot(m.name);
 		CStreamingInfo &ti = CStreaming::Info(txd + STREAM_OFFSET_TXD);
-		ti.cdPosn = (uint32)image << 24 | filePos[i][1];
+		SetStreamPosn(ti, (uint32)image << 24 | filePos[i][1]);
 		ti.cdSize = size[1];
 		for(int k = 0; k < 2; k++) if((uint32)size[k] > CStreaming::ms_streamingBufferSize) CStreaming::ms_streamingBufferSize = size[k];
 		m.loaded = true;
@@ -422,7 +429,7 @@ CCoop::PlayerModelName(const char *name)
 	if(!HaveSpecial(pedWorn)){
 		CStreamingInfo *street = StreetPedModel(pedWorn);
 		dirEntries = CStreaming::ms_pExtraObjectsDir->numEntries;
-		if(street) AddSpecial(pedWorn, street->cdPosn, street->cdSize);
+		if(street) AddSpecial(pedWorn, StreamPosn(*street), street->cdSize);
 	}
 	return pedWorn;
 }
@@ -448,6 +455,10 @@ SkinPending(void)
 void
 WearSkin(void)
 {
+#ifdef COOP_GAME_PLAYER_MODEL
+	GameWearModel(MyModel());
+	return;
+#endif
 	if((numModels == 0 && !MyPed() && !pedWorn) || CCutsceneMgr::IsRunning()) return;
 	const char *now = CModelInfo::GetModelInfo(COOP_MODEL_PLAYER)->GetModelName();
 	const char *want = MyModel() ? MyModel() : LocalOutfit();

@@ -52,7 +52,7 @@ bool TestHost(void);
 extern uint32 rcHoldUntil;
 extern CVector rcHoldAt;
 extern uint32 hornUntil, cannonUntil, lastStepMs, driveUntil, handbrakeUntil, crossUntil, heliBulletsUntil;
-extern uint32 triangleUntil, leftUntil, rightUntil, lookLeftUntil, lookRightUntil, circleUntil, l1Until, r1Until;
+extern uint32 triangleUntil, leftUntil, rightUntil, lookLeftUntil, lookRightUntil, circleUntil, squareUntil, r3Until, l1Until, r1Until;
 extern bool driveTo;
 extern float driveToX, driveToY;
 extern int driveGas;

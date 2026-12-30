@@ -27,6 +27,9 @@ static_assert(sizeof(WorldHeader) + COOP_WORLD_OBJS_PER_PACKET*sizeof(WorldObj) 
 static_assert(sizeof(EditHeader) + (MAX_NUM_BUILDING_SWAPS + MAX_NUM_INVISIBILITY_SETTINGS)*sizeof(WorldEdit) <= COOP_MAX_PACKET,
 	"edit packet too big");
 static_assert(sizeof(TaskHeader) + COOP_TASKS_PER_PACKET*sizeof(PedTask) <= COOP_MAX_PACKET, "task packet too big");
+#ifdef COOP_LOOSE_ANIMS
+static_assert(sizeof(SeatHeader) + COOP_SEATS_PER_PACKET*sizeof(SeatAnims) <= COOP_MAX_PACKET, "seat packet too big");
+#endif
 static_assert(sizeof(MiscHeader) + sizeof(MiscGame) <= COOP_MAX_PACKET
 	&& sizeof(MiscHeader) + COOP_MISC_GARAGES*sizeof(MiscGarage) <= COOP_MAX_PACKET
 	&& sizeof(MiscHeader) + COOP_MISC_BLIPS*sizeof(MiscBlip) <= COOP_MAX_PACKET
@@ -162,7 +165,7 @@ MyWire(void)
 	WireAdvert w = { COOP_PROTOCOL, COOP_PROTOCOL_MIN,
 		COOP_FEAT_PLAYER_LINE | COOP_FEAT_BUG_REPORT | COOP_FEAT_LINK | COOP_FEAT_LINES_AGAIN | COOP_FEAT_VITALS
 			| COOP_FEAT_NAME | COOP_FEAT_CHAT | COOP_FEAT_PEERS | COOP_FEAT_REVIVE | COOP_FEAT_GUEST_CAR
-			| COOP_FEAT_GUEST_SPAWN | pluginFeatures };
+			| COOP_FEAT_GUEST_SPAWN | COOP_FEAT_CAR_BLOW | pluginFeatures };
 	CoopTest::Advertise(w.protocol, w.protocolMin, w.features);
 	return w;
 }
@@ -252,6 +255,10 @@ ApplyOptionalEvent(const CoopEvent &e)
 	}
 	if(e.kind == EV_GUEST_OBJ || e.kind == EV_GUEST_PED || e.kind == EV_GUEST_GONE){
 		if(WireCommon() & COOP_FEAT_GUEST_SPAWN) ApplyGuestSpawnEvent(e);
+		return;
+	}
+	if(e.kind == EV_CAR_BLOW){
+		if(WireCommon() & COOP_FEAT_CAR_BLOW) ApplyCarBlow(e);
 		return;
 	}
 	for(int i = 0; i < numEventRanges; i++)
@@ -1194,6 +1201,9 @@ static const PacketType packetTypes[] = {
 	{ COOP_TEXT_MAGIC,  "text", sizeof(TextHeader),  false, HandleTextPacket },
 	{ COOP_OWN_MAGIC,   "own", sizeof(NpcHeader),   true,  HandleOwnPacket },	// up: the guest's owned entities
 	{ COOP_TASK_MAGIC,  "task", sizeof(TaskHeader),  true,  HandleTaskPacket },	// up: their tasks
+#ifdef COOP_LOOSE_ANIMS
+	{ COOP_SEAT_MAGIC,  "seat", sizeof(SeatHeader),  true,  HandleSeatPacket },	// up: its owned peds'
+#endif
 	{ COOP_BYE_MAGIC,   "bye", sizeof(ByeHeader),   true,  HandleByePacket },	// both: the other side is gone
 };
 

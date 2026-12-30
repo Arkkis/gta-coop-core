@@ -373,7 +373,7 @@ CVector rcHoldAt;
 uint32 hornUntil, cannonUntil, lastStepMs, driveUntil, handbrakeUntil, crossUntil, heliBulletsUntil;
 // key:triangle|left|right|lookleft|lookright|circle[:ms] (a shop menu's keys; the look keys, a pizza's throw; circle: a car's gun or a fire
 // truck's cannon)
-uint32 triangleUntil, leftUntil, rightUntil, lookLeftUntil, lookRightUntil, circleUntil, l1Until, r1Until;
+uint32 triangleUntil, leftUntil, rightUntil, lookLeftUntil, lookRightUntil, circleUntil, squareUntil, r3Until, l1Until, r1Until;
 bool driveTo;
 float driveToX, driveToY;
 int driveGas;
