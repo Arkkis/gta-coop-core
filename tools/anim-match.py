@@ -13,8 +13,6 @@ FACES = range(156, 162) if os.environ.get('GAME') == 'sa' else ()
 DEAD = {'iii': (48, 49), 'vc': (54, 55)}.get(os.environ.get('GAME'), ())	# dying and dead: a corpse is compared by its death pose alone, what else its
 	# original still has under the pose nobody sees
 POSES = range(13, 45)	# the falls, and the hits on the floor
-SHUTS = {'iii': (92, 93, 98, 107, 108, 125), 'vc': (82, 83, 89, 98, 99, 129)}.get(os.environ.get('GAME'), ())	# a car's door shut: who flees leaves
-	# it open, and the copy starts to shut it before that is known here
 def clip_id(name):	# TestClipId (shared/cooptest_peds.cpp)
     h = 2166136261
     for c in name.encode()[:24]: h = ((h ^ (c | 0x20)) * 16777619) & 0xffffffff
@@ -76,7 +74,7 @@ for (side, pid, a), spans in sorted(iv.items(), key=lambda k: k[0]):
     for s0, s1 in spans:
         for h0, h1 in both:
             c0, c1 = max(s0, h0), min(s1, h1, h1 if a in POSES else died.get(pid, h1))
-            if c1 - c0 < (FACE if a in FACES or a in SHUTS else LEAST): continue
+            if c1 - c0 < (FACE if a in FACES else LEAST): continue
             left = [p for p in minus((c0, c1), near) if p[1] - p[0] >= LEAST]
             if not left:
                 good[who] += 1

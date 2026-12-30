@@ -99,7 +99,7 @@
 	M(COOP_MOUSECAM_BETA_BEHIND, (h)) M(COOP_ONSCN_COUNTER_N, (i)) M(COOP_PACMAN_CARRIED, (v)) M(COOP_RADAR_NORTH_UP, ()) \
 	M(COOP_SET_HELP, (text,quick,forever)) M(COOP_STATIC_WAITING, (e)) M(COOP_STAY_ON_JACK, (p,on)) M(COOP_ZONE_AT, (p)) \
 	M(CoopAnimHighImpact, (dir)) M(CoopAnimHitByGun, (dir)) M(CoopAnimIsCarDoor, (id)) M(CoopAnimIsDeathPose, (id)) \
-	M(CoopAnimIsFight, (id)) M(CoopAnimIsGait, (id)) M(CoopAnimIsStd, (id)) M(CoopCopCarToo, (m)) M(CoopMoveOK, (ms)) \
+	M(CoopAnimIsFight, (id)) M(CoopAnimIsGait, (id)) M(CoopAnimIsStd, (id)) M(CoopCopCarToo, (m)) M(CoopLeavesDoorOpen, (p)) M(CoopMoveOK, (ms)) \
 	M(CoopMoveOfGait, (g)) M(CoopObjAreaBits, (o)) M(CoopObjSetArea, (o,flags)) M(CoopObjectiveNeedsAttractor, (o)) \
 	M(CoopOccShield, (p,on)) M(CoopOccShielded, (p)) M(CoopOwnCounters, ()) M(CoopPedArea, (p)) M(CoopPedGameBit, (p)) \
 	M(CoopPedGameBitApply, (p,on)) M(CoopPedLosePart, (p,part)) M(CoopPedLostPart, (p)) M(CoopProjModel, (t)) M(CoopProjSent, (t)) \

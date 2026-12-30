@@ -733,6 +733,10 @@ SyncSeats(MirrorVeh *m, const NpcVeh &nv, const ListSeats &s, uint32 now)
 		CPed *self = FindPlayerPed();
 		// the guest's own seat is managed by the engine, the others are still the host's people
 		if(FindPlayerVehicle() == m->veh && self && (k == 0 ? m->veh->pDriver : m->veh->pPassengers[k - 1]) == self) continue;
+		// known before its exit starts here: the copy's own engine decides about the door when it steps out
+		if(MirrorPed *mp = s.occId[k] >= 0 ? FindMirrorPedById(s.occId[k]) : nil)
+			mp->leavesOpen = k < COOP_ENTRY_SEATS ? (nv.occOwned >> (OCC_LEAVES_OPEN_SHIFT + k) & 1) != 0
+				: (s.crew.leaveOpen >> (k - COOP_ENTRY_SEATS) & 1) != 0;
 		SyncOccupant(m, k, s.occ[k], s.occId[k], s.occState[k] & OCC_STATE_MASK, s.occId, now);
 		// a script's "cannot be shot in its vehicle": the shooter's game decides, so the copy needs it
 		if(m->occ[k]) CoopOccShield(m->occ[k], (s.occState[k] & OCC_SHIELD) != 0);
@@ -1420,6 +1424,7 @@ FillNpcVeh(CVehicle *v, NpcVeh &e)
 		CPed *o = k == 0 ? v->pDriver : v->pPassengers[k - 1];
 		if(o && o == proxy) o = nil;	// the guest's own avatar: the guest seats itself, mirroring it would show it twice
 		if(o && isHost && FindOwnedPed(o)) e.occOwned |= 1 << k;
+		if(o && CoopLeavesDoorOpen(o)) e.occOwned |= 1 << (OCC_LEAVES_OPEN_SHIFT + k);
 		e.occ[k] = o ? WireModelOf(o) : -1;
 		e.occId[k] = o ? CPools::GetPedRef(o) : -1;
 		e.occState[k] = o ? (o->m_nPedState & OCC_STATE_MASK) | (CoopOccShielded(o) ? OCC_SHIELD : 0) : 0;
@@ -1496,6 +1501,7 @@ FillNpcCrew(CVehicle *v, NpcCrew &c)
 		c.occId[k - COOP_ENTRY_SEATS] = o ? CPools::GetPedRef(o) : -1;
 		c.occState[k - COOP_ENTRY_SEATS] = o ? (o->m_nPedState & OCC_STATE_MASK) | (CoopOccShielded(o) ? OCC_SHIELD : 0) : 0;
 		if(o && FindOwnedPed(o)) c.occOwned |= 1 << (k - COOP_ENTRY_SEATS);
+		if(o && CoopLeavesDoorOpen(o)) c.leaveOpen |= 1 << (k - COOP_ENTRY_SEATS);
 		if(o) any = true;
 	}
 	return any;

@@ -362,6 +362,14 @@ CCoop::IsMirrorPed(CEntity *e)
 }
 
 bool
+CCoop::CopyLeavesDoorOpen(CEntity *e)
+{
+	if(!e || isHost) return false;
+	MirrorPed *m = FindMirrorPed(e);
+	return guest.guestActive && m && !m->owned && m->leavesOpen;
+}
+
+bool
 CCoop::IsAvatarHarmless(CEntity *attacker)
 {
 	// a mirrored ped only looks like it shoots; a ped the guest owns (a cop chasing it) shoots and hits for real here, or its cops could

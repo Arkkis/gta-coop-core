@@ -32,6 +32,8 @@ bits, so a build with a feature and one without still link, and the one without 
   in `coop_net.cpp` fails the build when a `WIRE` region changes until `COOP_PROTOCOL` is raised and the pin set (`coop_game.h`). A
   build that wants to keep talking to the previous protocol keeps `COOP_PROTOCOL_MIN` lower and must still write and read that layout
   itself (no such build exists yet: VC 74/74, III 67/67).
+  Only the pin moves when both builds read each other's packets right as they are: a spare bit or pad that older versions send as 0 and
+  never read (the "leaves its door open" bits of `NpcVeh.occOwned` and `NpcCrew.leaveOpen`).
 - **Tagged blocks** after the state packet's events: `tag` (1 byte), `len` (1 byte), `len` bytes (<= 255). Outside the `WIRE` regions:
   adding one changes no protocol. A receiver walks them only after `CoopBlocksEach` validated the whole run (a malformed run is dropped
   whole and counted as `badsize`, nothing read past the datagram), skips an unknown tag (logged at most every 10 s), and copies a known

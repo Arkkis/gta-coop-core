@@ -22,6 +22,7 @@ struct MirrorPed {
 	uint32 hostNearerSince;
 	int16 playA, playB;
 	bool entering, exiting;
+	bool leavesOpen;	// the host's ped gets out without shutting the door (the last list that had it seated)
 	uint32 stageStart;
 	int32 enterVeh;
 	bool enterDriver;	// ... for its wheel

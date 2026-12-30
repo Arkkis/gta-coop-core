@@ -873,6 +873,8 @@ Hook_COOP_PEDLEAVE(void)
 		TestPed()->SetObjective(OBJECTIVE_LEAVE_CAR, TestCar());
 		printf("[COOP] test: civilian told to leave the car\n");
 	}
+	// COOP_PEDLEAVEOPEN: as one that flees, without shutting the door
+	if(firedPedLeave && getenv("COOP_PEDLEAVEOPEN") && TestPed() && CPools::GetPedRef(TestPed()) >= 0 && TestPed()->bInVehicle) CoopTestLeaveOpen(TestPed());
 	return false;
 }
 

@@ -773,6 +773,13 @@ scn_passenger_leaves_my_car(){	# a host ped rides in the car the guest drives, t
 	REJECT host "guest's car ran over ped"
 	REJECT guest "my car ran over mirror ped"
 }
+scn_fleeing_leaves_door_open(){	# a host ped gets out as one that flees, without shutting the door: so does its copy (it started to shut it until the host's list showed otherwise)
+	local at="COOP_SPAWNAT=1300,-868,15,0" spot=""; [ "$gkey" != sa ] || { at="COOP_SPAWNHEADING=270"; spot="COOP_GOTO=runway"; }
+	RUN -t 45 -h "$spot COOP_SPAWNCAR=+500 $at COOP_CREATEPASS=+5000 COOP_CREATEPASSSEAT=0 COOP_PEDLEAVE=+11000 COOP_PEDLEAVEOPEN=1 COOP_ANIMWATCH=all" -g "$spot COOP_ANIMWATCH=all"
+	EXPECT host "test: civilian told to leave the car"
+	EXPECT guest "mirror ped [0-9]+ gets out of car [0-9]+"
+	ANIMMATCH npc
+}
 scn_mirror_ped_boards_van_rear(){	# a host ped gets in through the rear doors of the van the guest drives (JM6's robbers): the copy loses the van's get-in anims when seated, or it sits outside the van, backwards
 	RUN -t 60 -d "guest:my car seat [23]: mirror ped [0-9]+ sits .*state 44#6" -h "COOP_SPAWNCAR=+0 COOP_SPAWNMODEL=rumpo COOP_SPAWNAT=1300,-868,15,0 COOP_SPAWNPED=+500 COOP_SPAWNPEDAT=1300,-878,15 COOP_PEDENTERPASS=+8000" -g "COOP_ENTERCAR=+2500 COOP_ENTERMODEL=rumpo COOP_AUDIT=1"
 	EXPECT guest "mirror ped [0-9]+ model [0-9]+ seated in car [0-9]+ seat [23] after its get-in anim"

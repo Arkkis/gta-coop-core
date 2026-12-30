@@ -308,7 +308,7 @@ struct NpcVeh
 	int16 model;
 	int8 fade;	// bit 0: the host is fading it out; bits 1-3: CoopVehClass (a missing model's stand-in is of that kind)
 	// host: bit k = occupant k is guest-owned (the ped list skips seated peds: a take-back of an owned ped seated in a car the guest does
-	// not own went unseen)
+	// not own went unseen); bit OCC_LEAVES_OPEN_SHIFT + k = occupant k gets out without shutting the door (it flees; older versions: 0)
 	uint8 occOwned;
 	int16 occ[COOP_ENTRY_SEATS];	// model of driver and up to 3 passengers, -1 = empty
 	int32 occId[COOP_ENTRY_SEATS];	// their host ped handles, so a ped can be followed from the street into the car and out again
@@ -420,7 +420,7 @@ struct NpcCrew
 	uint8 occOwned;	// bit k: seat 4 + k is guest-owned
 	int32 occId[COOP_CREW_SEATS];	// as NpcVeh.occId
 	uint16 sound[COOP_VEH_SEATS];	// the line each seat's ped queued (CPed::m_queuedSound, SOUND_NO_SOUND quiet), driver first
-	uint16 pad;
+	uint16 leaveOpen;	// bit k: seat 4 + k gets out without shutting the door (older versions: 0)
 };
 static_assert(sizeof(NpcCrew) == 60, "NpcCrew has padding");
 
@@ -913,7 +913,8 @@ enum {
 // NpcVeh.occState / NpcCrew.occState: the occupant's ped state and a shield bit
 enum {
 	OCC_STATE_MASK = 0x7F,
-	OCC_SHIELD = 0x80	// a script made it safe from shots while seated (VC)
+	OCC_SHIELD = 0x80,	// a script made it safe from shots while seated (VC)
+	OCC_LEAVES_OPEN_SHIFT = 4	// NpcVeh.occOwned: the first of the "leaves its door open" bits
 };
 // NpcDmg.flags
 enum {
