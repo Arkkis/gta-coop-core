@@ -2024,8 +2024,13 @@ ApplyDamageRecord(CAutomobile *a, uint8 engine, const uint8 *wheelsIn, const uin
 	bool clamped = false;
 	for(int i = 0; i < 4; i++){ wheels[i] = wheelsIn[i] > 2 ? 2 : wheelsIn[i]; clamped |= wheels[i] != wheelsIn[i]; }
 	for(int i = 0; i < 6; i++){ doors[i] = doorsIn[i] > DOOR_STATUS_MISSING ? DOOR_STATUS_MISSING : doorsIn[i]; clamped |= doors[i] != doorsIn[i]; }
-	// a door this car's model has not got (a two-door stand-in for a four-door mod car): the engine draws a swinging one without a look
-	for(int i = 0; i < 6; i++) if(!a->m_aCarNodes[doorComp[i].comp]) doors[i] = 0;
+	// a door this car's model has not got (a two-door stand-in for a four-door mod car, a car without doors): left out of the record, its own
+	// status stays. The engine draws a swinging one without a look, and opens one not marked missing as a ped gets out (null frame, a crash)
+	uint8 own[6];
+	for(int i = 0; i < 6; i++){
+		own[i] = dm.m_doorStatus[i];
+		if(!a->m_aCarNodes[doorComp[i].comp]) doors[i] = own[i] = 0;
+	}
 	for(int i = 0; i < 7; i++){
 		uint32 p = (panelsIn >> (i*4)) & 0xF;
 		if(p > 3){
@@ -2041,7 +2046,7 @@ ApplyDamageRecord(CAutomobile *a, uint8 engine, const uint8 *wheelsIn, const uin
 			wheelsIn[0], wheelsIn[1], wheelsIn[2], wheelsIn[3], panelsIn);
 	}
 	bool wantClean = !engine && !lights && !panels && AllZero(doors, 6) && AllZero(wheels, 4);
-	bool wasDirty = dm.m_engineStatus || dm.m_lightStatus || dm.m_panelStatus || !AllZero(dm.m_doorStatus, 6) || !AllZero(dm.m_wheelStatus, 4);
+	bool wasDirty = dm.m_engineStatus || dm.m_lightStatus || dm.m_panelStatus || !AllZero(own, 6) || !AllZero(dm.m_wheelStatus, 4);
 	if(wantClean && wasDirty){
 		// Fix puts every part's frame back square, an open door drawn shut while its angle stays open (a door a ped jacks through is
 		// left swinging by this game's engine, the host's copy is not: the guest's door snapped shut as it pulled the driver out).
@@ -2057,7 +2062,7 @@ ApplyDamageRecord(CAutomobile *a, uint8 engine, const uint8 *wheelsIn, const uin
 	memcpy(dm.m_wheelStatus, wheels, 4);
 	dm.m_lightStatus = lights;
 	for(int i = 0; i < 6; i++)
-		if(dm.m_doorStatus[i] != doors[i]){
+		if(own[i] != doors[i]){
 			dm.m_doorStatus[i] = doors[i];
 			if(!a->IsDoorMissing((eDoors)doorComp[i].door) || doors[i] == DOOR_STATUS_MISSING)
 				a->SetDoorDamage(doorComp[i].comp, (eDoors)doorComp[i].door, true);

@@ -668,11 +668,15 @@ HostKeepsEvent(int type, const CVector *v)
 	return s->m_nIp < SIZE_MAIN_SCRIPT && CGeneral::faststricmp(s->m_abScriptName, "main") != 0;
 }
 
+static uint32 armourFullMs;	// the last full armour sent (CutEvent)
+
 void
 CCoop::CutEvent(int type, int a, int id, int id2, const CVector *v, const char *name, const CVector *v2, int col)
 {
 	if(guest.guestActive) return;	// recorded before hosting too: a friend who joins mid-cutscene needs its setup
 	if(HostKeepsEvent(type, v)) return;
+	// a mod's armour cheat fills it every frame: once a second is enough (each took a place in the ring and log lines on both sides)
+	if(type == CUT_PLAYER_ARMOUR && a >= 100 && !CoopEvery(armourFullMs, 1000)) return;
 	if(!cutSession) cutSession = (NowMs() & 0xFFFF) | 1;
 	CutEv &e = cutRing[cutSeq % COOP_CUT_RING];
 	memset(&e, 0, sizeof(e));
