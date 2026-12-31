@@ -42,9 +42,9 @@ CoopClipboardSet(const char *text)
 	return ok;
 }
 
-// The widescreen fix (ThirteenAG's, gameInfo.widescreenFix: GTA3.WidescreenFix.asi and so on) draws the HUD in 4:3 proportions at any
-// aspect, sized by its ini's HudWidthScale/HudHeightScale (0.8 its default, the exe's own size): the co-op line follows it, or it
-// stretched across the width.
+// The widescreen fix (ThirteenAG's, gameInfo.widescreenFix: GTA3.WidescreenFix.asi and so on; gameInfo.fusionFix: GTA3.FusionFix.asi) draws
+// the HUD in 4:3 proportions at any aspect, sized by HudWidthScale/HudHeightScale (0.8 its default, the exe's own size) of its .ini, of
+// the Fusion Fix's .cfg (written the same way): the co-op line follows it, or it stretched across the width.
 static float hudX = 0, hudY = 1;
 static int hudW, hudH;
 static void
@@ -55,13 +55,14 @@ HudScale(int width, int height)
 	hudH = height;
 	hudX = 1;
 	hudY = 1;
-	HMODULE m = GetModuleHandleA(gameInfo.widescreenFix);
+	HMODULE fusion = gameInfo.fusionFix ? GetModuleHandleA(gameInfo.fusionFix) : nullptr;
+	HMODULE m = fusion ? fusion : GetModuleHandleA(gameInfo.widescreenFix);
 	if(!m || hudW <= 0 || hudH <= 0) return;
 	char path[MAX_PATH], v[32];
 	DWORD n = GetModuleFileNameA(m, path, sizeof(path));
 	float w = 0.8f, h = 0.8f;
 	if(n > 4 && n < sizeof(path)){
-		strcpy(path + n - 4, ".ini");
+		snprintf(path + n - 4, 5, "%s", fusion ? ".cfg" : ".ini");
 		GetPrivateProfileStringA("MAIN", "HudWidthScale", "0.8", v, sizeof(v), path);
 		w = (float)atof(v);
 		GetPrivateProfileStringA("MAIN", "HudHeightScale", "0.8", v, sizeof(v), path);

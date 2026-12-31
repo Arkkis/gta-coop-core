@@ -48,6 +48,7 @@ struct GameInfo {
 	const GamePool *pools;	// the pools the crash log names a register's place in
 	int numPools;
 	const char *widescreenFix;	// ThirteenAG's widescreen fix for this game, by module name: the co-op HUD line follows its HUD scale
+	const char *fusionFix;	// the same fix under its later name, nil where there is none
 };
 extern const GameInfo gameInfo;
 bool GameHooks(int build);	// place this game's hooks (build 1 = 1.0, 2 = 1.1, 3 = Steam); false: nothing placed
