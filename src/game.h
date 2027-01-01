@@ -16,6 +16,7 @@ void CoreBeat(void);	// once per turn of the main loop, menus too (the game's ti
 void CoreKeepRunning(bool on);
 bool CoreInBackground(void);	// a session is on and another program's window has the focus: the player's keys are not for the game
 // after the hooks are placed: the test thread (focus, movies, COOP_WHERE)
+bool AfterCall(unsigned long r);	// core.cpp: a return address, the bytes before it are a call
 void CoreTestStart(void);
 // mouse.cpp: the smoothing's hooks (off until a game asks), its menu row's pick and text
 void GameMouseSmoothHook(void);

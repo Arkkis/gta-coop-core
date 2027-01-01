@@ -6,6 +6,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "game.h"
+#include "starterrors.h"
 #include "patch.h"
 
 static int frames;
@@ -137,8 +138,8 @@ TestWatch(LPVOID)
 // a crash: where, what it touched, the registers and the return addresses on the stack (exe addresses as they are, this DLL's as
 // asi+offset for tools/asi-sym.py). First chance, so it is logged before the game's own "Unhandled exception" box holds the thread
 // a return address: the bytes before it are a call (rel32, or an indirect call by register, [reg+disp8], [reg+disp32] or [abs])
-static bool
-AfterCall(DWORD r)
+bool
+AfterCall(unsigned long r)
 {
 	MEMORY_BASIC_INFORMATION mi;
 	if(!VirtualQuery((void*)(r - 6), &mi, sizeof(mi)) || mi.State != MEM_COMMIT || (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)))
@@ -184,12 +185,15 @@ IsCrashCode(DWORD code)
 		|| code == EXCEPTION_IN_PAGE_ERROR;
 }
 
+// One crash is logged. Before the first frame a few: the exe's own start raises and catches one, which must not use up the real one's place.
+enum { CRASHES_AT_START = 3 };
+static volatile LONG crashesSaid;
+static volatile DWORD beatAt;	// the hang watch's heartbeat: 0 before the first frame
 static LONG
 CrashLog(EXCEPTION_POINTERS *e)
 {
-	static LONG said;
 	DWORD code = e->ExceptionRecord->ExceptionCode;
-	if(!IsCrashCode(code) || InterlockedExchange(&said, 1))
+	if(!IsCrashCode(code) || InterlockedIncrement(&crashesSaid) > (beatAt ? 1 : CRASHES_AT_START))
 		return EXCEPTION_CONTINUE_SEARCH;
 	MEMORY_BASIC_INFORMATION mi;
 	DWORD meSize, me = OwnImage((void*)CrashLog, &meSize);
@@ -258,7 +262,6 @@ CrashLog(EXCEPTION_POINTERS *e)
 
 // the hang watch (HangWatch): a main loop that has not turned for 20 s is said with where the main thread stands, and its
 // return too. It waits for the first beat (CoreBeat, from the game's timer update in the game and in the menu loop).
-static volatile DWORD beatAt;
 static DWORD logCapAt;	// CoreBeat: when the log's size was last looked at
 void LogCap(void);	// main.cpp
 void
@@ -269,6 +272,7 @@ CoreBeat(void)
 		logCapAt = t;
 		LogCap();
 	}
+	if(!beatAt) crashesSaid = 0;
 	beatAt = t ? t : 1;
 }
 static DWORD WINAPI
@@ -346,6 +350,7 @@ static LONG WINAPI
 CrashFirstChance(EXCEPTION_POINTERS *e)
 {
 	DWORD code = e->ExceptionRecord->ExceptionCode;
+	if(!beatAt && code == 0xE06D7363) StartErrorSeen(e);	// a C++ error
 	if(!IsCrashCode(code)) return EXCEPTION_CONTINUE_SEARCH;
 	if(IsFatalCrashCode(code)) return CrashLog(e);
 	DWORD meSize, me = OwnImage((void*)CrashLog, &meSize);
@@ -353,8 +358,10 @@ CrashFirstChance(EXCEPTION_POINTERS *e)
 	DWORD eip = e->ContextRecord->Eip;
 	HMODULE mod = nullptr;
 	if(eip - me >= meSize && eip - exe >= exeSize
-		&& GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)eip, &mod))
+		&& GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)eip, &mod)){
+		if(!beatAt) StartErrorSeen(e);
 		return EXCEPTION_CONTINUE_SEARCH;
+	}
 	return CrashLog(e);
 }
 
@@ -444,6 +451,7 @@ CoreTestStart(void)
 	ULONG keep = 64 * 1024;
 	SetThreadStackGuarantee(&keep);
 	AddVectoredExceptionHandler(1, CrashFirstChance);
+	StartErrorsOn();
 	mainThread = GetCurrentThreadId();
 	HANDLE hw = CreateThread(nullptr, 0, HangWatch, nullptr, 0, nullptr);
 	Log("[COOP] crash watch on: exception handler, hang watch %s", hw ? "on" : "OFF");
