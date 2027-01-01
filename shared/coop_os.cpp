@@ -282,7 +282,7 @@ CrashDump(EXCEPTION_POINTERS *e, const char *kind)
 	BOOL ok = dumpFn(GetCurrentProcess(), GetCurrentProcessId(), f, 0x1000 | 0x40, e ? &x : NULL, NULL, NULL);
 	DWORD size = GetFileSize(f, NULL);
 	CloseHandle(f);
-	if(ok) CrashF("[COOP] CRASH minidump %s written (%lu KB): send it with this log\n", name, (unsigned long)(size/1024));
+	if(ok) CrashF("[COOP] CRASH minidump %s written (%lu KB): it can hold names and addresses, send it only to the developer and only when asked\n", name, (unsigned long)(size/1024));
 	else CrashF("[COOP] CRASH minidump %s failed (error %lu)\n", name, (unsigned long)GetLastError());
 }
 

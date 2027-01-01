@@ -183,7 +183,7 @@ CCoop::NameMenuFrame(bool rowShown)
 		CoopTagName(nameEntry, playerName, sizeof(playerName));
 		CoopIniWrite("coop", "name", playerName);
 		coopLink.nameSentAt = 0;	// the other player's game gets it with the next packet
-		printf("[COOP] menu: player name '%s'\n", playerName);
+		printf("[COOP] menu: player name set (%d characters)\n", (int)strlen(playerName));	// not the name: a report carries the log
 	}
 	nameState = NAME_CLOSING;
 }

@@ -126,6 +126,15 @@ ScrubAfter(std::string &line, const char *lead, const char *stops, bool skipWord
 	}
 }
 
+// the co-op name in the log of an older version ("menu: player name 'X'", up to the line's end: a name may hold a quote): <name>
+static void
+ScrubPlayerName(std::string &line)
+{
+	const char *lead = "menu: player name '";
+	size_t at = line.find(lead);
+	if(at != std::string::npos) Put(line, at + strlen(lead), line.size(), "<name>'");
+}
+
 // a dotted IPv4 address starting at i: its end, 0 if none; *ip its value in network order
 static size_t
 ReadIPv4(const std::string &line, size_t i, uint32_t *ip)
@@ -273,6 +282,7 @@ ScrubWords(std::string &line, const CoopCrashScrub &scrub)
 void
 CoopCrashScrubLine(std::string &line, const CoopCrashScrub &scrub)
 {
+	ScrubPlayerName(line);
 	ScrubUrls(line);
 	ScrubMail(line);
 	ScrubAfter(line, "address \"", "\"", false);

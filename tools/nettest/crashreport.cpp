@@ -60,6 +60,8 @@ TestScrubMachine(void)
 {
 	SAME("user JONI on desktop-7qk2 here", "user <name> on <name> here");
 	SAME("the ab test about", "the ab test about");
+	SAME("[COOP] menu: player name 'Mr. O'Neil'", "[COOP] menu: player name '<name>'");
+	SAME("[COOP] menu: player name set (5 characters)", "[COOP] menu: player name set (5 characters)");
 	// 192.168.1.23 as a stack word, in either byte order: 0x1701a8c0 (as it lies in memory) and 0xc0a80117
 	SAME("[COOP] CRASH raw stack: 1701a8c0 c0a80117 26f9ec", "[COOP] CRASH raw stack: <ip> <ip> 26f9ec");
 	// text on the stack ("burr", "oti8") goes; addresses of code and heap stay

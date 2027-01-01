@@ -5,7 +5,7 @@ read again at each request: a new password works at once and ends every session 
 A session is a random cookie, kept in memory for SESSION_KEEP (a restart ends them all). Reports are text from strangers: everything
 shown is escaped, the pages carry no script and forbid any, and a file is only opened when its name has the shape crashd.py gives it.
 """
-import base64, collections, hashlib, hmac, html, ipaddress, json, os, re, secrets, threading, time, urllib.parse
+import base64, collections, hashlib, hmac, html, ipaddress, itertools, json, os, re, secrets, threading, time, urllib.parse
 
 REPORT = re.compile(r"(?:(?:iii|vc|sa|cod2|racer|other)/\d{4}-\d\d-\d\d/[\w-]+|bugs/[0-9a-f]{16}/[\w-]+)\.txt", re.A)
 GAMES = (("vc", "Vice City"), ("iii", "GTA III"), ("sa", "San Andreas"), ("cod2", "Call of Duty 2"), ("racer", "Combat Racer"), ("other", "Other"))
@@ -14,7 +14,11 @@ STATUS = "status.jsonl"
 # A fault the exe's own start raises and catches: the log of some versions has it as a crash, and the game runs on.
 HARMLESS = re.compile(r"^\[COOP\] CRASH \S+ at 00a123b4\b.*$", re.M)
 HEAD_BYTES = 128 * 1024
+# What the list keeps in memory of each report, in characters: 2000 reports have to fit the container beside the rest
+KEEP_HEAD, KEEP_NOTE, KEEP_FIELD = 1500, 500, 120
+CHUNK = 64 * 1024
 PER_PAGE = 100
+NEARLY_FULL = 0.8  # of the room for reports: the list says so
 LOGIN_BODY = 1024
 MIN_PASSWORD = 12
 SESSION_KEEP = 7 * 86400
@@ -43,7 +47,26 @@ def clean(text):
 
 
 def version(text):
-    return tuple(int(x) for x in re.findall(r"\d+", text or ""))
+    return tuple(int(x) for x in re.findall(r"[0-9]{1,9}", text or ""))  # (int() refuses thousands of digits)
+
+
+def source(ip):
+    """Who a sender's requests are counted for: an IPv6 home has a whole /64 of addresses."""
+    try:
+        a = ipaddress.ip_address(ip)
+        return str(ipaddress.ip_network((a, 64), strict=False)) if a.version == 6 else ip
+    except ValueError:
+        return ip
+
+
+def crash_stack(text):
+    """The words after "stack...:" on the first crash line that has them. By hand: a search pattern for it took time by the line's square."""
+    for line in re.findall(r"^\[COOP\] CRASH .*$", text, re.M):
+        m = re.search(r"\bstack\b", line)
+        colon = line.find(":", m.end()) if m else -1
+        if colon >= 0:
+            return line[colon + 1:].split()
+    return []
 
 
 class File:
@@ -52,25 +75,24 @@ class File:
     def __init__(self, path, size):
         self.size = size
         with open(path, "rb") as f:
-            text = clean(f.read(HEAD_BYTES).decode("utf-8", "replace")).split("\n--- the log\n", 1)[0]
-        self.head = text.split("\n--- ", 1)[0]
+            text = clean(f.read(HEAD_BYTES).decode("utf-8", "replace")).split("\n--- the log", 1)[0]
+        self.head = text.split("\n--- ", 1)[0][:KEEP_HEAD]
         self.received = self.field("received")[:16]
         self.end, self.exe, self.build = (self.field(x) for x in ("end", "game", "plugin"))
         m = re.match(r"version (\S+?),", self.build)
         self.version = m.group(1) if m else ""
         m = re.search(r"^--- the player's note\n(.*?)(?=\n--- |\Z)", text, re.M | re.S)
-        self.note = m.group(1).strip() if m else ""
+        self.note = m.group(1).strip()[:KEEP_NOTE] if m else ""
         text = HARMLESS.sub("", text)
         m = re.search(r"^\[COOP\] CRASH .*?\bat ([0-9A-Za-z_.+-]+)", text, re.M)
         if m and m.group(1).startswith("+"):  # an offset in the exe: the registers line has the address
             m = re.search(r"^\[COOP\] CRASH registers eip ([0-9a-f]+)", text, re.M) or m
-        self.at = m.group(1) if m else ""
-        m = re.search(r"^\[COOP\] CRASH .*?\bstack\b[^:\n]*: ?(.*)$", text, re.M)
-        self.place = self.find_place(self.at, m.group(1).split() if m else [])
+        self.at = m.group(1)[:KEEP_FIELD] if m else ""
+        self.place = self.find_place(self.at, crash_stack(text))
 
     def field(self, name):
         m = re.search(r"^%s: (.*)$" % name, self.head, re.M)
-        return m.group(1).strip() if m else ""
+        return m.group(1).strip()[:KEEP_FIELD] if m else ""
 
     def find_place(self, at, stack):
         """What makes two crashes the same one, or "" when it cannot be told."""
@@ -266,8 +288,8 @@ def options(rows, now):
 
 
 class View:
-    def __init__(self, folder, password_file, limits):
-        self.store, self.password_file, self.limits = Store(folder), password_file, limits
+    def __init__(self, folder, password_file, limits, room):
+        self.store, self.password_file, self.limits, self.room = Store(folder), password_file, limits, room
         self.sessions, self.trying = Sessions(), threading.Lock()
 
     def password_line(self):
@@ -279,15 +301,26 @@ class View:
 
     # --- answers (h: crashd's handler)
 
-    def send(self, h, code, body, kind="text/html", extra=()):
-        body = body.encode() if isinstance(body, str) else body
+    @staticmethod
+    def headers(h, code, kind, extra=()):
         h.send_response(code)
-        for k, v in (("Content-Type", kind + "; charset=utf-8"), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"),
-                     ("Content-Security-Policy", CSP), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"),
+        for k, v in (("Content-Type", kind + "; charset=utf-8"), ("Cache-Control", "no-store"), ("Content-Security-Policy", CSP),
+                     ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"),
                      ("X-Robots-Tag", "noindex, nofollow")) + tuple(extra):
             h.send_header(k, v)
+
+    def send(self, h, code, body, kind="text/html", extra=()):
+        body = body.encode() if isinstance(body, str) else body
+        self.headers(h, code, kind, (("Content-Length", str(len(body))),) + tuple(extra))
         h.end_headers()
         h.wfile.write(body)
+
+    def send_pieces(self, h, pieces):
+        """A page made and sent piece by piece, so that it is never whole in memory; the connection's end is the page's."""
+        self.headers(h, 200, "text/html")
+        h.end_headers()
+        for piece in pieces:
+            h.wfile.write(piece.encode())
 
     def home(self, h, cookie, keep):
         safe = "; Secure" if h.headers.get("X-Forwarded-Proto") == "https" else ""  # set by the TLS proxy
@@ -338,8 +371,8 @@ class View:
             size = -1
         if size < 0 or size > LOGIN_BODY:
             return h.reply(413, "too big or no length")
-        body = h.rfile.read(size).decode("utf-8", "replace")
-        if not self.limits.allow(self.source(h.sender())):
+        body = h.read_line(size)
+        if not self.limits.allow(h.sender()):
             return self.login(h, 429, "Too many tries. Try again in an hour.")
         password = urllib.parse.parse_qs(body).get("password", [""])[0]
         if not self.trying.acquire(timeout=5):
@@ -351,15 +384,6 @@ class View:
         if not ok:
             return self.login(h, 403, "Wrong password.")
         self.home(h, self.sessions.start(line), SESSION_KEEP)
-
-    @staticmethod
-    def source(ip):
-        """Who the tries are counted for: an IPv6 home has a whole /64 of addresses."""
-        try:
-            a = ipaddress.ip_address(ip)
-            return str(ipaddress.ip_network((a, 64), strict=False)) if a.version == 6 else ip
-        except ValueError:
-            return ip
 
     # --- pages
 
@@ -384,6 +408,10 @@ class View:
                " aria-label='Search'><select name='game' aria-label='Game'>%s</select><select name='state' aria-label='Status'>%s</select>"
                "<button>Show</button></form>" % (E(words), options((("", "All games"),) + GAMES, game), options(
                    (("", "Any status (%d)" % total),) + tuple((k, "%s (%d)" % (v, count[k])) for k, v in STATES), state))]
+        full = self.room.full()
+        if full > NEARLY_FULL:
+            out.append("<p class='new' role='alert'>The room for reports is %d %% full%s. Delete old ones on the server.</p>" % (
+                min(full, 1) * 100, "" if full < 1 else ": new reports are refused"))
         if reports:
             out.append("<p class='dim'>%d %s, newest first. Times are UTC.</p><ul class='list'>" % (
                 len(reports), "report" if len(reports) == 1 else "reports"))
@@ -406,30 +434,40 @@ class View:
         same = [x for x in reports if r.place and x.place == r.place and x is not r]
         if same:
             out.append("<h3>Crashed at the same place (%d)</h3><ul class='list'>%s</ul>" % (len(same), "".join(row(x) for x in same[:20])))
-        for name in r.names:
-            try:
-                text = clean(self.store.read(name).decode("utf-8", "replace"))
-            except OSError:
-                continue
-            front, _, log = text.partition("\n--- the log\n")
-            head, *parts = front.split("\n--- ")
-            if len(r.names) > 1:
-                out.append("<h2>%s</h2>" % E(name.rsplit("/", 1)[1][:-4]))
-            out.append("<dl>")
-            for line in head.splitlines():
-                key, colon, value = line.partition(":")
-                if colon:
-                    out.append("<dt>%s</dt><dd>%s</dd>" % (E(key[:1].upper() + key[1:]), E(value.strip()) or "-"))
-            out.append("</dl><p><a href='/view/file/%s'>Download this report</a></p>" % E(name))
-            for part in parts:
-                title, _, body = part.partition("\n")
-                if body.strip():
-                    out.append("<h3>%s</h3><pre>%s</pre>" % (E(title[:1].upper() + title[1:]), E(body)))
-            lines = log.splitlines()
-            out.append("<h3>The log (%d lines)</h3><pre>" % len(lines))
-            out.append("\n".join("<b>%s</b>" % E(x) if re.search(r"\[COOP\] (?:CRASH|HANG)", x) else E(x) for x in lines))
-            out.append("</pre>")
-        self.send(h, 200, page(r.what, "".join(out) + "</main>"))
+        top, _, end = page(r.what, "\0").partition("\0")
+        self.send_pieces(h, itertools.chain([top] + out, (x for name in r.names for x in self.one_file(name, len(r.names) > 1)), ["</main>", end]))
+
+    def one_file(self, name, titled):
+        """The page's pieces for one stored file."""
+        try:
+            text = clean(self.store.read(name).decode("utf-8", "replace"))
+        except OSError:
+            return
+        front, _, log = text.partition("\n--- the log")
+        del text
+        log = log.partition("\n")[2]  # (its title goes on when the log was cut: "'s last N of M lines")
+        if titled:
+            yield "<h2>%s</h2>" % E(name.rsplit("/", 1)[1][:-4])
+        head, *parts = front[:HEAD_BYTES].split("\n--- ")
+        yield "<dl>"
+        for line in head.splitlines():
+            key, colon, value = line.partition(":")
+            if colon:
+                yield "<dt>%s</dt><dd>%s</dd>" % (E(key[:1].upper() + key[1:]), E(value.strip()) or "-")
+        yield "</dl><p><a href='/view/file/%s'>Download this report</a></p>" % E(name)
+        for part in parts:
+            title, _, body = part.partition("\n")
+            if body.strip():
+                yield "<h3>%s</h3><pre>%s</pre>" % (E(title[:1].upper() + title[1:]), E(body))
+        if len(front) > HEAD_BYTES:
+            yield "<p class='dim'>Cut here: the download has the rest.</p>"
+        yield "<h3>The log (%d lines)</h3><pre>" % (log.count("\n") + (log[-1:] not in ("", "\n")))
+        at = 0
+        while at < len(log):
+            to = log.find("\n", at + CHUNK) + 1 or len(log)
+            yield re.sub(r"^.*\[COOP\] (?:CRASH|HANG).*$", r"<b>\g<0></b>", E(log[at:to]), flags=re.M)
+            at = to
+        yield "</pre>"
 
     def file(self, h, name):
         if not REPORT.fullmatch(name):
