@@ -5,7 +5,7 @@
                   [--lookup-per-hour 30] [--max-mb 2000] [--test-code XXXXXXXX]
                   [--password-file FILE]
       POST /v1/report: a plain-text body of at most 256 KB that starts with "coop crash report 1" is stored as
-      <dir>/<game>/YYYY-MM-DD/HHMMSS-<sha8>.txt (game: iii, vc, sa, cod2 or other, from the report's "game:" line) and answered "ok <id>". Nothing about the sender is stored or logged: not the
+      <dir>/<game>/YYYY-MM-DD/HHMMSS-<sha8>.txt (game: iii, vc, sa, cod2, racer or other, from the report's "game:" line) and answered "ok <id>". Nothing about the sender is stored or logged: not the
       address (it only keys an in-memory hourly limit, as a salted hash that changes each start), not the headers.
       A bug report (REPORT BUG in the game's CO-OP menu) starts with "coop bug report 1", may be 1000 KB and counts against the same
       limit; it is stored as <dir>/bugs/<id>/<game>-<side>.txt (id: the report's "bug:" line, 16 hex digits; side: host, guest or alone),
@@ -49,7 +49,7 @@ VIEW_TRIES = 20  # logins an hour per sender
 def game_of(text):
     m = re.search(r"^game: (.*)$", text, re.M)
     name = m.group(1) if m else ""
-    for key, slug in (("Vice City", "vc"), ("San Andreas", "sa"), ("III", "iii"), ("Call of Duty 2", "cod2")):
+    for key, slug in (("sgh-talvijami-2027", "racer"), ("Vice City", "vc"), ("San Andreas", "sa"), ("III", "iii"), ("Call of Duty 2", "cod2")):
         if key in name:
             return slug
     return "other"

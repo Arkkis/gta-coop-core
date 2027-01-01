@@ -7,8 +7,8 @@ shown is escaped, the pages carry no script and forbid any, and a file is only o
 """
 import base64, collections, hashlib, hmac, html, ipaddress, json, os, re, secrets, threading, time, urllib.parse
 
-REPORT = re.compile(r"(?:(?:iii|vc|sa|cod2|other)/\d{4}-\d\d-\d\d/[\w-]+|bugs/[0-9a-f]{16}/[\w-]+)\.txt", re.A)
-GAMES = (("vc", "Vice City"), ("iii", "GTA III"), ("sa", "San Andreas"), ("cod2", "Call of Duty 2"), ("other", "Other"))
+REPORT = re.compile(r"(?:(?:iii|vc|sa|cod2|racer|other)/\d{4}-\d\d-\d\d/[\w-]+|bugs/[0-9a-f]{16}/[\w-]+)\.txt", re.A)
+GAMES = (("vc", "Vice City"), ("iii", "GTA III"), ("sa", "San Andreas"), ("cod2", "Call of Duty 2"), ("racer", "Combat Racer"), ("other", "Other"))
 STATES = (("new", "New"), ("open", "Open"), ("fixed", "Fixed"), ("closed", "Closed"), ("old", "Old version"))
 STATUS = "status.jsonl"
 # A fault the exe's own start raises and catches: the log of some versions has it as a crash, and the game runs on.

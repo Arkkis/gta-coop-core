@@ -34,7 +34,7 @@ How a crash gets from a player to the developer.
 
 ## The server (`server/crashd.py`, Python 3 standard library)
 - `crashd.py serve --port 8740 --dir /var/lib/crashd`: `POST /v1/report`, plain text up to 256 KB starting `coop crash report 1`,
-  stored as `<dir>/<game>/YYYY-MM-DD/HHMMSS-<sha8>.txt` (`iii`, `vc`, `sa`, `cod2` from the report's `game:` line), answered `ok <id>`. 30 reports an hour per sender (kept in memory under a salted hash);
+  stored as `<dir>/<game>/YYYY-MM-DD/HHMMSS-<sha8>.txt` (`iii`, `vc`, `sa`, `cod2`, `racer` from the report's `game:` line), answered `ok <id>`. 30 reports an hour per sender (kept in memory under a salted hash);
   the sender's address and headers are never written anywhere. `GET /v1/health` answers `ok`.
 - When the reports hold `--max-mb` (2000) together, new ones get 507 until somebody deletes old ones: the server never does. One sender may hold 8 waiting
   signal GETs, all together 500 (429 or 503 beyond), and a connection that says nothing for 30 s is closed.
