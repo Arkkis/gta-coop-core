@@ -50,6 +50,12 @@ struct GameInfo {
 	int numPools;
 	const char *widescreenFix;	// ThirteenAG's widescreen fix for this game, by module name: the co-op HUD line follows its HUD scale
 	const char *fusionFix;	// the same fix under its later name, nil where there is none
+	// what the player is told when co-op is off (coopoff.cpp); all may be nil
+	const char *build;	// the exe build this plugin is for; nil: 1.0
+	const char *downgradePage;	// a page that says how to get that build
+	const char *otherBuild;	// a build that another download of the mod is for, nil where there is one download only
+	const char *otherZip;	// that download's name, without "-<version>.zip"
+	const char *otherDll;	// and its plugin's
 };
 extern const GameInfo gameInfo;
 bool GameHooks(int build);	// place this game's hooks (build 1 = 1.0, 2 = 1.1, 3 = Steam); false: nothing placed

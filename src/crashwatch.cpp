@@ -15,6 +15,7 @@
 #include "coop_types.h"
 #include "coop_rules.h"
 #include "coop_crashreport.h"
+#include "coopoff.h"
 #include "win.h"
 
 // rundll32 calls it by this name: CoopCrashWatch is __stdcall (its decorated name has @16)
@@ -113,7 +114,8 @@ CoopBugReportAsks(void)
 	return !strcmp(mode, "ask");
 }
 
-// from DllMain, once the exe is a known build: a thread, as a process started inside DllMain (under the loader's lock) may hang
+// from DllMain, whatever the exe's build (the watcher only waits for the process and reads the log): a thread, as a process started inside
+// DllMain (under the loader's lock) may hang
 void
 CrashWatchStart(const char *log)
 {
@@ -284,10 +286,10 @@ DialogProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 }
 
 // true: send (note: the player's words). bugId: a bug report (REPORT BUG on the CO-OP page), not a crash; joins: it sends this game's log
-// under the friend's report
+// under the friend's report. off: why co-op was off in that session, empty if it was on
 static bool
 AskPlayer(const std::string &report, int end, bool canSend, const char *savedAt, std::string &note,
-	HANDLE lines, bool haveCode, DWORD code, const char *bugId = nullptr, bool joins = false)
+	HANDLE lines, bool haveCode, DWORD code, const char *bugId = nullptr, bool joins = false, const std::string &off = "")
 {
 	WNDCLASSW wc = {};
 	wc.lpfnWndProc = DialogProc;
@@ -310,6 +312,7 @@ AskPlayer(const std::string &report, int end, bool canSend, const char *savedAt,
 			" behind this window."
 		: "Report a bug: this report with your game's log goes to the developer (while you play together, your friend's game is asked"
 			" for its log too). The game runs on behind this window.";
+	if(!off.empty()) head += " Co-op was off: " + off;
 	head += " This report can help the developer fix it. Below is everything it holds, word for word: your name, your computer's"
 		" name, folders and network addresses (yours and your friends') were taken out.";
 	if(canSend) head += " Send it to the developer?";
@@ -317,9 +320,10 @@ AskPlayer(const std::string &report, int end, bool canSend, const char *savedAt,
 	RECT rc;
 	GetClientRect(w, &rc);
 	int cw = rc.right - 24, ch = rc.bottom;
-	WinControl(w, L"STATIC", WinWide(head).c_str(), 0, 12, 10, cw, 48, 0, ui);
-	HWND box = reportBox = WinControl(w, L"EDIT", L"", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ES_AUTOHSCROLL | WS_VSCROLL | WS_HSCROLL, 12, 62, cw,
-		ch - 62 - 130, ID_REPORT, mono);
+	int top = off.empty() ? 62 : 78;	// one line more
+	WinControl(w, L"STATIC", WinWide(head).c_str(), SS_NOPREFIX, 12, 10, cw, top - 14, 0, ui);
+	HWND box = reportBox = WinControl(w, L"EDIT", L"", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ES_AUTOHSCROLL | WS_VSCROLL | WS_HSCROLL, 12, top, cw,
+		ch - top - 130, ID_REPORT, mono);
 	SendMessageW(box, EM_SETLIMITTEXT, 1 << 20, 0);
 	std::string crlf;
 	for(char c : report){
@@ -413,7 +417,8 @@ Watch(const char *args)
 	if(!strcmp(answer, "send") || !strcmp(answer, "no")){	// a test's answer
 		AddLogLine(lines, COOP_CRASH_ASKED_LINE " shown to the player (exit code %s%08lx)", haveCode ? "0x" : "unseen ", (unsigned long)code);
 		send = !strcmp(answer, "send") && url[0];
-	}else send = AskPlayer(report, end, url[0] != 0, COOP_CRASH_REPORT_FILE " in the game's folder", note, lines, haveCode, code);
+	}else send = AskPlayer(report, end, url[0] != 0, COOP_CRASH_REPORT_FILE " in the game's folder", note, lines, haveCode, code,
+		nullptr, false, CoopOffFromLog(text));
 	if(!send){
 		AddLogLine(lines, COOP_CRASH_ASKED_LINE " not sent");
 		CloseHandle(lines);

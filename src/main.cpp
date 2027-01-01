@@ -2,10 +2,12 @@
 #include <windows.h>
 #include <psapi.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "patch.h"
 #include "game.h"
 #include "coop_rules.h"
+#include "coopoff.h"
 
 static FILE *logFile;
 static char logName[MAX_PATH];	// its path (LogCap)
@@ -53,13 +55,21 @@ LogCap(void)
 
 // Which exe this is, 0 = unknown (no hooks are placed): the PE header's entry point, as plugin-sdk's GetGameVersion reads it, against
 // the game's list (gameInfo.entryPoints: 1.0, 1.1, Steam)
+enum { EXE_STEAM = 3 };
 static int
 ExeBuild(void)
 {
 	uint8_t *base = (uint8_t*)GetModuleHandleA(nullptr);
 	IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
+#ifdef COOP_TESTHOOKS
+	if(const char *t = TestEnv("COOP_EXEBUILD")) return atoi(t) & 3;	// the supported exe played as another build: 0 unknown, 1, 2, 3
+#endif
 	for(int b = 0; b < (int)(sizeof(gameInfo.entryPoints) / sizeof(*gameInfo.entryPoints)); b++)
 		if(nt->OptionalHeader.AddressOfEntryPoint == gameInfo.entryPoints[b]) return b + 1;
+	// the exe as Steam installs it starts in Steam's own wrapper, a section named .bind, and hides the game's entry point
+	IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(nt);
+	for(int i = 0; i < nt->FileHeader.NumberOfSections; i++)
+		if(!memcmp(s[i].Name, ".bind", 6) && nt->OptionalHeader.AddressOfEntryPoint - s[i].VirtualAddress < s[i].Misc.VirtualSize) return EXE_STEAM;
 	return 0;
 }
 
@@ -100,11 +110,13 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 	Log("[COOP] asi loaded into %s %s", gameInfo.name, ExeBuildName(b));
 	LogModulesStart();
 	UpdateStart();	// whatever the build: a newer release may know this one
-	if(b) CrashWatchStart(path);
+	CrashWatchStart(path);
 	if(!b) Log("[COOP] no hooks placed: this exe is not a known build");
-	else if(GameHooks(b)){
+	bool on = b && GameHooks(b);
+	if(on){
 		CoreTestStart();
 		Log("[COOP] hooks placed");
 	}
+	CoopOffStart(on, b, ExeBuildName(b));
 	return TRUE;
 }

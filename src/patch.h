@@ -17,6 +17,8 @@ namespace patch {
 void Begin(const char *name, bool core = false);
 // close it: true if its patches went in
 bool End(void);
+bool CoreFailed(void);	// a core feature's patches did not go in
+const char *Changer(void);	// the mod whose change failed the last feature opened, by module name; "" when none is known
 
 // Point the branch at `at` to `to`; returns where it led before (another mod's hook, if one sits there: ours then calls it),
 // 0 if `at` is no branch. As injector's MakeCALL: `call rel32`, `jmp rel32`, `call [mem]` and `jmp [mem]` are taken (the

@@ -1,6 +1,6 @@
 // update.cpp -- a newer release of the mod offered at the game's start, installed from GitHub if the player says so (docs/UPDATES.md).
-// DllMain starts the check on a thread (the GitHub API's list of releases; shared/coop_update.cpp picks the one to offer) and hooks the
-// exe's own CreateWindowExA: the game's first window waits for the check (at most UPDATE_WAIT_MS) and, before it opens, the player is
+// DllMain starts the check on a thread (the GitHub API's list of releases; shared/coop_update.cpp picks the one to offer); the
+// game's first window waits for the check (at most UPDATE_WAIT_MS) and, before it opens, the player is
 // asked. Install: the plugin and the release's checksum file are downloaded, the plugin's SHA-256 must match and it must be a 32-bit
 // DLL; the running plugin is renamed aside (a loaded DLL can be renamed, not overwritten), the new one takes its name, and the game starts
 // again. The old file is deleted at the next start.
@@ -13,6 +13,7 @@
 #include "game.h"
 #include "coop_types.h"
 #include "coop_update.h"
+#include "firstwindow.h"
 #include "win.h"
 
 #ifndef COOP_VERSION
@@ -34,19 +35,15 @@
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
-typedef HWND (WINAPI *CreateWindowExAFn)(DWORD, LPCSTR, LPCSTR, DWORD, int, int, int, int, HWND, HMENU, HINSTANCE, LPVOID);
-
 static struct {
 	char asi[MAX_PATH], ini[MAX_PATH];
 	char answer[16];	// "ask", or a test's own: "install", "no", "skip"
 	char url[512];
 	bool dev;
-	volatile LONG started, asked;
+	bool checking;	// the check's thread was started
 	HANDLE ready;	// the check ended
 	bool found;
 	CoopRelease rel;
-	CreateWindowExAFn createWindow;	// the exe's import before us
-	void **slot;	// its import slot
 } upd;
 
 // "ask", "off", or in a test build the test's own answer
@@ -307,56 +304,13 @@ Offer(void)
 	}
 }
 
-// ---- the game's first window waits for the check
-static HWND WINAPI
-CreateWindowExAHook(DWORD ex, LPCSTR cls, LPCSTR name, DWORD style, int x, int y, int cx, int cy, HWND parent, HMENU menu, HINSTANCE inst,
-	LPVOID param)
+// before the game's first window (firstwindow.cpp), which waits for the check
+void
+UpdateAtFirstWindow(void)
 {
-	// a window made while the check's thread had not even started is another DLL's, made under the loader's lock: not waited for
-	if(upd.started && !InterlockedExchange(&upd.asked, 1)){
-		if(WaitForSingleObject(upd.ready, UPDATE_WAIT_MS) != WAIT_OBJECT_0) Log("[COOP] update: the check took too long, not asked");
-		else if(upd.found) Offer();
-	}
-	return upd.createWindow(ex, cls, name, style, x, y, cx, cy, parent, menu, inst, param);
-}
-
-// the exe's import slot of user32's CreateWindowExA
-static void **
-ImportSlot(const char *dll, const char *fn)
-{
-	uint8_t *base = (uint8_t*)GetModuleHandleA(nullptr);
-	IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew);
-	IMAGE_DATA_DIRECTORY dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
-	if(!dir.VirtualAddress) return nullptr;
-	for(IMAGE_IMPORT_DESCRIPTOR *d = (IMAGE_IMPORT_DESCRIPTOR*)(base + dir.VirtualAddress); d->Name; d++){
-		if(_stricmp((const char*)(base + d->Name), dll) != 0 || !d->OriginalFirstThunk) continue;
-		IMAGE_THUNK_DATA *names = (IMAGE_THUNK_DATA*)(base + d->OriginalFirstThunk), *slots = (IMAGE_THUNK_DATA*)(base + d->FirstThunk);
-		for(; names->u1.AddressOfData; names++, slots++){
-			if(IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) continue;
-			if(!strcmp((const char*)((IMAGE_IMPORT_BY_NAME*)(base + names->u1.AddressOfData))->Name, fn)) return (void**)&slots->u1.Function;
-		}
-	}
-	return nullptr;
-}
-
-static bool
-HookCreateWindow(void)
-{
-	upd.slot = ImportSlot("user32.dll", "CreateWindowExA");
-	if(!upd.slot) return false;
-	DWORD was;
-	if(!VirtualProtect(upd.slot, sizeof(void*), PAGE_READWRITE, &was)) return false;
-	upd.createWindow = (CreateWindowExAFn)*upd.slot;
-	*upd.slot = (void*)CreateWindowExAHook;
-	VirtualProtect(upd.slot, sizeof(void*), was, &was);
-	return true;
-}
-
-static DWORD WINAPI
-StartThread(LPVOID)
-{
-	InterlockedExchange(&upd.started, 1);
-	return CheckThread(nullptr);
+	if(!upd.checking) return;
+	if(WaitForSingleObject(upd.ready, UPDATE_WAIT_MS) != WAIT_OBJECT_0) Log("[COOP] update: the check took too long, not asked");
+	else if(upd.found) Offer();
 }
 
 // from DllMain before the log is opened: a game started again by an update waits for the one that installed it to end (its log is
@@ -398,10 +352,11 @@ UpdateStart(void)
 	if(const char *t = TestEnv("COOP_UPDATE_URL")) snprintf(upd.url, sizeof(upd.url), "%s", t);
 	if(!upd.url[0]) return;
 	upd.ready = CreateEventA(nullptr, TRUE, FALSE, nullptr);
-	if(!upd.ready || !HookCreateWindow()){
+	if(!upd.ready || !FirstWindowHook()){
 		Log("[COOP] update: no check (the game's window could not be hooked)");
 		return;
 	}
-	HANDLE t = CreateThread(nullptr, 0, StartThread, nullptr, 0, nullptr);
+	HANDLE t = CreateThread(nullptr, 0, CheckThread, nullptr, 0, nullptr);
+	upd.checking = t != nullptr;
 	if(t) CloseHandle(t);
 }

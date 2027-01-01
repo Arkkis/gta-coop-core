@@ -12,7 +12,7 @@ How a crash gets from a player to the developer.
   computer names, user folders, every path, IPv4 addresses (also as hex words), mail addresses and URLs, and stack words that are ASCII text.
   No minidump, no save, no player names (the log never holds them), no session key.
 - The player sees the report word for word, can add a note, and presses Send or Don't send. A copy is left beside the log as
-  `coop-crash-report.txt`. The answer is appended to the log.
+  `coop-crash-report.txt`. The answer is appended to the log. If co-op was off in that game, the window says why (docs/COOPOFF.md).
 - `coop<game>.ini`: `[crash] report=ask|off`, `url=` (the default is `COOP_CRASH_URL` at build time, `https://crash.arkkis.com/v1/report` for every game; empty: no Send button).
   A debug build watches only with `COOP_CRASHREPORT=1` (`send` or `no` answers by itself; `rundll32 <asi>,CoopCrashWatch show <log>` shows a log's report).
 

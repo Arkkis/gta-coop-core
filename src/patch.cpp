@@ -107,6 +107,7 @@ static Pending pending[PATCH_MAX_SITES];	// one feature's sites
 static int npending;
 static const char *feature;	// open feature, nil outside one
 static bool featureCore, featureFailed;
+static bool coreFailed;	// a core feature ended so
 static char changedBy[PATCH_NAME_LEN];	// who changed the failed site, when another mod did
 // Hook's functions taken at their callers: fn -> hook, hashed by address (Redirect runs on every engine call); the open feature's
 // wait in redirPending until End writes its sites
@@ -213,6 +214,7 @@ int Audit(void)
 bool End(void)
 {
 	bool ok = !featureFailed;
+	if(!ok && featureCore) coreFailed = true;
 	if(ok) for(int i = 0; i < npending; i++){
 		Write(pending[i].at, pending[i].bytes, pending[i].len);
 		Remember(pending[i].at, pending[i].bytes, pending[i].len);
@@ -227,6 +229,15 @@ bool End(void)
 	nredirPending = 0;
 	feature = nullptr;
 	return ok;
+}
+
+bool CoreFailed(void) { return coreFailed; }
+
+const char *Changer(void)
+{
+	// a branch that leads into the game's own code says nothing about whose it is
+	bool named = strcmp(changedBy, "another mod") && strcmp(changedBy, "a module") && strcmp(changedBy, ModuleOf((uintptr_t)GetModuleHandleA(nullptr)));
+	return named ? changedBy : "";
 }
 
 static void Put(uintptr_t at, const void *src, size_t len)
