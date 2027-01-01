@@ -11,6 +11,8 @@ REPORT = re.compile(r"(?:(?:iii|vc|sa|cod2|other)/\d{4}-\d\d-\d\d/[\w-]+|bugs/[0
 GAMES = (("vc", "Vice City"), ("iii", "GTA III"), ("sa", "San Andreas"), ("cod2", "Call of Duty 2"), ("other", "Other"))
 STATES = (("new", "New"), ("open", "Open"), ("fixed", "Fixed"), ("closed", "Closed"), ("old", "Old version"))
 STATUS = "status.jsonl"
+# A fault the exe's own start raises and catches: the log of some versions has it as a crash, and the game runs on.
+HARMLESS = re.compile(r"^\[COOP\] CRASH \S+ at 00a123b4\b.*$", re.M)
 HEAD_BYTES = 128 * 1024
 PER_PAGE = 100
 LOGIN_BODY = 1024
@@ -58,7 +60,10 @@ class File:
         self.version = m.group(1) if m else ""
         m = re.search(r"^--- the player's note\n(.*?)(?=\n--- |\Z)", text, re.M | re.S)
         self.note = m.group(1).strip() if m else ""
+        text = HARMLESS.sub("", text)
         m = re.search(r"^\[COOP\] CRASH .*?\bat ([0-9A-Za-z_.+-]+)", text, re.M)
+        if m and m.group(1).startswith("+"):  # an offset in the exe: the registers line has the address
+            m = re.search(r"^\[COOP\] CRASH registers eip ([0-9a-f]+)", text, re.M) or m
         self.at = m.group(1) if m else ""
         m = re.search(r"^\[COOP\] CRASH .*?\bstack\b[^:\n]*: ?(.*)$", text, re.M)
         self.place = self.find_place(self.at, m.group(1).split() if m else [])
