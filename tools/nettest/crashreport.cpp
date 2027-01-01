@@ -76,6 +76,8 @@ TestJudge(void)
 	const char *clean = "[COOP] crash watch on: exception filter\n[COOP] process exits normally\n";
 	const char *crash = "[COOP] crash watch on\n[COOP] CRASH c0000005 at 00638341\n";
 	const char *frozen = "[COOP] crash watch on\n[COOP] HANG main loop still for 5 s\n";
+	const char *message = "[COOP] crash watch on\n[COOP] HANG main loop still for 5 s\n[COOP] process exits normally\n";
+	CHECK(CoopCrashJudge(message, true, 0) == CRASHEND_CLEAN, "a normal exit after a message that stood open called frozen");
 	const char *thawed = "[COOP] crash watch on\n[COOP] HANG main loop still for 5 s\n[COOP] HANG over after 7 s\n";
 	const char *cut = "[COOP] crash watch on\n[COOP] frame\n";
 	const char *prevOnly = "[COOP] previous session (coop-asi.prev.log) CRASHED: [COOP] CRASH c0000005 at 004c6ae0\n"
@@ -93,6 +95,19 @@ TestJudge(void)
 	CHECK(CoopCrashJudge(thawed, true, 0) == CRASHEND_CLEAN, "a hang that ended");
 	CHECK(CoopCrashJudge(cut, false, 0) == CRASHEND_KILLED, "no code, no exit line");
 	CHECK(CoopCrashJudge(clean, false, 0) == CRASHEND_CLEAN, "no code, the exit line");
+	// the fault Vice City's start raises and catches itself, with its lines of detail
+	std::string start = "[COOP] crash watch on\n[COOP] CRASH c0000005 at 00a123b4 reading 7574f000 eax 6f203c ebx 0, stack: 26f9ec\n"
+		"[COOP] CRASH raw stack: 26f9ec 669c5c\n[COOP] CRASH main thread, esp 19fe00 ebp 19ff00, frames: 669c5c\n[COOP] CRASH eax 6f203c: 0 1\n";
+	std::string startClean = start + "[COOP] process exits normally\n";
+	std::string startThenCrash = start + "[COOP] frame\n[COOP] CRASH c0000005 at 00638341 reading 00000000\n[COOP] CRASH raw stack: 1 2\n";
+	CHECK(CoopCrashJudge(start.c_str(), true, 0x12eb) == CRASHEND_KILLED, "the start's own fault is no crash (ended from outside)");
+	CHECK(CoopCrashJudge(start.c_str(), true, 0) == CRASHEND_CLEAN, "the start's own fault is no crash (exit 0)");
+	CHECK(CoopCrashJudge(startClean.c_str(), false, 0) == CRASHEND_CLEAN, "the start's own fault is no crash (unseen)");
+	CHECK(CoopCrashJudge(start.c_str(), true, 0xC0000005) == CRASHEND_CRASH, "the start's own fault, then a crash only the exit code tells");
+	CHECK(CoopCrashJudge(startThenCrash.c_str(), true, 0x12eb) == CRASHEND_CRASH, "a real crash after the start's own fault");
+	std::string startThenError = start + "[COOP] CRASH nobody caught this: a C++ error\n";
+	CHECK(CoopCrashJudge(startThenError.c_str(), true, 1) == CRASHEND_CRASH, "an error nobody caught after the start's own fault");
+	CHECK(CoopCrashJudge(startThenCrash.c_str(), false, 0) == CRASHEND_CRASH, "a real crash after the start's own fault (unseen)");
 	CHECK(!CoopCrashAsked(crash), "not asked");
 	std::string asked = std::string(crash) + COOP_CRASH_ASKED_LINE " shown\n";
 	CHECK(CoopCrashAsked(asked.c_str()), "asked");

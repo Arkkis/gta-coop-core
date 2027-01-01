@@ -626,6 +626,23 @@ GuestLinked(void)	// guest, linked: the end of the guest's own frame, after the 
 void
 WorldStepped(void)	// both sides, straight after CWorld::Process
 {
+	// COOP_HALFTEXT=<frame>: a message with a code nothing closes, which the exe draws (the text guard, src/textguard.cpp)
+	if(getenv("COOP_HALFTEXT") && frames == EnvFrame("COOP_HALFTEXT")){
+		static wchar half[240];	// style-ok: function-static, the message queue keeps the pointer
+		char text[ARRAY_SIZE(half)];
+		for(int i = 0; i < (int)sizeof(text); i++) text[i] = i % 8 == 7 ? ' ' : 'a';	// long: nothing of an earlier message is left behind it
+		snprintf(text + sizeof(text) - 21, 21, " ~k a broken code");
+		AsciiToUnicode(text, half);
+		CMessages::AddMessageJumpQ(half, 5000, 0);
+		printf("[COOP] test: a text with an unclosed code shown\n");
+		// and one that ends where its memory does, as at the end of the stack: no later '~' stops a font that looks for the closing one
+		const int page = 4096, n = 16;
+		char *mem = (char*)VirtualAlloc(nil, page*2, MEM_RESERVE, PAGE_NOACCESS);
+		if(!mem || !VirtualAlloc(mem, page, MEM_COMMIT, PAGE_READWRITE)) return;
+		wchar *edge = (wchar*)(mem + page) - n;
+		memcpy(edge, half + ARRAY_SIZE(half) - n - 4, n*sizeof(wchar));
+		printf("[COOP] test: a text with an unclosed code measured: %.1f wide\n", CFont::GetStringWidth(edge, false));
+	}
 	// COOP_NANSELF=<frame>: the local player's height goes NaN, as a bad ground hit inside the step leaves it (HealOwnPose)
 	CPed *me = FindPlayerPed();
 	if(!getenv("COOP_NANSELF") || frames != EnvFrame("COOP_NANSELF") || !me) return;

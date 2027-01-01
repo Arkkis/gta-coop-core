@@ -155,6 +155,32 @@ TestTextPack(void)
 	CHECK(CoopTextPack(slot, sizeof(slot), src, 128, 256) == 0, "a long text with a wide character packed");
 	memset(slot, 'x', sizeof(slot));	// hostile: no terminator
 	CHECK(CoopTextUnpack(slot, sizeof(slot), dst, 256) == 255 && dst[255] == 0, "an unterminated slot unpacked past its room");
+	static const struct { const char *in, *out; } codes[] = { { "", "" }, { "plain", "plain" }, { "~g~Go ~w~there", "~g~Go ~w~there" },
+		{ "press ~k~~PED_SPRINT~", "press ~k~~PED_SPRINT~" }, { "press ~k~~PED_SP", "press ~k~" }, { "go to ~", "go to " }, { "~g", "" } };
+	for(auto &c : codes){	// a text cut inside a code
+		int n = 0;
+		do dst[n] = (uint8)c.in[n];
+		while(c.in[n++]);
+		bool cut = CoopTextCloseCodes(dst);
+		bool same = true;
+		for(n = 0; same && (c.out[n] || dst[n]); n++) same = dst[n] == (uint8)c.out[n];
+		CHECK(same && cut == (strcmp(c.in, c.out) != 0), "\"%s\" not closed as \"%s\"", c.in, c.out);
+	}
+	static const struct {
+		const char *text;
+		int room, open, length;
+	} opens[] = {
+		{ "", 9, -1, 0 }, { "plain", 9, -1, 5 }, { "~r~red", 9, -1, 6 }, { "a ~k", 9, 2, 4 }, { "~g~a~", 9, 4, 5 }, { "~", 9, 0, 1 },
+		{ "~k~~X~", 9, -1, 6 }, { "no end", 4, -1, 4 }, { "a~k~", 3, 1, 3 }, { "a~k~", 0, -1, 0 },
+	};
+	for(auto &o : opens){	// the text guard's look at a text, also one cut by the end of readable memory
+		uint16 text[16];
+		int n = 0, length;
+		do text[n] = (uint8)o.text[n];
+		while(o.text[n++]);
+		int open = CoopTextOpenCode(text, o.room, length);
+		CHECK(open == o.open && length == o.length, "\"%s\" in %d: open %d, length %d", o.text, o.room, open, length);
+	}
 	return true;
 }
 

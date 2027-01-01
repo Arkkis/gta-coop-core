@@ -100,6 +100,11 @@ CoopTextForGuest(int coopFor, int me = 2)
 // length; 0 when it goes as wide characters (short, or a character over 255). At most wide - 1 characters
 int CoopTextPack(uint8 *slot, int room, const uint16 *src, int shortLen, int wide);
 int CoopTextUnpack(const uint8 *slot, int room, uint16 *dst, int wide);	// the characters written to dst (terminated)
+// a text that ends inside a ~code~ (cut there to fit a packet) ends before that code: the games look for the closing ~ past the text's end
+// and on through memory. True when it did
+bool CoopTextCloseCodes(uint16 *text);
+// where the '~' without a partner is, -1 for none, in the at most `room` characters of a text; length: of the text, room when it has no end there
+int CoopTextOpenCode(const uint16 *text, int room, int &length);
 // the 4 special-character slots one NPC list names: those its peds wear first (pedSlots: each ped's slot, -1 none), then round all nSlots
 // from rot (advanced); no slot twice
 void CoopSpecialPick(const int *pedSlots, int nPeds, int nSlots, int &rot, int out[4]);

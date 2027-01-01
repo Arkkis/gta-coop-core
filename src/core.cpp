@@ -8,6 +8,7 @@
 #include "game.h"
 #include "starterrors.h"
 #include "patch.h"
+#include "textguard.h"
 
 static int frames;
 static DWORD mainThread;
@@ -188,13 +189,18 @@ IsCrashCode(DWORD code)
 // One crash is logged. Before the first frame a few: the exe's own start raises and catches one, which must not use up the real one's place.
 enum { CRASHES_AT_START = 3 };
 static volatile LONG crashesSaid;
+static DWORD startCrashAt[CRASHES_AT_START];	// where those of the start were: the start raises one several times over, which counts once
 static volatile DWORD beatAt;	// the hang watch's heartbeat: 0 before the first frame
 static LONG
 CrashLog(EXCEPTION_POINTERS *e)
 {
 	DWORD code = e->ExceptionRecord->ExceptionCode;
-	if(!IsCrashCode(code) || InterlockedIncrement(&crashesSaid) > (beatAt ? 1 : CRASHES_AT_START))
-		return EXCEPTION_CONTINUE_SEARCH;
+	if(!IsCrashCode(code)) return EXCEPTION_CONTINUE_SEARCH;
+	for(int i = 0; !beatAt && i < crashesSaid && i < CRASHES_AT_START; i++)
+		if(startCrashAt[i] == e->ContextRecord->Eip) return EXCEPTION_CONTINUE_SEARCH;
+	LONG count = InterlockedIncrement(&crashesSaid);
+	if(count > (beatAt ? 1 : CRASHES_AT_START)) return EXCEPTION_CONTINUE_SEARCH;
+	if(!beatAt) startCrashAt[count - 1] = e->ContextRecord->Eip;
 	MEMORY_BASIC_INFORMATION mi;
 	DWORD meSize, me = OwnImage((void*)CrashLog, &meSize);
 	DWORD exeSize, exe = OwnImage((void*)GetModuleHandleA(nullptr), &exeSize);
@@ -255,6 +261,8 @@ CrashLog(EXCEPTION_POINTERS *e)
 		for(int k = 0; k < 12; k++) n += sprintf(line + n, " %lx", ((DWORD*)regs[i])[k]);
 		Log("%s", line);
 	}
+	n = snprintf(line, sizeof(crashLine), "[COOP] CRASH ");
+	if(TextGuardLast(line + n, sizeof(crashLine) - n)) Log("%s", line);
 	int fd = _fileno(stdout);
 	if(fd >= 0) FlushFileBuffers((HANDLE)_get_osfhandle(fd));
 	return EXCEPTION_CONTINUE_SEARCH;
@@ -345,7 +353,8 @@ FocusKeep(LPVOID)
 // fatal exception Windows never passes to SetUnhandledExceptionFilter (0xC000041D, 0xC0000374, 0xC0000409, stack overflow) is logged
 // here (the game's own handler, or another mod's, may end the process before CoopCrashInit's filter runs). Non-fatal faults inside
 // another library are left to that filter: a library may raise and catch its own (on Windows the intro movie's decoder does at every
-// start, and the log called that a crash and the crash watcher sent it as one).
+// start, and the log called that a crash and the crash watcher sent it as one). One while the font has a text (src/textguard.cpp) is said
+// at once: it is a mod's own font, and GTA III's own error box comes before the filter.
 static LONG WINAPI
 CrashFirstChance(EXCEPTION_POINTERS *e)
 {
@@ -360,6 +369,7 @@ CrashFirstChance(EXCEPTION_POINTERS *e)
 	if(eip - me >= meSize && eip - exe >= exeSize
 		&& GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)eip, &mod)){
 		if(!beatAt) StartErrorSeen(e);
+		if(beatAt && TextGuardInside()) return CrashLog(e);
 		return EXCEPTION_CONTINUE_SEARCH;
 	}
 	return CrashLog(e);

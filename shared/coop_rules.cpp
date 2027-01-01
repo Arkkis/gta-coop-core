@@ -150,6 +150,23 @@ CoopTextUnpack(const uint8 *slot, int room, uint16 *dst, int wide)
 	return i;
 }
 
+bool
+CoopTextCloseCodes(uint16 *text)
+{
+	uint16 *open = nullptr;
+	for(; *text; text++) if(*text == '~') open = open ? nullptr : text;
+	if(open) *open = 0;
+	return open != nullptr;
+}
+
+int
+CoopTextOpenCode(const uint16 *text, int room, int &length)
+{
+	int open = -1;
+	for(length = 0; length < room && text[length]; length++) if(text[length] == '~') open = open < 0 ? length : -1;
+	return open;
+}
+
 void
 CoopSpecialPick(const int *pedSlots, int nPeds, int nSlots, int &rot, int out[4])
 {

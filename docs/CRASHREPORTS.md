@@ -11,6 +11,9 @@ How a crash gets from a player to the developer.
   game, plugin version, other mods' file names, the crash and freeze lines, the whole log (its last lines when it is over about 230 KB). Taken out before it is shown: user and
   computer names, user folders, every path, IPv4 addresses (also as hex words), mail addresses and URLs, and stack words that are ASCII text.
   No minidump, no save, no player names (the log never holds them), no session key.
+- The last `[COOP] CRASH` line is `last text in|after <function> from <place>, <n> characters: "..."` (`src/textguard.cpp`, GTA III and Vice
+  City): the text the game's font had last, its first 80 characters; `in` means the crash came while the font worked on it. Of a text co-op
+  draws itself (chat, name tags, the status panel, the menu's name row) only the length is there, as in the `[COOP] text guard:` lines.
 - The player sees the report word for word, can add a note, and presses Send or Don't send. A copy is left beside the log as
   `coop-crash-report.txt`. The answer is appended to the log. If co-op was off in that game, the window says why (docs/COOPOFF.md).
 - `coop<game>.ini`: `[crash] report=ask|off`, `url=` (the default is `COOP_CRASH_URL` at build time, `https://crash.arkkis.com/v1/report` for every game; empty: no Send button).

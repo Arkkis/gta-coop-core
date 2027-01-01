@@ -7,6 +7,7 @@
 #include <vector>
 
 #define CRASH_LINE "[COOP] CRASH"
+#define CRASH_HARMLESS_AT "00a123b4"	// Vice City's own start raises and catches a fault here (server/crashview.py leaves it out too)
 #define HANG_LINE "[COOP] HANG"
 #define HANG_OVER_LINE "[COOP] HANG over"
 #define EXIT_LINE "[COOP] process exits normally"
@@ -27,15 +28,43 @@ FindLineStart(const char *s, const char *prefix)
 	return nullptr;
 }
 
+// A line of detail under a crash's first line (CrashLog in src/core.cpp): the raw stack, the thread's frames, what a register points at.
+static bool
+IsCrashDetail(const char *said)
+{
+	static const char *details[] = { "raw stack:", "main thread,", "other thread,", "eax ", "ebx ", "ecx ", "edx ", "esi ", "edi ",
+		"last text " };
+	for(const char *d : details) if(!strncmp(said, d, strlen(d))) return true;
+	return false;
+}
+
+// Is there a CRASH line other than those of the fault the game's start raises and catches itself ("<code> at <place> ..." and its details)?
+static bool
+HasRealCrash(const char *log)
+{
+	const char *prefix = CRASH_LINE " ";
+	bool harmless = false;	// the lines of detail now read are that fault's
+	for(const char *p = FindLineStart(log, prefix); p; p = FindLineStart(p + 1, prefix)){
+		const char *said = p + strlen(prefix);
+		if(harmless && IsCrashDetail(said)) continue;
+		size_t code = strspn(said, "0123456789abcdef");
+		const char *place = " at " CRASH_HARMLESS_AT;
+		harmless = code == 8 && !strncmp(said + code, place, strlen(place)) && !isalnum((unsigned char)said[code + strlen(place)]);
+		if(!harmless) return true;
+	}
+	return false;
+}
+
 int
 CoopCrashJudge(const char *log, bool haveExitCode, uint32_t exitCode)
 {
-	if(FindLineStart(log, CRASH_LINE)) return CRASHEND_CRASH;
+	if(HasRealCrash(log)) return CRASHEND_CRASH;
 	// 0xC0000409 (a failed stack check), 0xC0000374 (heap corruption), 0xC000041D (user callback), 3 (abort): never a normal exit
 	if(haveExitCode && (exitCode >= 0x80000000u || exitCode == 3u)) return CRASHEND_CRASH;
 	const char *hang = nullptr;
 	for(const char *q = FindLineStart(log, HANG_LINE); q; q = FindLineStart(q + 1, HANG_LINE)) hang = q;
-	if(hang && strncmp(hang, HANG_OVER_LINE, strlen(HANG_OVER_LINE)) != 0) return CRASHEND_FROZEN;
+	// (an exit line after it: the game stood still behind a message of ours, and ended when that was closed)
+	if(hang && strncmp(hang, HANG_OVER_LINE, strlen(HANG_OVER_LINE)) != 0 && !FindLineStart(hang, EXIT_LINE)) return CRASHEND_FROZEN;
 	if(haveExitCode) return exitCode == 0 ? CRASHEND_CLEAN : CRASHEND_KILLED;
 	return FindLineStart(log, WATCH_LINE) && !FindLineStart(log, EXIT_LINE) ? CRASHEND_KILLED : CRASHEND_CLEAN;
 }

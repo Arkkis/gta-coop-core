@@ -343,7 +343,6 @@ ShowHostText(TextEntry &e, int ch, wchar *keep, wchar *keepStr)
 {
 	if(e.kind == TEXTK_SMALL){
 		CMessages::ClearSmallMessagesOnly();
-		e.str[COOP_TEXT_STR-1] = 0;
 		if(e.str[0]){
 			CMessages::WideStringCopy(keepStr, e.str, COOP_TEXT_STR);
 			CMessages::AddMessageWithString(keep, e.remain, e.flag, keepStr);
@@ -440,6 +439,9 @@ HandleTextPacket(const uint8 *buf, int n)
 		if(shownId[ch] == e.id) continue;
 		shownId[ch] = e.id;
 		TextIn(e, keep[ch]);
+		e.str[COOP_TEXT_STR-1] = 0;
+		bool cut = CoopTextCloseCodes((uint16*)keep[ch]), cutStr = CoopTextCloseCodes((uint16*)e.str);
+		if(cut || cutStr) printf("[COOP] a text from the host ended inside a ~code~: shown without it\n");
 		ShowHostText(e, ch, keep[ch], keepStr[ch]);
 	}
 	if(parts > 1){
