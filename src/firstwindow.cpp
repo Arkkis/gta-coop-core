@@ -68,3 +68,13 @@ FirstWindowHook(void)
 	VirtualProtect(slot, sizeof(void*), was, &was);
 	return t != nullptr;
 }
+
+void
+FirstWindowUnhook(void)
+{
+	void **slot = ImportSlot("user32.dll", "CreateWindowExA");
+	DWORD was;
+	if(!slot || *slot != (void*)CreateWindowExAHook || !VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &was)) return;
+	*slot = (void*)createWindow;
+	VirtualProtect(slot, sizeof(void*), was, &was);
+}

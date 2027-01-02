@@ -327,7 +327,7 @@ UpdateWaitForOld(void)
 	}
 }
 
-// from DllMain, whatever the exe's build
+// from DllMain
 void
 UpdateStart(void)
 {

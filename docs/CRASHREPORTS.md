@@ -3,7 +3,7 @@
 How a crash gets from a player to the developer.
 
 ## On the player's side (`src/crashwatch.cpp`)
-- At load, the plugin starts a watcher: `rundll32 coop<game>.asi,CoopCrashWatch wait <pid> <log>`, a process of its own. It catches every
+- At load, in an exe it is for (docs/COOPOFF.md), the plugin starts a watcher: `rundll32 coop<game>.asi,CoopCrashWatch wait <pid> <log>`, a process of its own. It catches every
   way the game can end (a crash in any code, a freeze the watchdog logs, a kill), since it only waits for the game to exit and reads the
   exit code and the log. A crash that took the watcher with it is caught at the next start (`prev`: the rotated log, unless it already holds
   a `[COOP] crash report:` line).

@@ -87,12 +87,15 @@ void UpdateWaitForOld(void);
 BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 {
 	if(reason != DLL_PROCESS_ATTACH) return TRUE;
-	char path[MAX_PATH];	// beside the exe: the ASI loader makes scripts/ the current directory while it loads
+	char path[MAX_PATH];
 	GetModuleFileNameA(nullptr, path, sizeof(path));
 	const char *exe = strrchr(path, '\\');
 	if(!_stricmp(exe ? exe + 1 : path, "rundll32.exe")) return TRUE;	// the crash watcher (crashwatch.cpp): no log, no hooks
-	char *slash = strrchr(path, '\\');
+	int b = ExeBuild();
+	char *slash = strrchr(path, '\\');	// beside the exe: the ASI loader makes scripts/ the current directory while it loads
 	strcpy(slash ? slash + 1 : path, "coop-asi.log");
+	// another exe than this plugin is for: nothing of co-op starts, and the loader unloads the plugin unless it has a window to show
+	if(strcmp(ExeBuildName(b), gameInfo.build ? gameInfo.build : "1.0") != 0) return CoopOffWrongExe(b, ExeBuildName(b), path);
 	extern char logPath[256];	// the shared files read the previous session's log beside it (coop_standin.cpp)
 	snprintf(logPath, sizeof(logPath), "%s", path);
 	for(char *c = logPath; *c; c++) if(*c == '\\') *c = '/';	// its name is what follows the last '/'
@@ -104,19 +107,17 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 	// buffered: unbuffered, every line was a WriteFile, and under Wine a chatty log (COOP_QUIET=0 with
 	if(logFile) setvbuf(logFile, nullptr, _IOFBF, 1 << 16);
 	// traffic, 200 lines a second) held frames 60-110 ms (ride_guest_drives_traffic); the hang watch flushes it 4 times a second, Log at once
-	int b = ExeBuild();
 	// first of all, for a crash before the menu: what a report needs to be read at all (coop_crashreport.cpp takes both from here)
 	Log("[COOP] version " COOP_VERSION ", build %s %s", __DATE__, __TIME__);
 	Log("[COOP] asi loaded into %s %s", gameInfo.name, ExeBuildName(b));
 	LogModulesStart();
-	UpdateStart();	// whatever the build: a newer release may know this one
+	UpdateStart();
 	CrashWatchStart(path);
-	if(!b) Log("[COOP] no hooks placed: this exe is not a known build");
-	bool on = b && GameHooks(b);
+	bool on = GameHooks(b);
 	if(on){
 		CoreTestStart();
 		Log("[COOP] hooks placed");
 	}
-	CoopOffStart(on, b, ExeBuildName(b));
+	CoopOffStart(on, ExeBuildName(b));
 	return TRUE;
 }

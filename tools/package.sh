@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # core/tools/package.sh -- the release zip of the game repo this core sits in: dist/<LABEL>-Coop-<VERSION>.zip (GTA3-Coop-..., GTAVC-Coop-...),
-# built from the release plugin (<BUILD>-release/<DLL>.asi of game.env; built first when missing or older than its sources).
-# Unzips into the game folder: scripts/<plugin>.asi, scripts/<plugin>.ini.example, README.txt, LICENSE.txt, CHANGELOG.txt.
+# built from the release plugin (<BUILD>-release/<DLL>.asi of game.env; built first when missing or older than its sources) and those of the
+# variants named in ALSO (game-<name>.env): every plugin goes in the one zip, and the one made for the player's exe is the one that runs.
+# Unzips into the game folder: scripts/<plugin>.asi and scripts/<plugin>.ini.example of each, README.txt, LICENSE.txt, CHANGELOG.txt.
 # No exe, no dinput8.dll, no game files. Refuses while the game's changelog has entries under "## Unreleased" (or no heading for
 # VERSION); PACKAGE_DRAFT=1 packages anyway and names the zip -draft (a ready changelog still gives the release zip). A first argument iii|vc must name the repo's game.
 set -euo pipefail
@@ -21,24 +22,31 @@ if [ -n "$unreleased" ] || ! grep -q "^## $version\b" "$changelog"; then
 	draft=1
 fi
 
-# the release plugin, current
-asi="$bdir/$name.asi"
-stale=0
-if [ ! -f "$asi" ]; then stale=1
-elif [ -n "$(find -L core/src core/shim core/shared "shared/$game" "$game" core/tools/asi-build.sh VERSION -type f -newer "$asi" -print -quit)" ]; then stale=1; fi
-if [ "$stale" = 1 ]; then
-	echo "package.sh: $asi missing or older than its sources: building" >&2
-	core/tools/asi-lock-build.sh release || { echo "package.sh: the release build failed" >&2; exit 1; }
-fi
-[ -f "$asi" ] || { echo "package.sh: $asi not built" >&2; exit 1; }
+# the release plugins, current: this repo's own, then those of its variants in ALSO (game.env; III: the 1.1 exe's), each built like ASI_VARIANT does
+plugins=("$name:$bdir:$GNAME:")
+[ -z "${ASI_VARIANT:-}" ] || ALSO=
+for v in ${ALSO:-}; do plugins+=("$(. "./game-$v.env"; echo "$DLL:$BUILD-release:$GNAME:$v")"); done
+for p in "${plugins[@]}"; do
+	IFS=: read -r pname pdir _ variant <<< "$p"
+	asi="$pdir/$pname.asi"
+	stale=0
+	if [ ! -f "$asi" ]; then stale=1
+	elif [ -n "$(find -L core/src core/shim core/shared "shared/$game" "$game" core/tools/asi-build.sh VERSION -type f -newer "$asi" -print -quit)" ]; then stale=1; fi
+	if [ "$stale" = 1 ]; then
+		echo "package.sh: $asi missing or older than its sources: building" >&2
+		ASI_VARIANT=$variant core/tools/asi-lock-build.sh release || { echo "package.sh: the release build failed" >&2; exit 1; }
+	fi
+	[ -f "$asi" ] || { echo "package.sh: $asi not built" >&2; exit 1; }
+done
 
 zipname="dist/$label-Coop-$version${draft:+-draft}.zip"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/scripts" dist
-cp "$asi" "$stage/scripts/$name.asi"
 
-gname=$GNAME
+for p in "${plugins[@]}"; do
+IFS=: read -r name pdir gname _ <<< "$p"
+cp "$pdir/$name.asi" "$stage/scripts/$name.asi"
 cat > "$stage/scripts/$name.ini.example" <<INI
 ; $name.ini: copy this file to $name.ini (same folder as $name.asi) to change the settings.
 ; You do not need this file: they are all in the game, main or pause menu > CO-OP, and what you set there is written here.
@@ -78,6 +86,7 @@ check=ask
 ; stable: releases only; dev: development builds too (the default when this is a development build)
 ;channel=stable
 INI
+done
 
 # plain text, CRLF: markdown marks stripped, links as "text (url)"
 plain() {

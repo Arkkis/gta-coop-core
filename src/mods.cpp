@@ -28,7 +28,8 @@ OtherModulePath(HMODULE mod, HMODULE self, char *path)
 	return mod != GetModuleHandleA(nullptr) && mod != self && GetModuleFileNameA(mod, path, MAX_PATH);
 }
 
-// The log's list of modules, each named once, by path. Those in the Windows directory are not named (Wine's builtins sit there too).
+// The log's list of modules, each named once, by path. Those in the Windows directory are not named (Wine's builtins sit there too), nor
+// the plugin for the game's other exe, which comes in the same download and does not stay loaded (coopoff.h).
 static std::string namedModules;	// "\n<path>\n" of each; changed under the loader's lock, or once no notification can come
 static bool
 NameModule(const char *path)
@@ -36,6 +37,8 @@ NameModule(const char *path)
 	char win[MAX_PATH];
 	UINT winLen = GetWindowsDirectoryA(win, sizeof(win));
 	if(winLen && !_strnicmp(path, win, winLen)) return false;
+	const char *file = strrchr(path, '\\');
+	if(gameInfo.otherDll && file && !_stricmp(file + 1, gameInfo.otherDll)) return true;
 	std::string key = std::string("\n") + path + "\n";
 	if(namedModules.find(key) == std::string::npos){
 		namedModules += key;
