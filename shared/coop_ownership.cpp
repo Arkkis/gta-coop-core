@@ -794,13 +794,9 @@ ApplyOwnedCar(CoopHost::OwnedEnt &o, const OwnedPose &p)
 	if(v->IsBike()) GameSetBikeLean(v, COOP_BIKE_LEAN(o.nv));
 	// (the host's own AI may set it back each frame: once a car and style, not once a frame)
 	if(v->AutoPilot.m_nDrivingStyle != o.nv.style && o.nv.style > v->AutoPilot.m_nDrivingStyle){
-		static int32 saidCar = -1;
-		static uint8 saidStyle;
-		static uint32 saidAt;
-		if(o.id != saidCar || o.nv.style != saidStyle || (int32)(NowMs() - saidAt) > 10000){
-			saidCar = o.id;
-			saidStyle = o.nv.style;
-			saidAt = NowMs();
+		if(!o.styleSaidAt || o.nv.style != o.styleSaid || (int32)(NowMs() - o.styleSaidAt) > 10000){
+			o.styleSaid = o.nv.style;
+			o.styleSaidAt = NowMs();
 			printf("[COOP] owned car %d: its driver drives style %d now (cruise %d), as on the guest\n",
 				o.id, o.nv.style, o.nv.cruise);
 		}

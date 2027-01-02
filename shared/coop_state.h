@@ -298,6 +298,8 @@ struct CoopHost {
 		PedTask grantTask, task; uint32 taskSent;
 		CVector grantPos;
 		bool seatedHere;	// a ped the guest's state put at the wheel of a car it does not own (ApplyOwnedPed): the car starts at its release
+		uint8 styleSaid;	// the driving style of this car the log last told
+		uint32 styleSaidAt;	// and when (0: not yet)
 	} owned[COOP_MAX_OWNED];
 	int numOwned;
 	CoopHostGame game;	// what only this game has (coop_game.h)
