@@ -642,6 +642,16 @@ struct ByeHeader {
 };
 // WIRE END
 
+// Why: the sizes of the files the version check hashes, so that a refused join can name the one that differs. The host answers a refused
+// hello with it, the guest answers that with its own. Outside the WIRE regions: a build without it drops the magic unread
+#define COOP_WHY_MAGIC 0x31594857	// "WHY1"
+struct WhyPacket {
+	CoopWireHead head;	// the host's version here is the one without its key: a stranger could join with the real one
+	uint32 game;	// CoopVersionBase of the game's name alone
+	int32 sizes[2];	// COOP_DAT_FILE, COOP_SCM_FILE; -1: missing
+};
+static_assert(sizeof(WhyPacket) == 24, "WhyPacket has padding");
+
 // how much a list and the guest's copy of it hold: each game's own, not the wire's
 #define COOP_NPC_MAX_OTHERS 60	// people who are no players
 #define COOP_NPC_MAX_PEDS (COOP_NPC_MAX_OTHERS + MULTI_MAX)

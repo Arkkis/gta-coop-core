@@ -77,6 +77,15 @@ TestVersion(void)
 	CHECK(CoopVersionMix(b, "", 1) != CoopVersionMix(b, "", 0), "version_mismatch: COOP_FAKEVERSION=1 matched");
 	long other[2] = { 1234, 567891 };
 	CHECK(CoopVersionBase("VC", other, 2) != b, "another main.scm matched");
+	const char *files[2] = { "data/a.dat", "data/main.scm" };
+	char text[200] = "";
+	CHECK(!CoopMismatchText(text, sizeof(text), files, sizes, sizes, 2, false) && !text[0], "nothing differs, yet: %s", text);
+	CHECK(CoopMismatchText(text, sizeof(text), files, sizes, other, 2, false) && strstr(text, "main.scm IS") && !strstr(text, "a.dat")
+		&& !strstr(text, "KEY"), "another main.scm: %s", text);
+	long both[2] = { -1, 567891 };
+	CHECK(CoopMismatchText(text, sizeof(text), files, sizes, both, 2, true) && strstr(text, "a.dat AND data/main.scm ARE")
+		&& strstr(text, "KEY"), "both files and the key: %s", text);
+	CHECK(CoopMismatchText(text, sizeof(text), files, sizes, sizes, 2, true) && strstr(text, "KEY") && !strstr(text, "FILE"), "the key alone: %s", text);
 	CHECK(CoopVersionBase("III", sizes, 2) != b, "another game matched (the same data file sizes)");
 	for(uint32 k = 0; k < 1000; k++){ char key[16]; snprintf(key, sizeof(key), "k%u", k); CHECK(CoopVersionMix(k * 2654435761u, key, k & 3) & 1, "a version is odd (never 0)"); }
 	return true;

@@ -10,6 +10,7 @@
 // test switches, read once (release reads none: TestEnv): a version, content hash or mod list that differs from the other side's, and
 // how long events wait before they go (a slow link's in-flight events, made deterministic: they land after a death or arrest)
 static const uint32 fakeVersion = TestEnv("COOP_FAKEVERSION") ? (uint32)atoi(TestEnv("COOP_FAKEVERSION")) : 0;
+static const int32 fakeScm = TestEnv("COOP_FAKESCM") ? atoi(TestEnv("COOP_FAKESCM")) : 0;	// added to the main script's size
 static const int32 evDelay = TestEnv("COOP_EVDELAY") ? atoi(TestEnv("COOP_EVDELAY")) : 0;
 
 // every packet type fits one unfragmented IP packet (COOP_MAX_PACKET): a bigger one is split by IP and lost on paths that drop fragments
@@ -54,24 +55,39 @@ static_assert(offsetof(CoopPacket, shake) == sizeof(CoopWireHead), "the handshak
 #ifndef COOP_SCM_FILE
 #define COOP_SCM_FILE "data/main.scm"	// the main script (SA: data/script/main.scm, its coop_game.h says so)
 #endif
+// the rest of the data warns only (SendContent): a data mod must not lock the players out
+static const char *const versionFiles[] = { COOP_DAT_FILE, COOP_SCM_FILE };
+#define VERSION_FILES ((int)ARRAY_SIZE(versionFiles))
+static_assert(ARRAY_SIZE(versionFiles) == ARRAY_SIZE(((WhyPacket*)0)->sizes), "WhyPacket carries the size of every checked file");
+
+static struct {
+	bool read;
+	long sizes[VERSION_FILES];
+} versionData;
+
+static const long*	// their sizes, -1: missing; fixed for the process
+VersionSizes(void)
+{
+	long *sizes = versionData.sizes;
+	if(versionData.read) return sizes;
+	versionData.read = true;
+	for(int i = 0; i < VERSION_FILES; i++){
+		struct stat st;
+		sizes[i] = stat(versionFiles[i], &st) == 0 ? (long)st.st_size : -1;
+		if(sizes[i] < 0)
+			printf("[COOP] version: %s not found from the working directory (the data-file part of the version check is empty)\n",
+				versionFiles[i]);
+	}
+	sizes[1] += fakeScm;
+	return sizes;
+}
+
 static uint32
 VersionWithKey(const char *key)
 {
 	// fixed for the process. The session key is mixed in per call (it changes with the join address)
 	static uint32 base;
-	if(!base){
-		// the rest of the data warns only (SendContent): a data mod must not lock the players out
-		static const char *files[] = { COOP_DAT_FILE, COOP_SCM_FILE };
-		long sizes[2];
-		for(int i = 0; i < 2; i++){
-			struct stat st;
-			sizes[i] = stat(files[i], &st) == 0 ? (long)st.st_size : -1;
-			if(sizes[i] < 0)
-				printf("[COOP] version: %s not found from the working directory (the data-file part of the version check is empty)\n",
-					files[i]);
-		}
-		base = CoopVersionBase(COOP_GAME_NAME, sizes, 2);
-	}
+	if(!base) base = CoopVersionBase(COOP_GAME_NAME, VersionSizes(), VERSION_FILES);
 	// the session key: a peer without the same one reads as a version mismatch and is dropped before it is adopted (COOP_FAKEVERSION: test only)
 	return CoopVersionMix(base, key, fakeVersion);
 }
@@ -301,15 +317,71 @@ ApplyBlock(uint8 tag, const uint8 *data, int len, void *)
 	if(CoopEvery(said, 10000)) printf("[COOP] wire: block tag %d unknown here: skipped\n", tag);
 }
 
-// the on-screen half of every refusal (the version, the session key, the protocol), at most every 10 s; true: log it now too
+// what the other side's WhyPacket told of the version it was refused with
+static struct {
+	uint32 version;	// the guest's, on both sides
+	uint32 answeredMs;	// the host's last SendWhy
+	char text[200];
+} why;
+
+// the on-screen half of every refusal (the version, the session key, the protocol), at most every 10 s; true: log it now too.
+// version: the refused packet's, 0 when its protocol was refused
 static bool
-SayVersionMismatch(void)
+SayVersionMismatch(uint32 version)
 {
 	static uint32 lastWarn;
 	if(!CoopEvery(lastWarn, 10000)) return false;
-	Say(CCoop::key[0] ? "CO-OP VERSION OR KEY MISMATCH. BOTH PLAYERS NEED THE SAME VERSION, GAME FILES AND KEY. THIS GAME IS " COOP_VERSION "."
+	if(version && why.version == version) Say(why.text);
+	else Say(CCoop::key[0] ? "CO-OP VERSION OR KEY MISMATCH. BOTH PLAYERS NEED THE SAME VERSION, GAME FILES AND KEY. THIS GAME IS " COOP_VERSION "."
 		: "CO-OP VERSION MISMATCH. BOTH PLAYERS NEED THE SAME VERSION AND GAME FILES. THIS GAME IS " COOP_VERSION ".");
 	return true;
+}
+
+static void
+SendWhy(const sockaddr_in &to)
+{
+	WhyPacket p;
+	memset(&p, 0, sizeof(p));
+	WireHead(p.head, COOP_WHY_MAGIC);
+	if(isHost) p.head.version = VersionWithKey("");
+	p.game = CoopVersionBase(COOP_GAME_NAME, nil, 0);
+	for(int i = 0; i < VERSION_FILES; i++) p.sizes[i] = (int32)VersionSizes()[i];
+	SendTo(&p, sizeof(p), to);
+}
+
+// the other side's file sizes after a refused hello: both screens name what differs. The guest hears first and answers with its own. Only the
+// host can judge the key beside a file that differs (it has the guest's version, the guest never gets the host's)
+static void
+HandleWhy(const uint8 *buf, int n, const sockaddr_in &from)
+{
+	WhyPacket p;
+	if(n < (int)sizeof(p) || coopState != (isHost ? COOP_HOSTING : COOP_JOINING)) return;
+	memcpy(&p, buf, sizeof(p));
+	if(!CoopFromPeer(p.head, isHost)) return;
+	if(!isHost) SendWhy(from);
+	if(p.game != CoopVersionBase(COOP_GAME_NAME, nil, 0)) return;	// another game: the general text is the right one
+	long theirs[VERSION_FILES];
+	for(int i = 0; i < VERSION_FILES; i++) theirs[i] = p.sizes[i];
+	bool sameFiles = memcmp(theirs, VersionSizes(), sizeof(theirs)) == 0;
+	bool keyDiffers = sameFiles;
+	if(isHost){
+		uint32 base = CoopVersionBase(COOP_GAME_NAME, theirs, VERSION_FILES);
+		const char *inviteKey = NatInviteKey();
+		keyDiffers = p.head.version != CoopVersionMix(base, CCoop::key, 0)
+			&& !(inviteKey[0] && p.head.version == CoopVersionMix(base, inviteKey, 0));
+	}
+	char text[sizeof(why.text)];
+	if(!CoopMismatchText(text, sizeof(text), versionFiles, VersionSizes(), theirs, VERSION_FILES, keyDiffers)) return;
+	uint32 version = isHost ? p.head.version : MyVersion();
+	bool news = why.version != version || strcmp(why.text, text) != 0;
+	why.version = version;
+	snprintf(why.text, sizeof(why.text), "%s", text);
+	static uint32 said;
+	if(!CoopEvery(said, news ? 1000 : 10000)) return;
+	Say(text);
+	printf("[COOP] VERSION MISMATCH, why: %s\n", text);
+	for(int i = 0; i < VERSION_FILES; i++)
+		printf("[COOP] version: %s is %ld bytes here, %ld there\n", versionFiles[i], VersionSizes()[i], theirs[i]);
 }
 
 // a state packet's handshake: true when this build and the sender's can talk (then what they agreed is kept for the lists and the
@@ -321,7 +393,7 @@ AgreeWire(const CoopWireHead &head, const CoopHandshake &shake)
 	uint16 common;
 	if(!CoopProtocolAgree(me.protocol, me.protocolMin, head.protocol, shake.protocolMin, &common)){
 		peerWire.known = false;
-		if(SayVersionMismatch())
+		if(SayVersionMismatch(0))
 			printf("[COOP] VERSION MISMATCH: protocol theirs %u (speaks from %u), mine %u (speaks from %u) (version " COOP_VERSION ")\n",
 				head.protocol, shake.protocolMin, me.protocol, me.protocolMin);
 		return false;
@@ -1211,6 +1283,7 @@ const char *
 NetTypeName(uint32 magic)
 {
 	if(magic == COOP_MAGIC) return "state";
+	if(magic == COOP_WHY_MAGIC) return "why";
 	for(int i = 0; i < (int)ARRAY_SIZE(packetTypes); i++) if(packetTypes[i].magic == magic) return packetTypes[i].name;
 	return "other";
 }
@@ -1576,7 +1649,7 @@ Receive(void)
 		uint32 magic = head.magic;
 		const PacketType *type = nil;
 		for(int i = 0; i < (int)ARRAY_SIZE(packetTypes); i++) if(packetTypes[i].magic == magic) type = &packetTypes[i];
-		if(magic != COOP_MAGIC && !type){
+		if(magic != COOP_MAGIC && magic != COOP_WHY_MAGIC && !type){
 			dbgBadMagic++;
 			continue;
 		}
@@ -1593,10 +1666,15 @@ Receive(void)
 			dbgBadPeer++;
 			continue;
 		}
+		if(magic == COOP_WHY_MAGIC){
+			HandleWhy(buf, n, from);
+			continue;
+		}
 		// another game, other game files or another key: refuse instead of showing a subtly wrong world
 		if(head.version != MyVersion() && !TakesInviteKey(head.version)){
-			if(SayVersionMismatch())
+			if(SayVersionMismatch(head.version))
 				printf("[COOP] VERSION MISMATCH: theirs %08x, mine %08x (version " COOP_VERSION ")\n", head.version, MyVersion());
+			if(isHost && coopState == COOP_HOSTING && magic == COOP_MAGIC && head.hello && CoopEvery(why.answeredMs, 1000)) SendWhy(from);
 			continue;
 		}
 		// the other side's role: a host takes only its guest's packets, a guest only its host's (more players: the ids it expects)

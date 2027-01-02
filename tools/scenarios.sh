@@ -1406,8 +1406,10 @@ scn_garage_bomb(){	# a bomb shop fits the guest's car with the host's garage cod
 }
 
 # --- the link itself: version refusal, the seat ack, a dropped link and the way back, joining by key and by menu, online hosting
-scn_version_mismatch(){	# a guest built differently is refused, nothing links
-	RUN -t 45 -d "host:VERSION MISMATCH" -g "COOP_FAKEVERSION=1"
+scn_version_mismatch(){	# a guest with another main.scm is refused, nothing links, and both screens name the file
+	RUN -t 45 -d "host:VERSION MISMATCH, why;guest:VERSION MISMATCH, why" -g "COOP_FAKESCM=7"
+	EXPECT host "VERSION MISMATCH, why: .*: data/main.scm IS NOT THE SAME"
+	EXPECT guest "VERSION MISMATCH, why: .*: data/main.scm IS NOT THE SAME"
 	EXPECT host "VERSION MISMATCH: theirs [0-9a-f]+, mine [0-9a-f]+"
 	REJECT host "\[COOP\] linked"
 	REJECT guest "\[COOP\] linked"

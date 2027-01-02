@@ -71,6 +71,23 @@ CoopVersionMix(uint32 base, const char *key, uint32 fake)
 	return h | 1;
 }
 
+bool
+CoopMismatchText(char *out, size_t size, const char *const *files, const long *mine, const long *theirs, int nFiles, bool keyDiffers)
+{
+	char names[128] = "";
+	int differ = 0;
+	for(int i = 0; i < nFiles; i++){
+		if(mine[i] == theirs[i]) continue;
+		size_t l = strlen(names);
+		snprintf(names + l, sizeof(names) - l, "%s%s", differ++ ? " AND " : "", files[i]);
+	}
+	if(!differ && !keyDiffers) return false;
+	if(!differ) snprintf(out, size, "CO-OP KEY MISMATCH. BOTH PLAYERS NEED THE SAME KEY.");
+	else snprintf(out, size, "CO-OP GAME FILE MISMATCH: %s %s NOT THE SAME IN BOTH GAMES.%s", names, differ > 1 ? "ARE" : "IS",
+		keyDiffers ? " THE KEY DIFFERS TOO." : "");
+	return true;
+}
+
 // ---------------------------------------------------------------- 6
 void
 CoopListAdd(char *out, size_t size, const char *name)

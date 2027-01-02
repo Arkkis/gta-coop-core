@@ -39,6 +39,8 @@ inline uint32 CoopFnv(uint32 h, uint32 v) { return (h ^ v) * 16777619u; }
 uint32 CoopVersionBase(const char *game, const long *fileSizes, int nFiles);
 // the session key per byte, a test's fake version above bit 0, and always odd
 uint32 CoopVersionMix(uint32 base, const char *key, uint32 fake);
+// why a guest was refused, for both players' screens: the files whose sizes differ, the session key; false (nothing written) when neither does
+bool CoopMismatchText(char *out, size_t size, const char *const *files, const long *mine, const long *theirs, int nFiles, bool keyDiffers);
 
 // ---------------------------------------------------------------- 6. mods and data files that differ (ApplyMods, ApplyContent)
 struct CoopNamedHash { const char *name; uint32 hash; };

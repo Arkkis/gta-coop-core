@@ -23,7 +23,12 @@ bits, so a build with a feature and one without still link, and the one without 
   `sender` is the player id: 0 host, 1 guest (`COOP_PLAYER_*`); `CoopFromPeer` takes only the other role's packets (a second host, a
   stray guest, a reflected packet: counted as `badpeer`). Two players stay (slice F); the id is there so more need no break.
 - **Version is hard-only now**: game name, data file sizes, session key (`CoopVersionBase` + key + fake). Wrong game, other data or
-  other key: refused with the old text, unchanged.
+  other key: refused with the old text until the reason is known.
+- **The reason** (`WhyPacket`, `COOP_WHY_MAGIC`, 24 bytes, no block and no feature bit: nothing is agreed yet): the host answers a refused
+  hello with the sizes of its two checked files, at most once a second, and the guest answers that with its own. Both then name the file
+  that differs (`CoopMismatchText`; log `[COOP] VERSION MISMATCH, why: ...`, then both sizes of each). The host's answer never carries its keyed
+  version: that word is all a stranger needs to join. So with a file that differs only the host can also tell that the key does. A build
+  without it drops the magic unread, and both sides keep the old text.
 - **Handshake** (`CoopHandshake`, 8 bytes after the head in the state packet, frozen): `protocolMin`, `features`. Each side checks
   `theirs >= myMin && mine >= theirMin` (`CoopProtocolAgree`) and both talk the lower protocol. Refused: the same on-screen text, log
   `[COOP] VERSION MISMATCH: protocol theirs N (speaks from M), mine N (speaks from M)`. Agreed: `[COOP] wire: protocol ... talking N;
