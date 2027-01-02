@@ -992,6 +992,30 @@ RunSideCommand(CRunningScript *s, const CommandStart &at, int32 cmd)
 	return r;
 }
 
+// A mission's locate of a player in a car at one of its peds, who rides with and follows no player yet: the ped is about to be picked up. nil: no
+// such check
+static CPed *
+PickupLocate(CRunningScript *s, const CommandStart &at)
+{
+	static const int IN_CAR_CHAR_2D = 0xEB, IN_CAR_CHAR_3D = 0xFD;
+	uint32 ip = at.ip;
+	int32 cmd = (uint16)CTheScripts::Read2BytesFromScript(&ip);	// (negated: no match)
+	if(!s->m_bIsMissionScript || !host.sensor || (cmd != IN_CAR_CHAR_2D && cmd != IN_CAR_CHAR_3D)) return nil;
+	s->CollectParameters(&ip, 2);
+	CPed *p = CPools::GetPedPool()->GetAt(ScriptParams[1]);
+	if(!p || p->CharCreatedBy != MISSION_CHAR || p->DyingOrDead()) return nil;
+	CVehicle *in = p->bInVehicle ? p->m_pMyVehicle : nil;
+	if(in && (in == host.sensor->m_pMyVehicle || in == FindPlayerVehicle())) return nil;
+	CPed *l = p->m_leader;
+	return l && (l == CCoop::RealHostPed() || l == host.sensor || l == proxy || CoopMultiIsSensor(l) || CoopMultiIsProxy(l)) ? nil : p;
+}
+// the last of those that passed
+static struct {
+	CRunningScript *s;
+	uint32 frame, ip;
+	CPed *ped;
+} pickedUp;
+
 // the guest is the one in the car this command stores. STORE_CAR_PLAYER_IS_IN_NO_SAVE is the stunt scripts' poll (USJ, HJ): with both
 // players in cars, each car every other call
 static bool
@@ -1006,6 +1030,13 @@ StoresGuestsCar(CRunningScript *s, int32 cmd)
 		// both in cars, a mission asks: the car its own peds ride in or walk to, when that is the guest's alone (three peds in the guest's car, the host's
 		// empty car elsewhere: storing that one would tell the peds to leave a car they are not in, and they would never get out)
 		if(s->m_bIsMissionScript){
+			// a ped is being picked up: the car of the player it is about to follow, whoever the mission's other peds ride with (Luigi's girls,
+			// one in each player's car: the other car stored, the script waits for good for her to sit in it)
+			if(pickedUp.s == s && pickedUp.frame == (uint32)frames && (uint32)(s->m_nIp - pickedUp.ip) < 1024){
+				CPed *leader = CCoop::GroupLeader(pickedUp.ped, CCoop::RealHostPed());
+				if(leader == host.sensor) return true;
+				if(leader == CCoop::RealHostPed()) return false;
+			}
 			CVehicle *gv = host.sensor->m_pMyVehicle, *hv = FindPlayerVehicle();
 			int withGuest = 0, withHost = 0;
 			ForEachPed([&](CPed *p){
@@ -1339,7 +1370,10 @@ RunPlayerCheck(CRunningScript *s, const CommandStart &at)
 		bool was;
 		Scope(bool m) : was(companionScope) { companionScope = m; }
 		~Scope() { companionScope = was; }
-	} scope(s->m_bIsMissionScript);
+	};
+	// a ped with no player yet can be picked up by either, whoever the mission's other peds ride with
+	CPed *pickup = PickupLocate(s, at);
+	Scope scope(s->m_bIsMissionScript && !pickup);
 	if(IsPlayerKindCommand(CCoop::scriptCmd)) return RunKindCheck(s, at);
 	int8 pr;
 	uint8 subject = SubjectOnly(s, at);	// (before RunPairCheck and AreaAsks: they take the record over)
@@ -1378,6 +1412,7 @@ RunPlayerCheck(CRunningScript *s, const CommandStart &at)
 		CoopMultiProbe(s, at.ip, at.cond, at.andOr);
 		checkOnly = 0;
 	}
+	if(pickup && CCoop::GuestCheckPassed()) pickedUp = { s, (uint32)frames, at.ip, pickup };
 	if(CCoop::GuestCheckPassed()) host.link.checkSubject = { s, (uint32)frames, s->m_coop.player == 2 };
 	if(CCoop::GuestCheckPassed() && host.sensor){
 		AreaPassed(s, at, only, area);
@@ -1630,6 +1665,7 @@ ResetStoryState(void)
 	guest.profileLoaded = false;	// a new or loaded game: the guest's profile is given again at its next entry
 	startClaim = nil;
 	hostStore.s = nil;
+	pickedUp.s = nil;
 	CCoop::guestOnlyHold = false;
 	host.link.shopVisit = nil;
 	host.link.saveVisit = nil;

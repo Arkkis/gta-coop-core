@@ -297,7 +297,16 @@ ShowListedPickup(const WorldPick &e, bool *matched, uint32 nowMs)
 			suppressed = true;
 	if(suppressed) return;
 	int found = FindPickupAt(e.model, pos, matched);
+	// III: a shop's gun the host's story has put on sale (or taken off it): made again as the host's, its look and its sale go by the type
+	int restock = -1;
 	if(found >= 0){
+		auto shop = [](int type){
+			return type == PICKUP_IN_SHOP || type == PICKUP_IN_SHOP_OUT_OF_STOCK;
+		};
+		int type = CPickups::aPickUps[found].m_eType;
+		if(shop(type) && shop(e.type) && type != e.type) restock = found;
+	}
+	if(found >= 0 && restock < 0){
 		matched[found] = true;
 		GamePickupApply(CPickups::aPickUps[found], e.extra);
 		return;
@@ -307,6 +316,11 @@ ShowListedPickup(const WorldPick &e, bool *matched, uint32 nowMs)
 	if(!CStreaming::HasModelLoaded(e.model)){
 		CStreaming::RequestModel(e.model, STREAMFLAGS_DONT_REMOVE);
 		return;
+	}
+	if(restock >= 0){
+		CPickups::RemovePickUp((CPickups::aPickUps[restock].m_nIndex << 16) | restock);
+		// always on
+		printf("[COOP] shop: %s is %s now, as on the host\n", mi->GetModelName(), e.type == PICKUP_IN_SHOP ? "on sale" : "out of stock");
 	}
 	int32 handle = CPickups::GenerateNewOne(pos, e.model, e.type, CoopJoin32(e.quantity, e.quantityHi));
 	if(handle >= 0){
