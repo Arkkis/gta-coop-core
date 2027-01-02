@@ -191,6 +191,11 @@ enum { CRASHES_AT_START = 3 };
 static volatile LONG crashesSaid;
 static DWORD startCrashAt[CRASHES_AT_START];	// where those of the start were: the start raises one several times over, which counts once
 static volatile DWORD beatAt;	// the hang watch's heartbeat: 0 before the first frame
+// Logged crashes of the game's thread at an address in no module. Windows raises and catches such jumps itself (inside DirectDrawCreateEx, which
+// Vice City calls as a game starts): a main loop that turns afterwards shows that somebody caught it, and CoreBeat says so (CRASH over).
+enum { JUMPS_CAUGHT_MAX = 8 };	// after as many, one is left to the unhandled filter: a mod that lives by them would fill the log
+static DWORD jumpAt[CRASHES_AT_START];
+static int jumps, jumpsCaught;	// the game's thread only
 static LONG
 CrashLog(EXCEPTION_POINTERS *e)
 {
@@ -214,8 +219,9 @@ CrashLog(EXCEPTION_POINTERS *e)
 	else{
 		n += snprintf(line + n, sizeof(crashLine) - n, "%08lx", c->Eip);
 		HMODULE mod = nullptr;
-		if(GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)c->Eip, &mod)
-			&& GetModuleFileNameA(mod, modPath, sizeof(modPath))){
+		if(!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)c->Eip, &mod)){
+			if(GetCurrentThreadId() == mainThread && !IsFatalCrashCode(code) && jumps < CRASHES_AT_START) jumpAt[jumps++] = c->Eip;
+		}else if(GetModuleFileNameA(mod, modPath, sizeof(modPath))){
 			const char *slash = strrchr(modPath, '\\');
 			int w = snprintf(line + n, sizeof(crashLine) - n, " (%s+%lx)", slash ? slash + 1 : modPath, c->Eip - (DWORD)mod);
 			if(w > 0) n = n + w < (int)sizeof(crashLine) ? n + w : (int)sizeof(crashLine) - 1;
@@ -282,6 +288,11 @@ CoreBeat(void)
 	}
 	if(!beatAt) crashesSaid = 0;
 	beatAt = t ? t : 1;
+	if(!jumps) return;
+	for(int i = 0; i < jumps; i++) Log("[COOP] CRASH over at %08lx: the main loop turns again, somebody caught it", jumpAt[i]);
+	jumpsCaught += jumps;
+	jumps = 0;
+	crashesSaid = 0;	// the next one is logged too
 }
 static DWORD WINAPI
 HangWatch(LPVOID)
@@ -372,6 +383,8 @@ CrashFirstChance(EXCEPTION_POINTERS *e)
 		if(beatAt && TextGuardInside()) return CrashLog(e);
 		return EXCEPTION_CONTINUE_SEARCH;
 	}
+	if(eip - me >= meSize && eip - exe >= exeSize && jumpsCaught >= JUMPS_CAUGHT_MAX && GetCurrentThreadId() == mainThread)
+		return EXCEPTION_CONTINUE_SEARCH;
 	return CrashLog(e);
 }
 

@@ -11,6 +11,9 @@ How a crash gets from a player to the developer.
   game, plugin version, other mods' file names, the crash and freeze lines, the whole log (its last lines when it is over about 230 KB). Taken out before it is shown: user and
   computer names, user folders, every path, IPv4 addresses (also as hex words), mail addresses and URLs, and stack words that are ASCII text.
   No minidump, no save, no player names (the log never holds them), no session key.
+- A `[COOP] CRASH over at <address>` line: the crash logged at that address, in no module, was caught by whoever raised it (Windows does so inside
+  `DirectDrawCreateEx` as Vice City starts a game), since the main loop turned again. It is no crash: no window, and the report keeps its
+  lines in the log instead of among the crash lines.
 - The last `[COOP] CRASH` line is `last text in|after <function> from <place>, <n> characters: "..."` (`src/textguard.cpp`, GTA III and Vice
   City): the text the game's font had last, its first 80 characters; `in` means the crash came while the font worked on it. Of a text co-op
   draws itself (chat, name tags, the status panel, the menu's name row) only the length is there, as in the `[COOP] text guard:` lines.

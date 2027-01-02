@@ -8,6 +8,7 @@
 
 #define CRASH_LINE "[COOP] CRASH"
 #define CRASH_HARMLESS_AT "00a123b4"	// Vice City's own start raises and catches a fault here (server/crashview.py leaves it out too)
+#define CRASH_OVER "over at "	// after CRASH_LINE: the crash at that address was caught
 #define HANG_LINE "[COOP] HANG"
 #define HANG_OVER_LINE "[COOP] HANG over"
 #define EXIT_LINE "[COOP] process exits normally"
@@ -38,20 +39,44 @@ IsCrashDetail(const char *said)
 	return false;
 }
 
-// Is there a CRASH line other than those of the fault the game's start raises and catches itself ("<code> at <place> ..." and its details)?
+static std::vector<std::string> SplitLines(const char *log);
+
+// Of each line: is it a CRASH line of a fault that did no harm? One that the game's start raises and catches itself, or a jump to an address in
+// no module after which the main loop turned again (CoreBeat in src/core.cpp says so: "CRASH over at <place>"), with its lines of detail.
+static std::vector<bool>
+HarmlessCrashLines(const std::vector<std::string> &lines)
+{
+	std::vector<bool> harmless(lines.size(), false);
+	const size_t prefix = strlen(CRASH_LINE " ");
+	bool caught = false;	// the lines of detail now read are such a fault's
+	for(size_t i = 0; i < lines.size(); i++){
+		if(lines[i].compare(0, prefix, CRASH_LINE " ") != 0) continue;
+		const char *said = lines[i].c_str() + prefix;
+		if(!strncmp(said, CRASH_OVER, strlen(CRASH_OVER))) harmless[i] = true;
+		else if(IsCrashDetail(said)) harmless[i] = caught;
+		else{
+			caught = false;
+			size_t code = strspn(said, "0123456789abcdef");
+			if(code != 8 || strncmp(said + code, " at ", 4) != 0) continue;
+			std::string place(said + code + 4, strspn(said + code + 4, "0123456789abcdef"));
+			char after = said[code + 4 + place.size()];
+			if(place.size() != 8 || (after && after != ' ')) continue;
+			caught = place == CRASH_HARMLESS_AT;
+			std::string over = CRASH_LINE " " CRASH_OVER + place + ":";
+			for(size_t k = i + 1; k < lines.size() && !caught; k++) caught = lines[k].compare(0, over.size(), over) == 0;
+			harmless[i] = caught;
+		}
+	}
+	return harmless;
+}
+
 static bool
 HasRealCrash(const char *log)
 {
-	const char *prefix = CRASH_LINE " ";
-	bool harmless = false;	// the lines of detail now read are that fault's
-	for(const char *p = FindLineStart(log, prefix); p; p = FindLineStart(p + 1, prefix)){
-		const char *said = p + strlen(prefix);
-		if(harmless && IsCrashDetail(said)) continue;
-		size_t code = strspn(said, "0123456789abcdef");
-		const char *place = " at " CRASH_HARMLESS_AT;
-		harmless = code == 8 && !strncmp(said + code, place, strlen(place)) && !isalnum((unsigned char)said[code + strlen(place)]);
-		if(!harmless) return true;
-	}
+	std::vector<std::string> lines = SplitLines(log);
+	std::vector<bool> harmless = HarmlessCrashLines(lines);
+	for(size_t i = 0; i < lines.size(); i++)
+		if(!harmless[i] && lines[i].compare(0, strlen(CRASH_LINE " "), CRASH_LINE " ") == 0) return true;
 	return false;
 }
 
@@ -437,13 +462,24 @@ IsCrashLine(const std::string &line)
 	return line.compare(0, strlen(CRASH_LINE), CRASH_LINE) == 0 || line.compare(0, strlen(HANG_LINE), HANG_LINE) == 0;
 }
 
+// the crash and hang lines, those of harmless faults left out (they stay in the log): the first place named is where it crashed
+static void
+AddCrashLines(std::string &report, const std::vector<std::string> &lines, const std::vector<bool> &harmless, const CoopCrashScrub &scrub)
+{
+	report += "--- crash and hang lines\n";
+	int said = 0;
+	for(size_t i = 0; i < lines.size(); i++)
+		if(IsCrashLine(lines[i]) && !harmless[i] && said++ < COOP_CRASH_LINES_MAX) AddLine(report, lines[i], scrub);
+}
+
 // the whole log, scrubbed: what the session did up to the end is what finds a bug; a log too long for the report keeps its last lines
 static void
-AddLog(std::string &report, const std::vector<std::string> &lines, const CoopCrashScrub &scrub, size_t budget)
+AddLog(std::string &report, const std::vector<std::string> &lines, const std::vector<bool> &harmless, const CoopCrashScrub &scrub, size_t budget)
 {
 	std::vector<std::string> kept;
-	for(const std::string &line : lines){
-		if(IsCrashLine(line) || line.find(COOP_CRASH_ASKED_LINE) != std::string::npos || line.empty()) continue;
+	for(size_t i = 0; i < lines.size(); i++){
+		const std::string &line = lines[i];
+		if((IsCrashLine(line) && !harmless[i]) || line.find(COOP_CRASH_ASKED_LINE) != std::string::npos || line.empty()) continue;
 		kept.push_back(line);
 		if(kept.back().size() > COOP_CRASH_LINE_MAX) kept.back().resize(COOP_CRASH_LINE_MAX);
 		CoopCrashScrubLine(kept.back(), scrub);
@@ -480,11 +516,9 @@ CoopCrashReportMake(const char *log, int end, bool haveExitCode, uint32_t exitCo
 	AddLine(report, "game: " + FirstAfter(lines, "[COOP] asi loaded into ", nullptr), all);
 	AddLine(report, "plugin: " + PluginVersion(lines), all);
 	AddLine(report, "other mods: " + ModNames(lines), all);
-	report += "--- crash and hang lines\n";
-	int said = 0;
-	for(const std::string &line : lines)
-		if(IsCrashLine(line) && said++ < COOP_CRASH_LINES_MAX) AddLine(report, line, all);
-	AddLog(report, lines, all, COOP_CRASH_REPORT_MAX - COOP_CRASH_NOTE_ROOM);
+	std::vector<bool> harmless = HarmlessCrashLines(lines);
+	AddCrashLines(report, lines, harmless, all);
+	AddLog(report, lines, harmless, all, COOP_CRASH_REPORT_MAX - COOP_CRASH_NOTE_ROOM);
 	return report;
 }
 
@@ -506,11 +540,9 @@ CoopBugReportMake(const char *log, const char *id, const char *side, const char 
 		std::vector<std::string> noteLines = SplitLines(note);
 		for(size_t i = 0; i < noteLines.size() && report.size() < COOP_CRASH_NOTE_ROOM; i++) AddLine(report, noteLines[i], all);
 	}
-	report += "--- crash and hang lines\n";
-	int said = 0;
-	for(const std::string &line : lines)
-		if(IsCrashLine(line) && said++ < COOP_CRASH_LINES_MAX) AddLine(report, line, all);
-	AddLog(report, lines, all, COOP_BUG_REPORT_MAX);
+	std::vector<bool> harmless = HarmlessCrashLines(lines);
+	AddCrashLines(report, lines, harmless, all);
+	AddLog(report, lines, harmless, all, COOP_BUG_REPORT_MAX);
 	return report;
 }
 

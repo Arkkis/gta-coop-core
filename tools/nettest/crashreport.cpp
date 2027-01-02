@@ -109,6 +109,20 @@ TestJudge(void)
 	CHECK(CoopCrashJudge(startThenError.c_str(), true, 1) == CRASHEND_CRASH, "an error nobody caught after the start's own fault");
 	CHECK(CoopCrashJudge(startThenCrash.c_str(), false, 0) == CRASHEND_CRASH, "a real crash after the start's own fault (unseen)");
 	CHECK(!CoopCrashAsked(crash), "not asked");
+	// a jump to nowhere that Windows raised and caught itself as a game started (Vice City 0.26.5): the main loop turned again
+	std::string jump = "[COOP] crash watch on\n[COOP] in the menu\n[COOP] CRASH c0000005 at 7f0ebd83 reading 7f0ebd83 eax 45004b, stack: 602018\n"
+		"[COOP] CRASH raw stack: 74baa67f\n[COOP] CRASH main thread, esp 1afce8 ebp 1afd1c, frames: 602018\n[COOP] CRASH ebx 74bbc88c: 1\n";
+	std::string over = jump + "[COOP] CRASH over at 7f0ebd83: the main loop turns again, somebody caught it\n[COOP] mission 0\n";
+	CHECK(CoopCrashJudge(jump.c_str(), true, 0) == CRASHEND_CRASH, "a jump nobody is known to have caught");
+	CHECK(CoopCrashJudge(over.c_str(), true, 0) == CRASHEND_CLEAN, "a caught jump is no crash");
+	CHECK(CoopCrashJudge(over.c_str(), true, 0xC0000005) == CRASHEND_CRASH, "a caught jump, then a crash only the exit code tells");
+	CHECK(CoopCrashJudge((over + jump).c_str(), true, 0) == CRASHEND_CRASH, "the same jump again, not caught");
+	std::string overThenCrash = over + "[COOP] CRASH c0000005 at 00638341 reading 00000000\n[COOP] CRASH raw stack: 1 2\n";
+	CHECK(CoopCrashJudge(overThenCrash.c_str(), true, 0) == CRASHEND_CRASH, "a real crash after a caught jump");
+	std::string two = CoopCrashReportMake(overThenCrash.c_str(), CRASHEND_CRASH, true, 0xC0000005, "x", Machine());
+	CHECK(two.find("--- crash and hang lines\n[COOP] CRASH c0000005 at 00638341") != std::string::npos, "the real crash comes first");
+	CHECK(two.find("[COOP] in the menu\n[COOP] CRASH c0000005 at 7f0ebd83") != std::string::npos, "the caught one stays where it was in the log");
+
 	std::string asked = std::string(crash) + COOP_CRASH_ASKED_LINE " shown\n";
 	CHECK(CoopCrashAsked(asked.c_str()), "asked");
 	return true;

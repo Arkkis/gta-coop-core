@@ -677,6 +677,7 @@ CoopCrashPrevEnd(const char *prevLog)
 	for(size_t i = 0; i < tn; i++) if(!tail[i]) tail[i] = ' ';
 	const char *crash = FindLineStart(tail, "[COOP] CRASH");
 	if(!crash) crash = FindLineStart(head, "[COOP] CRASH");
+	while(const char *over = crash ? FindLineStart(crash, "[COOP] CRASH over at ") : NULL) crash = FindLineStart(over + 1, "[COOP] CRASH");	// caught
 	const char *hang = NULL;
 	for(const char *q = FindLineStart(tail, "[COOP] HANG"); q; q = FindLineStart(q + 1, "[COOP] HANG")) hang = q;	// the last one
 	bool hangOver = hang && !strncmp(hang, "[COOP] HANG over", 16);
