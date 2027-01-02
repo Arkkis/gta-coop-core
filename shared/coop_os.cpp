@@ -204,6 +204,18 @@ CrashWhere(uintptr_t a, char *out, size_t n)
 	snprintf(out, n, "%s+0x%llx", base ? base + 1 : path, (unsigned long long)(a - (uintptr_t)m));
 }
 
+#ifndef _WIN64
+bool AfterCall(unsigned long r);	// src/core.cpp: a return address, the bytes before it are a call
+// code of a loaded module (no loader lock: the hang watch asks while the main thread, which may hold it, is suspended)
+static bool
+IsCodeAt(uintptr_t a)
+{
+	MEMORY_BASIC_INFORMATION mi;
+	return a >= 0x10000 && VirtualQuery((void*)a, &mi, sizeof(mi)) && mi.State == MEM_COMMIT && mi.Type == MEM_IMAGE
+		&& (mi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) && !(mi.Protect & PAGE_GUARD);
+}
+#endif
+
 // the stack of the thread the context is of: its own frames, not the handler's
 static int
 CrashWalk(CONTEXT c, uintptr_t *out, int max)
@@ -226,10 +238,13 @@ CrashWalk(CONTEXT c, uintptr_t *out, int max)
 		RtlVirtualUnwind(0, base, c.Rip, f, &c, &hd, &ef, NULL);
 	}
 #else
-	(void)c;
-	void *fr[32];
-	n = RtlCaptureStackBackTrace(0, max < 32 ? max : 32, fr, NULL);
-	for(int i = 0; i < n; i++) out[i] = (uintptr_t)fr[i];
+	// (no unwind tables, and the exe and Windows keep no frame pointers: the words on its stack that follow a call, stale ones among them)
+	if(max > 0) out[n++] = c.Eip;
+	MEMORY_BASIC_INFORMATION mi;
+	if(!VirtualQuery((void*)c.Esp, &mi, sizeof(mi)) || mi.State != MEM_COMMIT || (mi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) return n;
+	const DWORD *end = (const DWORD*)((uintptr_t)mi.BaseAddress + mi.RegionSize);
+	for(const DWORD *sp = (const DWORD*)(c.Esp & ~3u); sp < end && n < max; sp++)
+		if(IsCodeAt(*sp) && AfterCall(*sp)) out[n++] = *sp;
 #endif
 	return n;
 }
